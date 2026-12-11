@@ -81,6 +81,22 @@ jobs:
       - run: npm run test:integration
       - name: reset local data and re-apply migrations (dev:reset, task 1.10)
         run: npm run dev:reset
+      - name: one-command start (npm run dev) serves the API through EdgeFlow, then stops cleanly (task 1.10)
+        env:
+          APP_ENV: development
+        run: |
+          npm run dev > dev.log 2>&1 &
+          dev_pid=$!
+          ok=0
+          for i in $(seq 1 90); do
+            if curl -fsS http://127.0.0.1:8080/proxy/api/v1/meta; then ok=1; break; fi
+            sleep 2
+          done
+          echo
+          if [ "$ok" != 1 ]; then echo "EdgeFlow route never became healthy"; tail -n 80 dev.log; kill -TERM "$dev_pid" || true; exit 1; fi
+          kill -TERM "$dev_pid"
+          timeout 40 tail --pid="$dev_pid" -f /dev/null || { echo "npm run dev did not stop"; tail -n 80 dev.log; exit 1; }
+          echo "stopped cleanly"
       - name: container logs on failure
         if: failure()
         run: docker compose -f infra/local/docker-compose.yml logs --no-color
