@@ -49,7 +49,7 @@ Other commands:
 
 | Command | Purpose |
 |---|---|
-| `npm run dev:secrets` | Create random local secrets in `.data/secrets` (git-ignored, mode 600). Existing secrets are kept |
+| `npm run dev:secrets` | Create random local secrets in `.data/secrets` (git-ignored; the directory is mode 700 and the files 644 so the containers can read the bind-mounted secrets). Existing secrets are kept |
 | `npm run dev:deps` | Start the containers only |
 | `npm run db:migrate` | Apply migrations as the schema owner |
 | `npm run edgeflow:registry -- list\|register\|drain\|activate\|deregister\|prune` | EdgeFlow registry tooling (holds the admin token) |

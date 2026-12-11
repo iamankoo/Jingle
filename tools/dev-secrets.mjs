@@ -15,6 +15,12 @@ import { fileURLToPath } from 'node:url';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const dir = join(root, '.data', 'secrets');
 mkdirSync(dir, { recursive: true, mode: 0o700 });
+// Compose file secrets are bind mounts: the container sees the host file's
+// owner and mode, and the postgres and valkey processes are not the host user.
+// So the files are world-readable (0644) while the directory stays 0700, which
+// keeps every other host user out. The files hold development-only secrets.
+chmodSync(dir, 0o700);
+const FILE_MODE = 0o644;
 
 const NAMES = [
   'postgres_superuser_password',
@@ -29,10 +35,10 @@ const created = [];
 for (const name of NAMES) {
   const path = join(dir, name);
   if (!existsSync(path)) {
-    writeFileSync(path, randomBytes(32).toString('base64url'), { mode: 0o600 });
+    writeFileSync(path, randomBytes(32).toString('base64url'), { mode: FILE_MODE });
     created.push(name);
   }
-  chmodSync(path, 0o600);
+  chmodSync(path, FILE_MODE);
 }
 
 // Valkey ACL (valkey-design.md §2): default user off; the application user is
@@ -87,8 +93,8 @@ const acl = [
   'user healthcheck on >healthcheck resetkeys resetchannels -@all +ping',
   '',
 ].join('\n');
-writeFileSync(join(dir, 'valkey-users.acl'), acl, { mode: 0o600 });
-chmodSync(join(dir, 'valkey-users.acl'), 0o600);
+writeFileSync(join(dir, 'valkey-users.acl'), acl, { mode: FILE_MODE });
+chmodSync(join(dir, 'valkey-users.acl'), FILE_MODE);
 
 console.log(`secrets directory: ${dir}`);
 console.log(created.length ? `created: ${created.join(', ')}` : 'all secrets already existed (kept)');
