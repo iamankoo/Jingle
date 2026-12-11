@@ -49,15 +49,27 @@ describe('migrations', () => {
     }
   });
 
-  it('create the ARIL sequence with NO CYCLE, maximum 99,999,999, cache 1, and the ceiling at 0', async () => {
-    const seq = await app.query<{ max_value: string; cycle: boolean; cache_size: string }>(
-      "SELECT max_value::text, cycle, cache_size::text FROM pg_sequences WHERE schemaname = 'identity' AND sequencename = 'aril_counter'",
+  it('create the ARIL sequence from 11 with NO CYCLE, maximum 99,999,999, cache 1, and the ceiling at the reserved floor 10', async () => {
+    const seq = await app.query<{
+      min_value: string;
+      start_value: string;
+      max_value: string;
+      cycle: boolean;
+      cache_size: string;
+    }>(
+      "SELECT min_value::text, start_value::text, max_value::text, cycle, cache_size::text FROM pg_sequences WHERE schemaname = 'identity' AND sequencename = 'aril_counter'",
     );
-    expect(seq.rows[0]).toEqual({ max_value: '99999999', cycle: false, cache_size: '1' });
+    expect(seq.rows[0]).toEqual({
+      min_value: '11',
+      start_value: '11',
+      max_value: '99999999',
+      cycle: false,
+      cache_size: '1',
+    });
     const ceiling = await app.query<{ committed_ceiling: string }>(
       'SELECT committed_ceiling::text FROM identity.aril_allocation_ceiling',
     );
-    expect(ceiling.rows).toEqual([{ committed_ceiling: '0' }]);
+    expect(ceiling.rows).toEqual([{ committed_ceiling: '10' }]);
   });
 });
 
@@ -85,6 +97,19 @@ describe('durable-store adapter', () => {
     ).rejects.toThrow();
     const r = await app.query<{ block_size: number }>('SELECT block_size FROM identity.aril_allocation_ceiling');
     expect(r.rows[0]?.block_size).toBe(1000);
+  });
+
+  it("keeps the caller's own error class, and still maps database errors", async () => {
+    await expect(
+      app.transaction(async () => {
+        throw new TypeError('caller bug');
+      }),
+    ).rejects.toBeInstanceOf(TypeError);
+    await expect(
+      app.transaction(async (tx) => {
+        await tx.query('SELECT * FROM identity.no_such_table');
+      }),
+    ).rejects.toBeInstanceOf(StoreQueryError);
   });
 
   it('maps constraint violations to typed errors with the constraint name', async () => {

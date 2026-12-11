@@ -13,7 +13,7 @@
  * (DATABASE_POOL_MAX, default 5). OD-40 remains open for production.
  */
 import pg from 'pg';
-import { mapPostgresError } from '../errors.js';
+import { InfraError, mapPostgresError } from '../errors.js';
 
 export interface Queryable {
   query<R extends pg.QueryResultRow = pg.QueryResultRow>(
@@ -99,6 +99,9 @@ export function createDurableStore(settings: DurableStoreSettings): DurableStore
       }
       const tx: Queryable = { query: (text, values) => run(client as unknown as Queryable, text, values) };
       let released = false;
+      // An error thrown by the caller's own code is not a database error: it
+      // keeps its class (an outbox handler's TypeError, a MigrationError).
+      let callerError: { readonly value: unknown } | undefined;
       try {
         await tx.query(`BEGIN ISOLATION LEVEL ${(options.isolation ?? 'read committed').toUpperCase()}`);
         await tx.query(
@@ -108,7 +111,10 @@ export function createDurableStore(settings: DurableStoreSettings): DurableStore
         await tx.query(
           `SET LOCAL idle_in_transaction_session_timeout = ${intSetting(settings.idleInTransactionTimeoutMs)}`,
         );
-        const result = await fn(tx);
+        const result = await fn(tx).catch((error: unknown) => {
+          if (!(error instanceof InfraError)) callerError = { value: error };
+          throw error;
+        });
         await tx.query('COMMIT');
         return result;
       } catch (error) {
@@ -119,6 +125,7 @@ export function createDurableStore(settings: DurableStoreSettings): DurableStore
           client.release(true);
           released = true;
         }
+        if (callerError) throw callerError.value;
         throw mapPostgresError(error);
       } finally {
         if (!released) client.release();

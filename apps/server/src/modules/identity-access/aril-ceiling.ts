@@ -135,7 +135,7 @@ export class ReservedArilIntegrityError extends Error {
 export async function checkReservedIds(db: Queryable): Promise<string[]> {
   const problems: string[] = [];
   const rows = await db.query<{ user_id: string; aril_id: string; reservation: string }>(
-    'SELECT user_id::text AS user_id, aril_id, reservation FROM identity.aril_reserved_ids ORDER BY user_id',
+    'SELECT r.user_id::text AS user_id, r.aril_id, r.reservation FROM identity.aril_reserved_ids r ORDER BY r.user_id',
   );
   const actual = rows.rows.map((r) => `${r.user_id}:${r.aril_id}:${r.reservation}`);
   const expected = ARIL_RESERVED_IDS.map((r) => `${r.n}:${formatArilNumeric(r.n)}:${r.reservation}`);
