@@ -42,7 +42,7 @@ This file is the single roadmap for building Jingle Mingle. It splits the work i
 
 - **Finalized:** the product requirements baseline (sections 3.1–3.13 in [architecture.md](architecture.md)) and the architectural decisions AD-01 … AD-26. AD-26 (2026-12-11, owner decision) makes the Edge Gateway two layers: an entry proxy, and the HTTP API gateway EdgeFlow, one instance from launch, for HTTP API traffic only. AD-25 (2026-12-11, owner decision) means the 3.2 recovery item, "password recovery by a time-limited, single-use reset link", is **not delivered in the initial release**: email is unverified, and email-based reset and recovery are disabled.
 - **Pending:** the formal owner approval of the architecture baseline (gate G0), the database design (gate G3; the technology stack was approved at G2 on 2026-12-11), and the open decisions listed per phase below (including OD-34, account recovery, and OD-35 … OD-38 on the entry proxy and EdgeFlow).
-- **Implementation progress:** Phase 1 in progress (started 2026-12-11). The local folder is a git repository with the remote `iamankoo/Jingle` configured, but **nothing is committed or pushed** (the owner authorized `git init` only). The GitHub repository has no commits.
+- **Implementation progress:** Phase 1 completed and verified in CI (2026-12-11); the code is on `main` of `github.com/iamankoo/Jingle`. Phase 2 has not started.
 
 ### 1.3 Naming rules used in this roadmap
 
@@ -97,7 +97,7 @@ Additional standing rules inherited from the architecture:
 
 | # | Phase | Status | Depends on | Completion | Verification |
 |---|---|---|---|---|---|
-| 1 | Project Foundation and Infrastructure | **In Progress** (blocked on Codespaces for verification) | Gates G0–G3 (all approved) | 45% | Not Verified |
+| 1 | Project Foundation and Infrastructure | **Completed** (2026-12-11) | Gates G0–G3 (all approved) | 100% | Verified (CI) |
 | 2 | Frontend Foundation and User Interface | Not Started | 1 | 0% | Not Verified |
 | 3 | Authentication, Guest Sessions and ARIL Identity | Not Started | 1, 2 | 0% | Not Verified |
 | 4 | User Profiles, Preferences, Social Graph and Account Lifecycle | Not Started | 3 | 0% | Not Verified |
@@ -195,9 +195,9 @@ Each phase uses the same structure: **A** Overview · **B** Prerequisites · **C
 
 ## Phase 1 — Project Foundation and Infrastructure
 
-**Status:** In Progress · **Started:** 2026-12-11 · **Completed:** —
+**Status:** Completed · **Started:** 2026-12-11 · **Completed:** 2026-12-11
 
-**Blocker for completion:** the integration, EdgeFlow, CI and graceful-shutdown verifications must run in GitHub Codespaces or CI (owner instruction, 2026-12-11: no local Docker Desktop). A codespace needs the code on GitHub, and pushing needs the owner's authorization. See [memory.md](memory.md).
+**Verification:** all required tests passed on a GitHub-hosted runner (CI), not in the owner's Codespace: see section I. The CLI could not reach that Codespace, and the owner's rule allows containers in Codespaces or CI.
 
 ### A. Phase overview
 
@@ -354,27 +354,27 @@ Repository skeleton; runtime role skeletons; Layer-0 adapters; outbox and dispat
 
 - [x] 1.1 Repository initialized with identity and ignore rules (no commit or push: not authorized)
 - [x] 1.2 Codebase structure and module-boundary enforcement
-- [ ] 1.3 Runtime role skeletons
-- [ ] 1.4 Layer-0 adapters
-- [ ] 1.5 Transactional outbox and dispatcher
+- [x] 1.3 Runtime role skeletons
+- [x] 1.4 Layer-0 adapters
+- [x] 1.5 Transactional outbox and dispatcher
 - [x] 1.6 Configuration, environments, secrets, placeholder guard
 - [x] 1.7 Observability baseline with redaction
-- [ ] 1.8 CI quality gates
+- [x] 1.8 CI quality gates
 - [x] 1.9 Project documentation files
-- [ ] 1.10 Local development environment
-- [ ] 1.11 EdgeFlow HTTP API gateway integration (local)
-- [ ] AC: roles healthy and graceful
-- [ ] AC: dependency rule enforced
-- [ ] AC: outbox delivery verified
-- [ ] AC: atomic primitive concurrency-safe
+- [x] 1.10 Local development environment
+- [x] 1.11 EdgeFlow HTTP API gateway integration (local)
+- [x] AC: roles healthy and graceful
+- [x] AC: dependency rule enforced
+- [x] AC: outbox delivery verified
+- [x] AC: atomic primitive concurrency-safe
 - [x] AC: production placeholder guard verified
-- [ ] AC: no secrets tracked
+- [x] AC: no secrets tracked
 - [x] AC: documentation files present
-- [ ] AC: HTTP API routed through EdgeFlow with mandatory settings
+- [x] AC: HTTP API routed through EdgeFlow with mandatory settings
 
 ### H. Risks and unresolved decisions
 
-- **Blocking:** none of the gates (G0–G3 approved 2026-12-11). OD-40 is handled by the interim development setting and stays open for production. Verification needs GitHub Codespaces or CI (see the status line). (OD-31 was decided at G2.)
+- **Blocking:** none. Gates G0–G3 are approved (2026-12-11). OD-40 is handled by the interim development setting and stays open for production. (OD-31 was decided at G2.)
 - **Open, non-blocking for Phase 1:** OD-38 (EdgeFlow maintenance responsibility), OD-41 (hosting providers; local development does not depend on them). OD-35 was decided at G2: the entry proxy is Caddy.
 - **Risk:** EdgeFlow is a separate C++ project with no assigned maintainer (OD-38). Mitigation: pin by digest, run its tests, scan the image.
 - **Risk:** the chosen ephemeral store lacks multi-key atomicity. Mitigation: the two-phase ordered-lock protocol in [matchmaking.md](system-design/matchmaking.md), decided in G3.
@@ -399,28 +399,37 @@ Repository skeleton; runtime role skeletons; Layer-0 adapters; outbox and dispat
 | Realtime Gateway | Development and test only: accepts connections from configured origins, processes no message, and drains with close code 1012. All other profiles refuse upgrades (503) until handshake authentication exists (Phases 3 and 5) | No unauthenticated socket outside development |
 | Development environment | Containers, PostgreSQL, Valkey and EdgeFlow run only in GitHub Codespaces or CI | Owner instruction, 2026-12-11 |
 
-**Verification so far:**
+**Verification (completed 2026-12-11, GitHub Actions run 48839252227 on commit `597d914`; all three jobs green):**
 
-- **Executed locally (passing):**
-  - format check;
-  - lint (0 warnings);
-  - type checks in four workspaces;
-  - boundary check, including a manual check that a deliberate upward import fails with exit code 1;
-  - 158 unit tests;
-  - build of all four packages;
-  - `npm audit` (0 vulnerabilities).
-- **Smoke test of all three roles, without stores:**
-  - each role starts;
-  - `/livez` returns 200;
-  - `/readyz` returns 503 with typed dependency errors;
-  - metrics are exported;
-  - the compiled HTTP API preserves `X-Request-Id`;
-  - a production profile with the placeholder flag refuses to start (exit code 78).
-- **Written, not yet executed (need Codespaces or CI):**
-  - the integration suites (PostgreSQL, Valkey, outbox, ARIL ceiling, EdgeFlow);
-  - the gitleaks scan;
-  - the CI workflow;
-  - graceful shutdown on SIGTERM.
+- **Quality job:** format check, lint (0 warnings), type checks in four packages, the module-boundary check, 172 unit tests, build of all four packages, `npm audit` (0 vulnerabilities).
+- **Secret scan:** gitleaks 8.30.1 over the git history and the working tree: no findings.
+- **Integration job (real PostgreSQL 17.6, Valkey 8.1 and EdgeFlow 169b4c8): 6 files, 52 tests, all passed.**
+  - **Durable store and migrations (12):** commits and rollbacks; typed errors with constraint names; `SET LOCAL` timeouts; atomic sequence allocation under concurrency; migrations apply once and refuse a changed checksum; designed constraint and index names; the sequence from 11 and the ceiling at 10; the application role cannot run DDL, delete the ceiling or read the migration history.
+  - **Outbox (7):** commit and rollback with the domain change; delivery and wake-up hint; at-least-once delivery in per-aggregate order with three concurrent dispatchers; redelivery after a dispatcher crash mid-batch; retry with backoff, dead events and head-of-line blocking of only the failing aggregate; exactly-once PostgreSQL effects under a race; nothing durable on the bus.
+  - **Ephemeral store (9):** TTL expiry; `SET NX` creates once; the multi-key conditional update applies all writes or none and has zero double updates under concurrent contention; per-key bus messages arrive in publish order; channels outside the allow-list are refused; the store epoch is created once and stable; the application user cannot run administrative commands or touch keys outside its groups; the throughput baseline.
+  - **ARIL ceiling and reserved IDs (9):** ledger written before the database; concurrent extenders; recovery after a crash between ledger and database; reserved register intact; the first ordinary value is 11 and the sequence cannot go below it; the register cannot be changed, even by the schema owner.
+  - **EdgeFlow (9):** a request through EdgeFlow reaches the API with `X-Request-Id`; a stopped instance becomes unroutable and returns after recovery; a draining instance gets no new requests; registry calls without the token are refused; a forged `X-Forwarded-Proto` or `Host` is ignored; the client address comes from the fixed `X-Forwarded-For` position and ignores a forged chain; round robin over two healthy instances; no per-request registry writes; the Realtime Gateway and Workers are never routed.
+  - **Runtime roles (6):** all three become ready (`/livez` and `/readyz` 200 with both stores up); the API serves `/readyz` for EdgeFlow and echoes the request ID; metrics only on the internal port; Workers extend the ARIL ceiling; the Gateway closes a message with 1003 and drains with 1012; **every role exits 0 on SIGTERM within the grace period**; no secret or error in the logs.
+- **EdgeFlow's own suite**, run during the image build: 828 tests, 100% passed, 0 failed (PostgreSQL- and Redis-dependent tests skip in that build, as EdgeFlow documents).
+- **`npm run dev:reset`** and **`npm run dev`** executed in CI. `npm run dev` started the stack, applied migrations, started the roles, registered the API with EdgeFlow, served `GET /proxy/api/v1/meta` through EdgeFlow, and stopped cleanly on SIGTERM.
+- **Performance baseline (recorded for Phase 9 capacity planning; a CI-runner measurement, not a capacity claim):** the ephemeral-store conditional update (one key, Lua script) ran at 8,412 operations per second sequentially (2,000 operations) and 28,761 per second with 8 parallel clients.
+- **Typed store-connection failures** are covered by unit tests against closed ports (PostgreSQL and Valkey) that ran in the quality job.
+- **Earlier local checks:** a no-store smoke test of the three roles; a deliberately illegal import fails the boundary check with exit code 1.
+
+**Defects found and fixed by the integration run (all in Phase 1 code):**
+
+| Defect | Fix |
+|---|---|
+| Local secrets were mode 0600, so the PostgreSQL and Valkey containers could not read the bind-mounted files | Files 0644 inside a 0700 directory |
+| `transaction()` rewrapped the caller's own errors (a handler's `TypeError`, a `MigrationError`) as `StoreQueryError`, which hid the error class in the outbox's `last_error` | Errors thrown by the caller keep their class; database errors are still mapped |
+| The reserved-ID check sorted `user_id` as text (`10` before `2`) and falsely reported a problem | Sort by the numeric column |
+| Two tests still expected the sequence from 1 and the ceiling at 0 | Updated to DBD-68 (11 and 10) |
+
+**Limits of this verification (reported, not hidden):**
+
+- It ran on a GitHub-hosted runner, not in the owner's Codespace, which the CLI could not reach. The container stack is the same.
+- The EdgeFlow image is built from the pinned commit and has no registry digest (its image ID changes with each build). The base image is `ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391`.
+- Production hosting, the production ledger location (OD-42) and production pooling (OD-40) are open by design; Phase 1 uses development settings only.
 
 ---
 
@@ -1557,8 +1566,12 @@ Checks run when this roadmap was created (2026-12-10):
 **Update (2026-12-11, G0 and G1 approval; Phase 1 started):**
 - The owner approved G0 (architecture baseline, subject to the recorded open decisions) and G1 (the requirements baseline in [architecture.md](architecture.md) is the official product requirements; no separate `PRD.md`). Requirement 3.2 now states the approved email policy. All four gates are approved.
 - The owner authorized Phase 1. Git initialization was authorized separately (init only: no commit, no push). The owner agreed an interim development setting for OD-40 and required GitHub Codespaces for all container work.
-- Phase 1 is **In Progress** at 45% (5 of 11 tasks). Its implementation record is section I of Phase 1. Still exactly 10 phases; no task was added or removed.
+- Phase 1 started 2026-12-11 (completed the same day, see below). Its implementation record is section I of Phase 1. Still exactly 10 phases; no task was added or removed.
 
 **Update (2026-12-11, reserved ARIL IDs):**
 - The owner reserved `ARIL00000001` (Founder: Aniket Raj), `ARIL00000002` (Co-Founder: Lakshya Singh), `ARIL00000003` (Co-Founder: Rishi Raj), `ARIL00000004` (Platform identity: Jingle Mingle) and `ARIL00000005` … `ARIL00000010` (future owner-authorized use). Ordinary allocation begins at `ARIL00000011` (DBD-68).
 - Realized in Phase 1 task 1.4 (migration 0003, the ceiling worker and the development ledger) and planned for Phase 3 (trigger `trg_users_reserved_ids`). Added OD-43 (accounts and privileged roles on reserved IDs), assigned to Phase 3 as non-blocking. The G3 design now has 28 tables. Still exactly 10 phases; no task was added or removed.
+
+**Update (2026-12-11, Phase 1 completed and verified):**
+- All 11 tasks and all acceptance criteria are done; the required tests passed in CI (GitHub Actions run 48839252227 on commit `597d914`). Details and the defects found are in section I of Phase 1.
+- Phase 1 is **Completed** and **Verified (CI)**. The owner reviews the report. **Phase 2 has not been started** and starts only on the owner's instruction.

@@ -245,5 +245,5 @@ The checks below were run by script on 2026-12-11, after the mandatory correctio
 
 - G2: **approved by the owner (2026-12-11).**
 - G3: **approved by the owner (2026-12-11), subject to the mandatory review corrections in section 4.1, which are incorporated in this version.**
-- G0 and G1: **approved by the owner on 2026-12-11** ([architecture.md](architecture.md)). Phase 1 is authorized and in progress.
+- G0 and G1: **approved by the owner on 2026-12-11** ([architecture.md](architecture.md)). Phase 1 is authorized, completed and verified (2026-12-11).
 - Phase 1 implements migrations `0001`–`0003` (the seven schemas, the group roles of DBD-45, the `platform` outbox tables, the ARIL sequence starting at 11, the reservation register of DBD-68 and the ceiling) with the names in [postgresql-schema.md](postgresql-schema.md). The migration runner keeps its history in a tooling schema, `jingle_migrations`, outside the seven approved schemas and the 28-table count. This is tooling metadata, not a domain table, and is flagged for owner awareness ([Phases.md](Phases.md) Phase 1, section I).

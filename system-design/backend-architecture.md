@@ -221,4 +221,4 @@ OD-31 (technology stack), OD-28 (ephemeral store partitioning).
 
 ## 14. Implementation Status
 
-**Phase 1 in progress (2026-12-11).** The three runtime-role skeletons, the 13 module shells with the automated layer check, the Layer-0 adapters and the transactional outbox exist in `apps/server`. No module business logic exists yet.
+**Phase 1 completed and verified (2026-12-11).** The three runtime-role skeletons, the 13 module shells with the automated layer check, the Layer-0 adapters and the transactional outbox exist in `apps/server`. No module business logic exists yet.

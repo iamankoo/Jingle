@@ -6,7 +6,7 @@ EdgeFlow is the HTTP API gateway and load balancer (AD-26, [techstack.md](../../
 
 - **Source:** the public repository `github.com/iamankoo/EdgeFlow`, commit `169b4c885787514b56558f54f8cdfb35b87f1933`. Jingle never modifies that repository; the Compose file builds from it read-only.
 - **EdgeFlow's own test suite** runs inside its image build (its Dockerfile runs the tests). Per EdgeFlow's README, the build-time run without PostgreSQL and Redis passes 703 tests and skips 125.
-- **Image digest:** recorded here after the first build in Codespaces. *Pending: no build has run yet (Codespaces not yet available, see `memory.md`).*
+- **Image identity:** built locally from the pinned commit, so there is no registry digest, and the image ID changes with each build. The base image is pinned: `ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391`. The build in CI ran EdgeFlow's suite: 828 tests, 100% passed (PostgreSQL- and Redis-dependent tests skip in that build).
 
 ## Configuration
 

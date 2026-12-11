@@ -228,3 +228,13 @@ Append-only log of completed work. Newest entries go at the bottom. See [Phases.
   - ledger entries carry `reserved_through`; the ceiling worker checks the reservations; a restore helper never sets the counter below 11;
   - documents: `architecture.md` (3.3), `identity-and-aril-id.md`, `open-decisions.md` (OD-01 note, OD-42 note, new OD-43), `postgresql-schema.md` (§2.1, §2.2 trigger, §2.6, new §2.7, summaries), `database-design.md` (28 tables, ER diagram), `database-decisions.md` (DBD-68), `data-lifecycle.md` (§6.7 restore), `Phases.md`, `CHANGELOG.md`.
 - **Executed (passing):** full local CI (format, lint, types, boundaries, 172 unit tests, build); document checks (28 tables, 45 foreign keys, 43 ODs, 10 phases). The new integration tests for the reservations are written but not run (Codespaces).
+
+## 2026-12-11 — Session 7 (continued): Phase 1 completed and verified in CI
+
+- **Owner input:** the Codespace was ready; run the integration tests and finish Phase 1. The owner authorized commits and pushes of the Phase 1 fixes to `main` (identity `iamankoo`, no AI attribution, no force-push).
+- **Codespace:** not reachable from the CLI under the `iamankoo` login, so verification ran in GitHub Actions (allowed by the owner's rule: Codespaces or CI).
+- **Pushed:** `971f5f0` (first commit) and fix commits through `597d914`.
+- **Defects found by the first real runs and fixed:** container secrets unreadable (0600); transactions rewrapped the caller's errors; the reserved-ID check sorted text; two stale test expectations.
+- **Added:** an integration test for the three runtime roles (readiness, API, metrics, ARIL extension, gateway 1003 and 1012, SIGTERM exit 0); CI steps for `dev:reset` and `npm run dev` end to end.
+- **Result (run 48839252227):** quality, gitleaks and integration jobs green; 172 unit tests; 52 integration tests; EdgeFlow's own 828 tests; ephemeral-store baseline 8,412 ops/s sequential and 28,761 ops/s with 8 clients.
+- **Status:** Phase 1 **Completed** and **Verified (CI)**; all tasks and acceptance criteria ticked in `Phases.md`. Phase 2 not started. Still exactly 10 phases.

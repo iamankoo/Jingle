@@ -4,7 +4,7 @@ All notable changes to Jingle Mingle. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
-### Phase 1: Project Foundation and Infrastructure (in progress, started 2026-12-11)
+### Phase 1: Project Foundation and Infrastructure (completed and verified in CI, 2026-12-11)
 
 #### Added
 
@@ -54,5 +54,12 @@ All notable changes to Jingle Mingle. The format follows [Keep a Changelog](http
   - integration job.
 - Documentation: developer README, CONTRIBUTING, this changelog.
 - Tests:
-  - 158 unit tests (passing);
-  - integration suites for PostgreSQL, Valkey, the outbox, the ARIL ceiling and EdgeFlow (written; run in Codespaces or CI).
+  - 172 unit tests;
+  - 52 integration tests against real PostgreSQL, Valkey and EdgeFlow (durable store, outbox, ephemeral store, ARIL ceiling and reserved IDs, EdgeFlow, runtime roles with SIGTERM shutdown);
+  - all passing in CI.
+
+#### Fixed
+
+- Local secrets are readable by the container users (0644 files in a 0700 directory).
+- Errors thrown by a transaction's caller keep their class instead of becoming `StoreQueryError`.
+- The reserved-ID check sorts numerically.

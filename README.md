@@ -2,7 +2,7 @@
 
 **Meet Strangers. Make Connections.** An 18+ random video-chat platform.
 
-> **Status: Phase 1 (Project Foundation and Infrastructure) in progress.** No user-facing feature exists yet. See [Phases.md](Phases.md) for the roadmap and progress, [architecture.md](architecture.md) for the approved architecture (G0) and requirements (G1), [techstack.md](techstack.md) (G2) and [database-design.md](database-design.md) (G3).
+> **Status: Phase 1 (Project Foundation and Infrastructure) completed and verified in CI (2026-12-11); Phase 2 has not started.** No user-facing feature exists yet. See [Phases.md](Phases.md) for the roadmap and progress, [architecture.md](architecture.md) for the approved architecture (G0) and requirements (G1), [techstack.md](techstack.md) (G2) and [database-design.md](database-design.md) (G3).
 
 ## Repository layout
 

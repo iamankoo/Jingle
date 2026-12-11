@@ -2,7 +2,7 @@
 
 **Meet Strangers. Make Connections.**
 
-> **Implementation status: Phase 1 (Project Foundation and Infrastructure) in progress since 2026-12-11** ([Phases.md](Phases.md)). The codebase skeleton, Layer-0 adapters, outbox, configuration, observability baseline, CI definition and local EdgeFlow integration exist; no user-facing feature exists. The technology stack was **approved by the owner at gate G2 on 2026-12-11** ([techstack.md](techstack.md); OD-31 decided). The G3 database design ([database-design.md](database-design.md) and its companions) was **approved by the owner on 2026-12-11**, with mandatory review corrections incorporated. The architecture baseline was **approved by the owner at gate G0 on 2026-12-11**, and the requirements baseline below was approved as the official product requirements at gate G1 (see the approval record below).
+> **Implementation status: Phase 1 (Project Foundation and Infrastructure) completed and verified in CI on 2026-12-11** ([Phases.md](Phases.md)); Phase 2 has not started. The codebase skeleton, Layer-0 adapters, outbox, configuration, observability baseline, CI definition and local EdgeFlow integration exist; no user-facing feature exists. The technology stack was **approved by the owner at gate G2 on 2026-12-11** ([techstack.md](techstack.md); OD-31 decided). The G3 database design ([database-design.md](database-design.md) and its companions) was **approved by the owner on 2026-12-11**, with mandatory review corrections incorporated. The architecture baseline was **approved by the owner at gate G0 on 2026-12-11**, and the requirements baseline below was approved as the official product requirements at gate G1 (see the approval record below).
 
 ## Owner approval record (G0 and G1, 2026-12-11)
 
