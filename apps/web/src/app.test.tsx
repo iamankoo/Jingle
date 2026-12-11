@@ -1,0 +1,432 @@
+import { act, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import axe from 'axe-core';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { renderApp } from '../test/render';
+
+const user = () => userEvent.setup();
+
+async function passAgeGate(u = user()) {
+  await u.click(await screen.findByRole('button', { name: 'I am 18 or older' }));
+  await screen.findByRole('heading', { name: 'Connect with World...' });
+}
+
+async function startCall(u = user()) {
+  await u.click(screen.getByRole('button', { name: 'Find People' }));
+  await u.type(await screen.findByLabelText('Username'), 'Sam');
+  await u.click(screen.getByRole('button', { name: 'Continue' }));
+  await u.click(await screen.findByRole('button', { name: 'Start finding people' }));
+  await u.click(await screen.findByRole('button', { name: 'Allow camera and microphone' }));
+  await screen.findByTestId('searching-panel');
+}
+
+afterEach(() => vi.restoreAllMocks());
+
+describe('age gate (2.2)', () => {
+  it('blocks all platform content until the user declares 18+, and says self-declaration', async () => {
+    renderApp();
+    expect(await screen.findByText(/self-declaration/i)).toBeInTheDocument();
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+    expect(screen.queryByText(/people online/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/verified/i)).not.toBeInTheDocument();
+  });
+
+  it('under 18 shows a denial and no platform content', async () => {
+    const u = user();
+    renderApp();
+    await u.click(await screen.findByRole('button', { name: 'I am under 18' }));
+    expect(screen.getByRole('heading', { name: /cannot use Jingle Mingle/ })).toBeInTheDocument();
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Find People/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/people online/)).not.toBeInTheDocument();
+  });
+
+  it('declaring 18+ shows the homepage', async () => {
+    renderApp();
+    await passAgeGate();
+    expect(screen.getByText('Meet Strangers. Make Connections.', { selector: 'p' })).toBeInTheDocument();
+  });
+});
+
+describe('homepage and counter (2.3, AD-22)', () => {
+  it('shows the placeholder 100 outside production, labelled as a placeholder', async () => {
+    renderApp();
+    await passAgeGate();
+    expect(await screen.findByTestId('online-count')).toHaveTextContent('100');
+    expect(screen.getByText(/development placeholder/)).toBeInTheDocument();
+  });
+
+  it('never shows the placeholder in a production build', async () => {
+    renderApp({ mock: { production: true } });
+    await passAgeGate();
+    expect(screen.getByText('Online count unavailable')).toBeInTheDocument();
+    expect(screen.queryByTestId('online-count')).not.toBeInTheDocument();
+  });
+});
+
+describe('Find People flow (2.4)', () => {
+  it('asks for a username first, rejects a very long one, then shows preferences', async () => {
+    const u = user();
+    renderApp();
+    await passAgeGate(u);
+    await u.click(screen.getByRole('button', { name: 'Find People' }));
+    const input = await screen.findByLabelText('Username');
+    await u.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByText('Enter a username.')).toBeInTheDocument();
+    await u.click(input);
+    await u.paste('x'.repeat(5000));
+    await u.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByText(/up to 30 characters/, { selector: 'p[role=alert]' })).toBeInTheDocument();
+  });
+
+  it('enforces three continents, flags an empty continent, and states preferences are not guarantees', async () => {
+    const u = user();
+    renderApp();
+    await passAgeGate(u);
+    await u.click(screen.getByRole('button', { name: 'Find People' }));
+    await u.type(await screen.findByLabelText('Username'), 'Sam');
+    await u.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByText(/not guarantees/)).toBeInTheDocument();
+
+    await u.click(screen.getByLabelText('Choose continents'));
+    await u.click(screen.getByLabelText('Asia'));
+    await u.click(screen.getByLabelText('Europe'));
+    expect(screen.getByLabelText('Africa')).toBeChecked();
+    await u.click(screen.getByLabelText('Oceania'));
+    expect(await screen.findByText(/up to 3 continents/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Oceania')).not.toBeChecked();
+
+    // all countries pre-selected; deselect every one of Europe
+    const europe = within(screen.getByRole('group', { name: 'Countries in Europe' }));
+    for (const box of europe.getAllByRole('checkbox')) {
+      expect(box).toBeChecked();
+      await u.click(box);
+    }
+    await u.click(screen.getByRole('button', { name: 'Start finding people' }));
+    expect(await screen.findByText(/Europe has no countries selected/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Allow camera and microphone' })).not.toBeInTheDocument();
+  });
+
+  it('adds keywords, rejects duplicates and very long ones', async () => {
+    const u = user();
+    renderApp();
+    await passAgeGate(u);
+    await u.click(screen.getByRole('button', { name: 'Find People' }));
+    await u.type(await screen.findByLabelText('Username'), 'Sam');
+    await u.click(screen.getByRole('button', { name: 'Continue' }));
+    const box = await screen.findByLabelText('Add a keyword');
+    await u.type(box, 'music{Enter}');
+    await u.type(box, 'MUSIC{Enter}');
+    expect(await screen.findByText(/already added/)).toBeInTheDocument();
+    await u.type(box, 'k'.repeat(31));
+    await u.keyboard('{Enter}');
+    expect(await screen.findByText(/up to 30 characters/)).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Your keywords' }).children).toHaveLength(1);
+  });
+});
+
+describe('call screen (2.5) and stream stability', () => {
+  it('never touches getUserMedia and starts only after an explicit permission click', async () => {
+    const gum = vi.fn();
+    Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia: gum }, configurable: true });
+    const u = user();
+    renderApp();
+    await passAgeGate(u);
+    await u.click(screen.getByRole('button', { name: 'Find People' }));
+    await u.type(await screen.findByLabelText('Username'), 'Sam');
+    await u.click(screen.getByRole('button', { name: 'Continue' }));
+    await u.click(await screen.findByRole('button', { name: 'Start finding people' }));
+    expect(await screen.findByRole('button', { name: 'Allow camera and microphone' })).toBeInTheDocument();
+    expect(screen.queryByTestId('video-local')).not.toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'Allow camera and microphone' }));
+    await screen.findByTestId('searching-panel');
+    expect(gum).not.toHaveBeenCalled();
+  });
+
+  it('shows a permission-denied state with retry', async () => {
+    const u = user();
+    renderApp({ mock: { scenario: { media: 'deny' } } });
+    await passAgeGate(u);
+    await u.click(screen.getByRole('button', { name: 'Find People' }));
+    await u.type(await screen.findByLabelText('Username'), 'Sam');
+    await u.click(screen.getByRole('button', { name: 'Continue' }));
+    await u.click(await screen.findByRole('button', { name: 'Start finding people' }));
+    await u.click(await screen.findByRole('button', { name: 'Allow camera and microphone' }));
+    expect(await screen.findByText('Camera and microphone access is blocked')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
+  it('matching is 50/50 with the local camera; a match gives remote full + local PiP', async () => {
+    const u = user();
+    const { services } = renderApp();
+    await passAgeGate(u);
+    await startCall(u);
+    expect(screen.getByTestId('stage')).toHaveAttribute('data-layout', 'matching');
+    expect(screen.getByTestId('tile-local')).toHaveAttribute('data-placement', 'half');
+    act(() => services.mock.simulateMatch());
+    await waitFor(() => expect(screen.getByTestId('tile-remote')).toHaveAttribute('data-placement', 'full'));
+    expect(screen.getByTestId('tile-local')).toHaveAttribute('data-placement', 'pip');
+  });
+
+  it('layout switching keeps the same <video> elements and the same stream objects bound', async () => {
+    const u = user();
+    const { services } = renderApp();
+    await passAgeGate(u);
+    await startCall(u);
+    act(() => services.mock.simulateMatch());
+    await waitFor(() => expect(screen.getByTestId('tile-remote')).toHaveAttribute('data-placement', 'full'));
+
+    const localEl = screen.getByTestId('video-local') as HTMLVideoElement;
+    const remoteEl = screen.getByTestId('video-remote') as HTMLVideoElement;
+    const localStream = localEl.srcObject;
+    const remoteStream = remoteEl.srcObject;
+    expect(localStream).not.toBeNull();
+    expect(remoteStream).not.toBeNull();
+
+    for (const name of ['50/50', 'Expand my video', 'Expand their video', 'Picture-in-picture']) {
+      await u.click(screen.getByRole('button', { name }));
+      expect(screen.getByTestId('video-local')).toBe(localEl);
+      expect(screen.getByTestId('video-remote')).toBe(remoteEl);
+      expect(localEl.srcObject).toBe(localStream);
+      expect(remoteEl.srcObject).toBe(remoteStream);
+    }
+    await u.click(screen.getByRole('button', { name: '50/50' }));
+    expect(screen.getByTestId('tile-local')).toHaveAttribute('data-placement', 'half');
+    expect(screen.getByTestId('tile-remote')).toHaveAttribute('data-placement', 'half');
+    expect(services.mock.localStreamsCreated()).toBe(1);
+  });
+
+  it('shows every control in the bar', async () => {
+    const u = user();
+    renderApp();
+    await passAgeGate(u);
+    await startCall(u);
+    const bar = within(screen.getByRole('toolbar', { name: 'Call controls' }));
+    for (const name of [
+      /camera off/,
+      /Mute microphone/,
+      'Switch camera',
+      'Toggle fullscreen',
+      'Filters',
+      /chat/i,
+      'Next',
+    ]) {
+      expect(bar.getAllByRole('button', { name }).length).toBeGreaterThan(0);
+    }
+    expect(bar.getByText(/Network: good/)).toBeInTheDocument();
+  });
+
+  it('in-memory state survives route changes (preferences, recent users)', async () => {
+    const u = user();
+    const { services } = renderApp();
+    await passAgeGate(u);
+    await startCall(u);
+    act(() => services.mock.simulateMatch());
+    await u.click(await screen.findByRole('button', { name: 'End Call' }));
+    expect(await screen.findByText('Call ended')).toBeInTheDocument();
+    await u.click(screen.getByRole('link', { name: 'Recent' }));
+    expect(await screen.findByRole('heading', { name: 'Recent users' })).toBeInTheDocument();
+    expect(screen.getByText('Alex')).toBeInTheDocument();
+    await u.click(screen.getByRole('link', { name: 'Home' }));
+    await u.click(screen.getByRole('link', { name: 'Recent' }));
+    expect(screen.getByText('Alex')).toBeInTheDocument();
+  });
+});
+
+describe('chat panel (2.6)', () => {
+  async function inCall() {
+    const u = user();
+    const ctx = renderApp();
+    await passAgeGate(u);
+    await startCall(u);
+    act(() => ctx.services.mock.simulateMatch());
+    await screen.findByRole('log', { name: 'Messages' });
+    return { u, ...ctx };
+  }
+
+  it('sends (sending→sent), shows timestamps, and handles failure with retry', async () => {
+    const { u, services } = await inCall();
+    await u.type(screen.getByLabelText('Message'), 'hi there');
+    await u.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText('hi there')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText('Sent')).toBeInTheDocument());
+    expect(document.querySelector('time')).not.toBeNull();
+
+    services.mock.failNextMessage();
+    await u.type(screen.getByLabelText('Message'), 'second');
+    await u.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText('Failed to send')).toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByText('Failed to send')).not.toBeInTheDocument());
+  });
+
+  it('renders markup as inert text and keeps RTL and emoji text', async () => {
+    const { services } = await inCall();
+    const evil = '<img src=x onerror="window.__pwned=1"><script>window.__pwned=1</script>';
+    act(() => {
+      services.mock.simulatePeerMessage(evil);
+      services.mock.simulatePeerMessage('مرحبا 😀');
+    });
+    expect(await screen.findByText(evil)).toBeInTheDocument();
+    expect(document.querySelector('img[src="x"]')).toBeNull();
+    expect(document.querySelector('log script, [role=log] script')).toBeNull();
+    expect((window as unknown as { __pwned?: number }).__pwned).toBeUndefined();
+    const rtl = screen.getByText('مرحبا 😀');
+    expect(rtl).toHaveAttribute('dir', 'auto');
+  });
+
+  it('shows the typing indicator and report/block entry points; no attachment control', async () => {
+    const { u, services } = await inCall();
+    act(() => services.mock.simulatePeerTyping());
+    expect(await screen.findByText(/is typing/)).toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'Report' }));
+    expect(await screen.findByRole('dialog', { name: 'Report this user' })).toBeInTheDocument();
+    expect(screen.getByText(/not sent anywhere yet/)).toBeInTheDocument();
+    expect(document.querySelector('input[type=file]')).toBeNull();
+  });
+
+  it('offers a "new messages" jump when scrolled away from the bottom', async () => {
+    const { services } = await inCall();
+    const log = screen.getByRole('log', { name: 'Messages' });
+    Object.defineProperty(log, 'scrollHeight', { value: 1000, configurable: true });
+    Object.defineProperty(log, 'clientHeight', { value: 100, configurable: true });
+    log.scrollTop = 0;
+    act(() => {
+      log.dispatchEvent(new Event('scroll'));
+      services.mock.simulatePeerMessage('new one');
+    });
+    expect(await screen.findByRole('button', { name: /1 new message/ })).toBeInTheDocument();
+  });
+});
+
+describe('account, social, settings (2.7)', () => {
+  it('hides registered-only screens from guests with a permission-denied state', async () => {
+    const u = user();
+    renderApp({ path: '/saved' });
+    await passAgeGate(u).catch(() => undefined);
+    expect(await screen.findByText('Sign in to use this')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Saved' })).not.toBeInTheDocument();
+  });
+
+  it('validates registration (email format, password confirmation) before calling the service', async () => {
+    const u = user();
+    const { services } = renderApp({ path: '/register' });
+    const spy = vi.spyOn(services.api, 'register');
+    await u.click(await screen.findByRole('button', { name: 'I am 18 or older' }));
+    await u.type(await screen.findByLabelText('Username'), 'sam');
+    await u.type(screen.getByLabelText('Email'), 'not-an-email');
+    await u.type(screen.getByLabelText('Password'), 'secret');
+    await u.type(screen.getByLabelText('Confirm password'), 'different');
+    await u.click(screen.getByRole('button', { name: 'Register' }));
+    expect(await screen.findByText(/name@example.com/)).toBeInTheDocument();
+    expect(screen.getByText('The passwords do not match.')).toBeInTheDocument();
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('login says recovery is unavailable and offers no reset form', async () => {
+    renderApp({ path: '/login' });
+    await userEvent.click(await screen.findByRole('button', { name: 'I am 18 or older' }));
+    const notice = await screen.findByTestId('forgot-notice');
+    expect(notice).toHaveTextContent(/not available in the initial release/);
+    expect(screen.queryByRole('button', { name: /reset/i })).not.toBeInTheDocument();
+  });
+
+  async function loginAs(u: ReturnType<typeof user>) {
+    await u.click(await screen.findByRole('button', { name: 'I am 18 or older' }));
+    await u.type(await screen.findByLabelText('Email'), 'sam@example.com');
+    await u.type(screen.getByLabelText('Password'), 'pw');
+    await u.click(screen.getByRole('button', { name: 'Log in' }));
+    await screen.findByRole('link', { name: 'Saved' });
+  }
+
+  it('registered users get loading → list, empty and error states', async () => {
+    const u = user();
+    const { services } = renderApp({ path: '/login' });
+    await loginAs(u);
+    await u.click(screen.getByRole('link', { name: 'Saved' }));
+    expect(await screen.findByText('Maya')).toBeInTheDocument();
+    services.mock.scenario.update((s) => ({ ...s, list: 'empty' }));
+    await u.click(screen.getByRole('link', { name: 'Blocked' }));
+    expect(await screen.findByText('You have not blocked anyone')).toBeInTheDocument();
+    services.mock.scenario.update((s) => ({ ...s, list: 'error' }));
+    await u.click(screen.getByRole('link', { name: 'Requests' }));
+    expect(await screen.findByText('We could not load this list')).toBeInTheDocument();
+  });
+
+  it('account deletion then restoration needs the current password', async () => {
+    const u = user();
+    renderApp({ path: '/login' });
+    await loginAs(u);
+    await u.click(screen.getByRole('link', { name: 'Settings' }));
+    await u.click(screen.getByRole('button', { name: 'Delete account' }));
+    expect(await screen.findByText('Enter your current password.')).toBeInTheDocument();
+    await u.type(screen.getByLabelText('Current password'), 'pw');
+    await u.click(screen.getByRole('button', { name: 'Delete account' }));
+    expect(await screen.findByText('Deletion is pending')).toBeInTheDocument();
+    await u.click(screen.getByRole('link', { name: 'Find People' }));
+    expect(await screen.findByText('Your account is pending deletion')).toBeInTheDocument();
+    await u.click(screen.getByRole('link', { name: /Go to settings/ }));
+    await u.type(screen.getByLabelText('Current password'), 'pw');
+    await u.click(screen.getByRole('button', { name: 'Restore account' }));
+    expect(await screen.findByRole('heading', { name: 'Delete your account' })).toBeInTheDocument();
+  });
+});
+
+describe('security and storage (AD-15)', () => {
+  it('writes nothing to localStorage, sessionStorage or cookies across a full flow', async () => {
+    const setItem = vi.spyOn(Storage.prototype, 'setItem');
+    const u = user();
+    const { services } = renderApp();
+    await passAgeGate(u);
+    await startCall(u);
+    act(() => services.mock.simulateMatch());
+    await u.type(await screen.findByLabelText('Message'), 'secret chat');
+    await u.click(screen.getByRole('button', { name: 'Send' }));
+    await u.click(screen.getByRole('button', { name: 'End Call' }));
+    expect(setItem).not.toHaveBeenCalled();
+    expect(localStorage.length).toBe(0);
+    expect(sessionStorage.length).toBe(0);
+    expect(document.cookie).toBe('');
+  });
+
+  it('routes never contain ARIL or call ids', async () => {
+    const u = user();
+    renderApp();
+    await passAgeGate(u);
+    await startCall(u);
+    expect(window.location.pathname).toBe('/');
+  });
+});
+
+describe('accessibility baseline (axe)', () => {
+  async function violations() {
+    const result = await axe.run(document.body, {
+      rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
+    });
+    return result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`);
+  }
+
+  it('age gate, home, find, call, chat and settings have no axe violations', async () => {
+    const u = user();
+    const { services } = renderApp();
+    expect(await screen.findByText(/self-declaration/i)).toBeInTheDocument();
+    expect(await violations()).toEqual([]);
+    await passAgeGate(u);
+    expect(await violations()).toEqual([]);
+    await u.click(screen.getByRole('button', { name: 'Find People' }));
+    await u.type(await screen.findByLabelText('Username'), 'Sam');
+    expect(await violations()).toEqual([]);
+    await u.click(screen.getByRole('button', { name: 'Continue' }));
+    await u.click(await screen.findByLabelText('Choose continents'));
+    expect(await violations()).toEqual([]);
+    await u.click(screen.getByRole('button', { name: 'Start finding people' }));
+    await u.click(await screen.findByRole('button', { name: 'Allow camera and microphone' }));
+    await screen.findByTestId('searching-panel');
+    expect(await violations()).toEqual([]);
+    act(() => services.mock.simulateMatch());
+    await screen.findByRole('log', { name: 'Messages' });
+    expect(await violations()).toEqual([]);
+    await u.click(screen.getByRole('link', { name: 'Settings' }));
+    expect(await violations()).toEqual([]);
+  });
+});

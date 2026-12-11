@@ -45,3 +45,7 @@ Thumbs.db
 
 # Assistant instructions file (owner rule: never committed)
 CLAUDE.md
+
+# Playwright output
+test-results/
+playwright-report/

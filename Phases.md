@@ -42,7 +42,7 @@ This file is the single roadmap for building Jingle Mingle. It splits the work i
 
 - **Finalized:** the product requirements baseline (sections 3.1–3.13 in [architecture.md](architecture.md)) and the architectural decisions AD-01 … AD-26. AD-26 (2026-12-11, owner decision) makes the Edge Gateway two layers: an entry proxy, and the HTTP API gateway EdgeFlow, one instance from launch, for HTTP API traffic only. AD-25 (2026-12-11, owner decision) means the 3.2 recovery item, "password recovery by a time-limited, single-use reset link", is **not delivered in the initial release**: email is unverified, and email-based reset and recovery are disabled.
 - **Pending:** the formal owner approval of the architecture baseline (gate G0), the database design (gate G3; the technology stack was approved at G2 on 2026-12-11), and the open decisions listed per phase below (including OD-34, account recovery, and OD-35 … OD-38 on the entry proxy and EdgeFlow).
-- **Implementation progress:** Phase 1 completed and verified in CI (2026-12-11); the code is on `main` of `github.com/iamankoo/Jingle`. Phase 2 has not started.
+- **Implementation progress:** Phase 1 completed and verified in CI (2026-12-11); the code is on `main` of `github.com/iamankoo/Jingle`. Phase 2 completed and verified locally (2026-12-12), uncommitted; CI verification waits for the owner's permission to push. Phase 3 has not started.
 
 ### 1.3 Naming rules used in this roadmap
 
@@ -98,7 +98,7 @@ Additional standing rules inherited from the architecture:
 | # | Phase | Status | Depends on | Completion | Verification |
 |---|---|---|---|---|---|
 | 1 | Project Foundation and Infrastructure | **Completed** (2026-12-11) | Gates G0–G3 (all approved) | 100% | Verified (CI) |
-| 2 | Frontend Foundation and User Interface | Not Started | 1 | 0% | Not Verified |
+| 2 | Frontend Foundation and User Interface | **Completed** (2026-12-12) | 1 | 100% | Verified locally; CI pending (not pushed) |
 | 3 | Authentication, Guest Sessions and ARIL Identity | Not Started | 1, 2 | 0% | Not Verified |
 | 4 | User Profiles, Preferences, Social Graph and Account Lifecycle | Not Started | 3 | 0% | Not Verified |
 | 5 | Real-Time Infrastructure, Presence and Notifications | Not Started | 3, 4 | 0% | Not Verified |
@@ -435,7 +435,9 @@ Repository skeleton; runtime role skeletons; Layer-0 adapters; outbox and dispat
 
 ## Phase 2 — Frontend Foundation and User Interface
 
-**Status:** Not Started · **Started:** — · **Completed:** —
+**Status:** Completed (verified locally; CI not yet run) · **Started:** 2026-12-11 · **Completed:** 2026-12-12
+
+**Authorization:** the owner authorized Phase 2 on 2026-12-11. Commits and pushes of Phase 2 work need separate explicit permission, so CI cannot verify Phase 2 until the owner allows a push.
 
 ### A. Phase overview
 
@@ -545,6 +547,38 @@ Web Client shell and screens; design system; Layout Manager; chat panel; account
 
 - **Decisions:** OD-25 (geography data), OD-22 (peer info), OD-07 (Next UX), OD-33 (permission requirements), OD-04 and OD-05 (attribute collection UI), OD-32 (keyword limits).
 - **Risk:** UI built before behaviour is finalized may need rework. Mitigation: keep the affected UI behind the service interfaces, and mark placeholder datasets clearly.
+
+### I. Implementation record (2026-12-12)
+
+All nine tasks (2.1 to 2.9) are implemented, in order, with mock data only. Evidence is from commands actually run locally on Windows (Node 24.14); **nothing was pushed, so GitHub Actions has not run Phase 2.**
+
+| Task | Result | Evidence |
+|---|---|---|
+| 2.1 App shell, routing, design system | Done | `@jingle/design-tokens`, Tailwind 4, Radix, React Router (no reloads), skip link, focus moved to the page on navigation, strict CSP `<meta>` (checked in the production build), text-only rendering (`dangerouslySetInnerHTML` banned by lint) |
+| 2.2 Age gate and guard | Done | Self-declaration wording; under-18 shows a denial and no platform content; mocked `GetSession` and `ConfirmAge` |
+| 2.3 Homepage and About | Done | "Connect with World..."; `OnlineCounter` takes an `OnlineCountSource`; the placeholder 100 is shown only outside production, and a production build shows "Online count unavailable" (tested in unit and in Playwright against the production build) |
+| 2.4 Username prompt and preferences | Done | Keywords, gender, languages, geography with the 3-continent limit and per-country deselection; OD-25 dataset and the limits are marked placeholder or provisional |
+| 2.5 Call layouts | Done | `layoutManager` reducer; both `<video>` elements stay mounted for the whole call; control bar complete; Playwright proves the same DOM nodes and unit tests prove the same stream objects after every switch |
+| 2.6 Chat panel | Done | Timestamps, sending/sent/failed with retry, emoji, copy, auto-scroll and "new messages", typing indicator, report and block entry points (clearly prototype), no attachments, `dir="auto"` |
+| 2.7 Account, social, settings | Done | Register/Login validation mirror; forgot-password notice with no reset form (AD-25); lists with loading, empty, error and denied states; settings and deletion/restoration by current password; guests see a permission-denied state |
+| 2.8 Service interfaces and mocks | Done | Eight interfaces plus `MockControls`; memory-only state, no `persist`; storage inspection finds nothing written |
+| 2.9 Admin Console shell | Done | Separate Vite build on port 5174 with 11 modules and empty states; test proves no import from the Web Client |
+
+**Test evidence:**
+- `npm run format:check`, `npm run lint` (0 warnings), `npm run typecheck`, `npm run check:boundaries`, `npm run build` (both apps) and `npm run audit:deps` (0 vulnerabilities): all pass.
+- `npm run test:unit`: 238 tests in 17 files pass (66 are the new web and admin tests, including axe checks in jsdom).
+- `npm run test:e2e` (Playwright, Chromium, production builds): 23 tests pass, covering the journey, the under-18 path, the production counter rule, storage inspection, the CSP-violation check, a keyboard-only walkthrough, axe (including colour contrast) on every main screen, and six viewports: phone 390x844, phone landscape 844x390, tablet portrait 820x1180, tablet landscape 1180x820, laptop 1366x768, desktop 1920x1080, each with an overflow check and layout geometry assertions (side by side from 1024px wide, stacked below).
+- Screenshots: [docs/screenshots/phase-2/](docs/screenshots/phase-2/) (44 images).
+
+**Defects found by the tests and fixed:** the call screen had no `h1`; `role="log"` on a list and `role="status"` on a heading failed axe; a duplicate landmark in the notification region; the Radix modal injects one `<style>` element that the CSP blocked (now allowed by its content hash, not by `unsafe-inline`); on phones the stacked chat squeezed the video to nothing (chat is now an overlay below 1024px); the picture-in-picture tile blended into the background.
+
+**Outstanding items and remaining decisions:**
+- The approved logo file is not in the repository. The owner pasted artwork into the conversation (the "JM" chat-bubble-and-camera mark), and `LogoMark` redraws it as a vector. Replace the body of `apps/web/src/components/Logo.tsx` if the original file is added. The wordmark colours approximate the artwork. The owner should review the branding.
+- CI: a `ui-tests` job was added to `.github/workflows/ci.yml` but has not run. The CSP style hash depends on the Radix dependency and is guarded by a test.
+- `eslint-plugin-jsx-a11y` is not installed (it supports ESLint 9 at most; the repo uses 10). Accessibility is covered by axe-core.
+- Open and provisional: OD-03, OD-09 and OD-32 limits; OD-25 country data; OD-12 age-gate wording; OD-21 password rules (only non-empty and match are mirrored); OD-07 Next/End Call UX; OD-22 (peer name only); OD-33 (camera and microphone both required); OD-23 enhancement defaults. OD-01, OD-40, OD-42 and OD-43 are unaffected.
+- The mock-scenario panel shows in development, and in a production build only when `JINGLE_PUBLIC_MOCK_PANEL=true` (used by the UI tests).
+- Phase 3 has not been started.
 
 ---
 
@@ -1575,3 +1609,6 @@ Checks run when this roadmap was created (2026-12-10):
 **Update (2026-12-11, Phase 1 completed and verified):**
 - All 11 tasks and all acceptance criteria are done; the required tests passed in CI (GitHub Actions run 48839252227 on commit `597d914`). Details and the defects found are in section I of Phase 1.
 - Phase 1 is **Completed** and **Verified (CI)**. The owner reviews the report. **Phase 2 has not been started** and starts only on the owner's instruction.
+
+**Update (2026-12-12, Phase 2 completed locally):**
+- All 9 tasks and all acceptance criteria pass locally; see section I of Phase 2. CI has not run because nothing was pushed. Phase 3 has not been started.

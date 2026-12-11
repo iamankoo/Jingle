@@ -4,6 +4,16 @@ All notable changes to Jingle Mingle. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+### Phase 2: Frontend Foundation and User Interface (completed locally, 2026-12-12; not yet committed or run in CI)
+
+#### Added
+
+- Web Client: app shell, routing, design system (`@jingle/design-tokens`), 18+ self-declaration age gate and guard, homepage and About page, online counter (placeholder 100 outside production only), username prompt, Find People preferences, call screen with a Layout Manager and control bar, chat panel, Register, Login, saved/blocked/requests/recent lists, settings with account deletion and restoration. Mock data only.
+- Eight client service interfaces with memory-only mock implementations.
+- Admin Console shell: a separate build with 11 module pages and empty states.
+- A strict Content Security Policy for the production build.
+- Tests: 66 web and admin unit and component tests (including axe), and a Playwright suite (23 tests, six viewports, keyboard walkthrough, storage and CSP checks). Screenshots in `docs/screenshots/phase-2/`. A `ui-tests` CI job (not yet run).
+
 ### Phase 1: Project Foundation and Infrastructure (completed and verified in CI, 2026-12-11)
 
 #### Added

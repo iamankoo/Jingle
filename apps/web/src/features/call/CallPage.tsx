@@ -1,0 +1,234 @@
+import { useEffect, useReducer, useRef, useState } from 'react';
+import { useNavigate } from 'react-router';
+import { Button } from '../../components/ui/Button';
+import { StatePanel } from '../../components/ui/StatePanel';
+import { cn } from '../../components/ui/cn';
+import { showMockPanel } from '../../config';
+import { INITIAL_LAYOUT, layoutReducer, placementOf } from '../../layout/layoutManager';
+import { useServices } from '../../services/context';
+import { useObservable } from '../../services/observable';
+import { useAppState } from '../../state/appState';
+import { ChatPanel } from '../chat/ChatPanel';
+import { ControlBar } from './ControlBar';
+import { MockPanel } from './MockPanel';
+import { VideoTile } from './VideoTile';
+
+/** Asks for camera and microphone only on an explicit click. Nothing is switched on before that (requirement 3.1). */
+function PermissionScreen({ denied, onAllow, onBack }: { denied: boolean; onAllow: () => void; onBack: () => void }) {
+  return (
+    <div className="mx-auto max-w-xl px-4 py-10">
+      <h1 className="sr-only">Video chat</h1>
+      {denied ? (
+        <StatePanel
+          kind="denied"
+          title="Camera and microphone access is blocked"
+          action={
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button onClick={onAllow}>Try again</Button>
+              <Button variant="secondary" onClick={onBack}>
+                Back to preferences
+              </Button>
+            </div>
+          }
+        >
+          Jingle Mingle needs both your camera and your microphone to find people. Allow access in your browser's site
+          settings, then try again.
+        </StatePanel>
+      ) : (
+        <StatePanel
+          kind="empty"
+          title="Allow camera and microphone"
+          action={
+            <Button size="lg" onClick={onAllow}>
+              Allow camera and microphone
+            </Button>
+          }
+        >
+          Your camera and microphone stay off until you choose to allow them. You can turn them off at any time.
+        </StatePanel>
+      )}
+    </div>
+  );
+}
+
+function SearchingPanel({ onCancel }: { onCancel: () => void }) {
+  const { mock } = useServices();
+  return (
+    <div
+      className="relative flex min-h-0 flex-1 flex-col items-center justify-center gap-3 rounded-card bg-surface-alt p-6 text-center"
+      data-testid="searching-panel"
+      role="status"
+      aria-live="polite"
+    >
+      <span
+        aria-hidden="true"
+        className="h-10 w-10 animate-spin rounded-full border-4 border-brand-200 border-t-brand-600"
+      />
+      <h2 className="text-xl font-bold text-ink">Looking for someone…</h2>
+      <p className="text-ink-soft">Prototype: no real matching yet.</p>
+      {showMockPanel() ? (
+        <Button variant="secondary" onClick={() => mock.simulateMatch()}>
+          Simulate a match
+        </Button>
+      ) : null}
+      <Button variant="ghost" onClick={onCancel}>
+        Cancel
+      </Button>
+    </div>
+  );
+}
+
+export function CallPage() {
+  const services = useServices();
+  const { media, peer, call, chat } = services;
+  const preferences = useAppState((s) => s.preferences);
+  const navigate = useNavigate();
+  const permission = useObservable(media.permission);
+  const local = useObservable(media.localStream);
+  const remote = useObservable(peer.remoteStream);
+  const cameraOn = useObservable(media.cameraOn);
+  const micOn = useObservable(media.micOn);
+  const quality = useObservable(peer.quality);
+  const callState = useObservable(call.state);
+  const [layout, dispatch] = useReducer(layoutReducer, INITIAL_LAYOUT);
+  // Chat starts open beside the video on wide screens, and closed on small ones where it overlays the video.
+  const [chatOpen, setChatOpen] = useState(() => window.matchMedia?.('(min-width: 1024px)').matches ?? true);
+  const stage = useRef<HTMLDivElement>(null);
+  const started = useRef(false);
+
+  // Start searching once permission is granted (and again after Next).
+  useEffect(() => {
+    if (permission === 'granted' && !started.current && callState.status === 'idle') {
+      started.current = true;
+      call.beginFind(preferences);
+    }
+  }, [permission, callState.status, call, preferences]);
+
+  useEffect(() => {
+    if (callState.status === 'active') dispatch({ type: 'matched' });
+    else if (callState.status === 'searching') dispatch({ type: 'searching' });
+  }, [callState.status]);
+
+  // Leaving the call screen stops capture and the call.
+  useEffect(
+    () => () => {
+      call.reset();
+      media.stop();
+    },
+    [call, media],
+  );
+
+  if (permission !== 'granted') {
+    return (
+      <PermissionScreen
+        denied={permission === 'denied'}
+        onAllow={() => void media.requestPermissions()}
+        onBack={() => navigate('/find')}
+      />
+    );
+  }
+
+  if (callState.status === 'ended') {
+    const name = callState.peer?.username ?? 'The other person';
+    return (
+      <div className="mx-auto max-w-xl px-4 py-10">
+        <h1 className="sr-only">Video chat</h1>
+        <StatePanel
+          kind="empty"
+          title={callState.endedReason === 'peer-left' ? `${name} left the call` : 'Call ended'}
+          action={
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button
+                onClick={() => {
+                  started.current = false;
+                  call.reset();
+                }}
+              >
+                Find someone new
+              </Button>
+              <Button variant="secondary" onClick={() => navigate('/')}>
+                Home
+              </Button>
+            </div>
+          }
+        >
+          Chat messages are not kept after a call.
+        </StatePanel>
+      </div>
+    );
+  }
+
+  const matched = layout.phase === 'matched';
+  const peerName = callState.peer?.username ?? '';
+  const showChat = matched && chatOpen;
+
+  const toggleFullscreen = () => {
+    const el = stage.current;
+    if (!el) return;
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void el.requestFullscreen?.();
+  };
+
+  return (
+    <div className="flex h-[calc(100dvh-7rem)] min-h-[22rem] flex-col">
+      <h1 className="sr-only">Video chat</h1>
+      <div className="relative flex min-h-0 flex-1 flex-col gap-2 p-2 lg:flex-row">
+        <div
+          ref={stage}
+          data-testid="stage"
+          data-layout={layout.phase === 'matching' ? 'matching' : layout.mode}
+          className={cn('relative flex min-h-0 flex-1 gap-2 bg-white', 'flex-col lg:flex-row')}
+        >
+          <VideoTile
+            video="local"
+            label="You"
+            stream={local}
+            placement={placementOf(layout, 'local')}
+            muted
+            cameraOff={!cameraOn}
+          />
+          <VideoTile
+            video="remote"
+            label={peerName || 'Them'}
+            stream={remote}
+            placement={placementOf(layout, 'remote')}
+          />
+          {!matched ? (
+            <SearchingPanel
+              onCancel={() => {
+                started.current = false;
+                call.cancelFind();
+                navigate('/find');
+              }}
+            />
+          ) : null}
+        </div>
+        {showChat ? (
+          <div className="absolute inset-x-2 bottom-2 z-20 h-1/2 overflow-hidden rounded-card border border-line shadow-card lg:static lg:h-auto lg:w-96 lg:shrink-0 lg:shadow-none">
+            <ChatPanel peerName={peerName} />
+          </div>
+        ) : null}
+      </div>
+      <ControlBar
+        layout={layout}
+        dispatch={dispatch}
+        cameraOn={cameraOn}
+        micOn={micOn}
+        quality={quality}
+        chatOpen={chatOpen}
+        searching={!matched}
+        onCamera={() => media.setCameraOn(!cameraOn)}
+        onMic={() => media.setMicOn(!micOn)}
+        onSwitchCamera={() => media.switchCamera()}
+        onFullscreen={toggleFullscreen}
+        onNext={() => {
+          chat.clear();
+          call.next();
+        }}
+        onEnd={() => (matched ? call.endCall() : ((started.current = false), call.cancelFind(), navigate('/find')))}
+        onChat={() => setChatOpen((o) => !o)}
+      />
+      {showMockPanel() ? <MockPanel /> : null}
+    </div>
+  );
+}

@@ -238,3 +238,31 @@ Append-only log of completed work. Newest entries go at the bottom. See [Phases.
 - **Added:** an integration test for the three runtime roles (readiness, API, metrics, ARIL extension, gateway 1003 and 1012, SIGTERM exit 0); CI steps for `dev:reset` and `npm run dev` end to end.
 - **Result (run 48839252227):** quality, gitleaks and integration jobs green; 172 unit tests; 52 integration tests; EdgeFlow's own 828 tests; ephemeral-store baseline 8,412 ops/s sequential and 28,761 ops/s with 8 clients.
 - **Status:** Phase 1 **Completed** and **Verified (CI)**; all tasks and acceptance criteria ticked in `Phases.md`. Phase 2 not started. Still exactly 10 phases.
+
+## 2026-12-12 — Session 8: Phase 2 completed and verified locally
+
+Phase 2 (Frontend Foundation and User Interface) was started on the owner's instruction and completed in task order, 2.1 to 2.9, with mock data only. It is **not committed or pushed** (the owner reserved that decision), so CI has not verified it. Phase 3 has not been started.
+
+### Verification (run locally)
+
+- `format:check`, `lint` (0 warnings), `typecheck`, `check:boundaries`, `build` (web and admin), `audit:deps` (0 vulnerabilities): pass.
+- `test:unit`: 238 tests pass, 66 of them new (domain validation, Layout Manager, component flows, chat states, markup inertness, no storage writes, no `getUserMedia` call, production counter rule, axe).
+- `test:e2e`: 23 Playwright tests pass against the production builds: journey, under-18 path, storage and CSP checks, keyboard walkthrough, axe with colour contrast, six viewports with overflow and layout-geometry assertions, and the Admin Console.
+
+### Screenshots (docs/screenshots/phase-2/)
+
+| Breakpoint | Files |
+|---|---|
+| phone | `docs/screenshots/phase-2/phone-1-age-gate.png` … `phone-7-settings.png` |
+| phone-landscape | `docs/screenshots/phase-2/phone-landscape-1-age-gate.png` … `phone-landscape-7-settings.png` |
+| tablet-portrait | `docs/screenshots/phase-2/tablet-portrait-1-age-gate.png` … `tablet-portrait-7-settings.png` |
+| tablet-landscape | `docs/screenshots/phase-2/tablet-landscape-1-age-gate.png` … `tablet-landscape-7-settings.png` |
+| laptop | `docs/screenshots/phase-2/laptop-1-age-gate.png` … `laptop-7-settings.png` |
+| desktop | `docs/screenshots/phase-2/desktop-1-age-gate.png` … `desktop-7-settings.png` |
+| admin | `admin-390.png`, `admin-1920.png` |
+
+Details, defects found and fixed, and outstanding items: [Phases.md](Phases.md) Phase 2, section I.
+
+### Outstanding
+
+The original logo file is not in the repository (the mark is a vector redraw of the owner's artwork); the `ui-tests` CI job has not run; open decisions OD-03, 07, 09, 12, 21, 22, 23, 25, 32, 33 are provisional in the UI.

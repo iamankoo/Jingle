@@ -1,0 +1,34 @@
+/**
+ * Client configuration and UI limits (Phase 2).
+ *
+ * The continent limit is a product requirement (3.4). Every other limit is a
+ * PROVISIONAL UI limit, configurable here, because the owner has not decided it:
+ * usernames (OD-03), keywords (OD-32) and chat messages (OD-09). The server is the
+ * authority and enforces its own limits in later phases.
+ */
+export const MAX_CONTINENTS = 3;
+
+export const LIMITS = {
+  /** Provisional, OD-03. */
+  usernameMax: 30,
+  /** Provisional, OD-32. */
+  keywordMax: 10,
+  /** Provisional, OD-32. */
+  keywordLength: 30,
+  /** Provisional, OD-09. */
+  chatMessageMax: 1000,
+} as const;
+
+/**
+ * The development online-count placeholder (AD-22). It is shown only in a
+ * non-production build; a production build never shows it (frontend-architecture.md §9).
+ */
+export const DEV_ONLINE_COUNT_PLACEHOLDER = 100;
+
+export const isProductionBuild = (): boolean => import.meta.env.PROD;
+
+/** Mock panel and prototype wording are shown while the services are mocks (all of Phase 2). */
+export const USES_MOCK_SERVICES = true;
+
+export const showMockPanel = (): boolean =>
+  USES_MOCK_SERVICES && (import.meta.env.DEV || import.meta.env['JINGLE_PUBLIC_MOCK_PANEL'] === 'true');

@@ -1,0 +1,92 @@
+/*
+ * Jingle Mingle design tokens (Phase 2, task 2.1).
+ *
+ * Brand direction (product requirement 3.1): a white background with purple and
+ * pink accents. Text colours were chosen for WCAG AA contrast on white:
+ *   ink #1b1330 (>15:1), ink-soft #4a4260 (~9:1), muted #6b6480 (~5.5:1),
+ *   brand-700 #6527bf (~8:1), accent-700 #a40f5b (~7:1).
+ * The gradient (brand-600 to accent-600) is used only behind white text of at
+ * least 16px bold or 18px regular, and the end colours keep >= 4.5:1 with white.
+ *
+ * The approved logo asset is not in the repository; the Logo component draws a
+ * placeholder wordmark until the asset is supplied.
+ */
+@theme {
+  --font-sans:
+    ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif,
+    'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji';
+
+  --color-brand-50: #f5f0ff;
+  --color-brand-100: #ece3ff;
+  --color-brand-200: #dccbff;
+  --color-brand-300: #c4a6ff;
+  --color-brand-400: #a678fb;
+  --color-brand-500: #8b4ff2;
+  --color-brand-600: #7a35e0;
+  --color-brand-700: #6527bf;
+  --color-brand-800: #521f9b;
+  --color-brand-900: #3f1a78;
+
+  --color-accent-50: #fff0f7;
+  --color-accent-100: #ffe0ef;
+  --color-accent-200: #ffc2de;
+  --color-accent-300: #ff93c4;
+  --color-accent-400: #f857a6;
+  --color-accent-500: #e91e8c;
+  --color-accent-600: #c9136f;
+  --color-accent-700: #a40f5b;
+  --color-accent-800: #830e4b;
+
+  --color-ink: #1b1330;
+  --color-ink-soft: #4a4260;
+  --color-muted: #6b6480;
+  --color-surface: #ffffff;
+  --color-surface-alt: #faf7ff;
+  --color-line: #e3d9f5;
+
+  --color-success: #137a4b;
+  --color-warning: #8a5a00;
+  --color-danger: #b3261e;
+
+  --radius-card: 1.25rem;
+  --shadow-card: 0 1px 2px rgb(27 19 48 / 0.06), 0 8px 24px rgb(101 39 191 / 0.08);
+}
+
+@utility bg-brand-gradient {
+  background-image: linear-gradient(120deg, var(--color-brand-600), var(--color-accent-600));
+}
+
+@utility text-brand-gradient {
+  background-image: linear-gradient(120deg, var(--color-brand-700), var(--color-accent-600));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+@layer base {
+  html {
+    background: var(--color-surface);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    margin: 0;
+    min-height: 100dvh;
+  }
+  :focus-visible {
+    outline: 3px solid var(--color-brand-600);
+    outline-offset: 2px;
+    border-radius: 0.375rem;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}

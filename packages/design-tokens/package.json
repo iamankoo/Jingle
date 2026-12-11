@@ -1,0 +1,9 @@
+{
+  "name": "@jingle/design-tokens",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Jingle Mingle design tokens (colours, type, radii), shared by the Web Client and the Admin Console. Tokens only: no session, storage or code is shared.",
+  "exports": {
+    "./tokens.css": "./tokens.css"
+  }
+}

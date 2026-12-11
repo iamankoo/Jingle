@@ -7,3 +7,5 @@ coverage/
 .data/
 package-lock.json
 *.sql
+test-results/
+playwright-report/

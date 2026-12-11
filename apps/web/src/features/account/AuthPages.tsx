@@ -1,0 +1,174 @@
+import { useState, type FormEvent } from 'react';
+import { Link, useNavigate } from 'react-router';
+import { Button } from '../../components/ui/Button';
+import { TextField } from '../../components/ui/Field';
+import { StatePanel } from '../../components/ui/StatePanel';
+import { validateLogin, validateRegistration } from '../../domain/validation';
+import { useServices } from '../../services/context';
+import { useAppState } from '../../state/appState';
+
+const PROTOTYPE_NOTE =
+  'Prototype: no account is created or saved anywhere yet. Real registration arrives in a later phase.';
+
+export function RegisterPage() {
+  const { api } = useServices();
+  const setIdentity = useAppState((s) => s.setIdentity);
+  const navigate = useNavigate();
+  const [form, setForm] = useState({ username: '', email: '', password: '', confirmPassword: '' });
+  const [errors, setErrors] = useState<ReturnType<typeof validateRegistration>>({});
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const set = (key: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => {
+    setForm((f) => ({ ...f, [key]: e.target.value }));
+    setErrors((er) => ({ ...er, [key]: undefined }));
+  };
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    const found = validateRegistration(form);
+    setErrors(found);
+    if (Object.keys(found).length > 0) return;
+    setBusy(true);
+    setFailed(false);
+    try {
+      setIdentity((await api.register(form)).identity);
+      navigate('/');
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mx-auto max-w-md px-4 py-10">
+      <h1 className="text-3xl font-extrabold text-ink">Create an account</h1>
+      <p className="mt-2 text-sm text-muted">{PROTOTYPE_NOTE}</p>
+      <form onSubmit={(e) => void submit(e)} noValidate className="mt-6 flex flex-col gap-4">
+        <TextField
+          label="Username"
+          value={form.username}
+          onChange={set('username')}
+          error={errors.username}
+          autoComplete="nickname"
+        />
+        <TextField
+          label="Email"
+          type="email"
+          value={form.email}
+          onChange={set('email')}
+          error={errors.email}
+          autoComplete="email"
+          hint="Your email is not verified, and is not used for recovery."
+        />
+        <TextField
+          label="Password"
+          type="password"
+          value={form.password}
+          onChange={set('password')}
+          error={errors.password}
+          autoComplete="new-password"
+        />
+        <TextField
+          label="Confirm password"
+          type="password"
+          value={form.confirmPassword}
+          onChange={set('confirmPassword')}
+          error={errors.confirmPassword}
+          autoComplete="new-password"
+        />
+        {failed ? (
+          <StatePanel kind="error" title="We could not create your account">
+            Please try again.
+          </StatePanel>
+        ) : null}
+        <Button type="submit" size="lg" disabled={busy}>
+          {busy ? 'Creating…' : 'Register'}
+        </Button>
+        <p className="text-sm text-ink-soft">
+          Already registered?{' '}
+          <Link className="font-semibold text-brand-700 underline" to="/login">
+            Log in
+          </Link>
+        </p>
+      </form>
+    </div>
+  );
+}
+
+export function LoginPage() {
+  const { api } = useServices();
+  const setIdentity = useAppState((s) => s.setIdentity);
+  const navigate = useNavigate();
+  const [form, setForm] = useState({ email: '', password: '' });
+  const [errors, setErrors] = useState<ReturnType<typeof validateLogin>>({});
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const set = (key: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => {
+    setForm((f) => ({ ...f, [key]: e.target.value }));
+    setErrors((er) => ({ ...er, [key]: undefined }));
+  };
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    const found = validateLogin(form);
+    setErrors(found);
+    if (Object.keys(found).length > 0) return;
+    setBusy(true);
+    setFailed(false);
+    try {
+      setIdentity((await api.login(form)).identity);
+      navigate('/');
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mx-auto max-w-md px-4 py-10">
+      <h1 className="text-3xl font-extrabold text-ink">Log in</h1>
+      <p className="mt-2 text-sm text-muted">
+        Prototype: any well-formed email and password signs you in to a mock account.
+      </p>
+      <form onSubmit={(e) => void submit(e)} noValidate className="mt-6 flex flex-col gap-4">
+        <TextField
+          label="Email"
+          type="email"
+          value={form.email}
+          onChange={set('email')}
+          error={errors.email}
+          autoComplete="email"
+        />
+        <TextField
+          label="Password"
+          type="password"
+          value={form.password}
+          onChange={set('password')}
+          error={errors.password}
+          autoComplete="current-password"
+        />
+        {failed ? (
+          <StatePanel kind="error" title="We could not log you in">
+            Please try again.
+          </StatePanel>
+        ) : null}
+        <Button type="submit" size="lg" disabled={busy}>
+          {busy ? 'Logging in…' : 'Log in'}
+        </Button>
+        {/* AD-25: no recovery in the initial release, so there is deliberately no reset form. */}
+        <p className="rounded-xl bg-surface-alt p-3 text-sm text-ink-soft" data-testid="forgot-notice">
+          <strong>Forgot your password?</strong> Password recovery is not available in the initial release. If you
+          forget it, you will need to register a new account.
+        </p>
+        <p className="text-sm text-ink-soft">
+          New here?{' '}
+          <Link className="font-semibold text-brand-700 underline" to="/register">
+            Create an account
+          </Link>
+        </p>
+      </form>
+    </div>
+  );
+}
