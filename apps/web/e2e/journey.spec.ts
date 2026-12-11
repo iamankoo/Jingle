@@ -175,6 +175,7 @@ test('axe: every main screen', async ({ page }) => {
   await page.getByRole('button', { name: 'Start finding people' }).click();
   await expectNoAxeViolations(page);
   await page.getByRole('button', { name: 'Allow camera and microphone' }).click();
+  await expect(page.getByTestId('searching-panel')).toBeVisible();
   await expectNoAxeViolations(page);
   await page.getByTestId('searching-panel').getByRole('button', { name: 'Simulate a match' }).click();
   await expectNoAxeViolations(page);

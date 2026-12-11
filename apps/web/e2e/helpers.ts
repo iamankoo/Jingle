@@ -37,6 +37,15 @@ export async function toMatched(page: Page) {
 }
 
 export async function expectNoAxeViolations(page: Page) {
+  // Let CSS transitions finish so contrast is measured on the final colours, not mid-animation.
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+        .map((a) => a.finished.catch(() => undefined)),
+    ),
+  );
   const results = await new AxeBuilder({ page }).disableRules(['region']).analyze();
   expect(results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`)).toEqual([]);
 }

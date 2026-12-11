@@ -45,6 +45,8 @@ for (const vp of VIEWPORTS) {
       await page.screenshot({ path: `${SHOTS}/${vp.name}-4-matching.png` });
 
       await page.getByTestId('searching-panel').getByRole('button', { name: 'Simulate a match' }).click();
+      await expect(page.getByTestId('tile-remote')).toHaveAttribute('data-placement', 'full');
+      await expect(page.getByTestId('tile-local')).toHaveAttribute('data-placement', 'pip');
       const stage = (await page.getByTestId('stage').boundingBox())!;
       const remote = (await page.getByTestId('tile-remote').boundingBox())!;
       const pip = (await page.getByTestId('tile-local').boundingBox())!;
