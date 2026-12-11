@@ -239,9 +239,9 @@ Append-only log of completed work. Newest entries go at the bottom. See [Phases.
 - **Result (run 48839252227):** quality, gitleaks and integration jobs green; 172 unit tests; 52 integration tests; EdgeFlow's own 828 tests; ephemeral-store baseline 8,412 ops/s sequential and 28,761 ops/s with 8 clients.
 - **Status:** Phase 1 **Completed** and **Verified (CI)**; all tasks and acceptance criteria ticked in `Phases.md`. Phase 2 not started. Still exactly 10 phases.
 
-## 2026-12-12 — Session 8: Phase 2 completed and verified locally
+## 2026-12-12 — Session 8: Phase 2 completed and verified in CI
 
-Phase 2 (Frontend Foundation and User Interface) was started on the owner's instruction and completed in task order, 2.1 to 2.9, with mock data only. It is **not committed or pushed** (the owner reserved that decision), so CI has not verified it. Phase 3 has not been started.
+Phase 2 (Frontend Foundation and User Interface) was started on the owner's instruction and completed in task order, 2.1 to 2.9, with mock data only. The owner then authorized the commit and push. Commit `79236da` was pushed to `main`; its CI run failed only in the new UI job, on three timing races in the tests (fixed in `ac7d7da`, application code unchanged). CI run 48854295325 on `ac7d7da` is green: quality, secret scan (Gitleaks 8.30.1 also run locally on the staged diff, tree and history), UI tests and integration. Phase 3 has not been started.
 
 ### Verification (run locally)
 
@@ -265,4 +265,4 @@ Details, defects found and fixed, and outstanding items: [Phases.md](Phases.md) 
 
 ### Outstanding
 
-The original logo file is not in the repository (the mark is a vector redraw of the owner's artwork); the `ui-tests` CI job has not run; open decisions OD-03, 07, 09, 12, 21, 22, 23, 25, 32, 33 are provisional in the UI.
+The original logo file is not in the repository (the mark is a vector redraw of the owner's artwork); open decisions OD-03, 07, 09, 12, 21, 22, 23, 25, 32, 33 are provisional in the UI.

@@ -2,11 +2,11 @@
 
 Resume notes for the next working session. Never put secrets here. Updated at the end of every session (see [Phases.md](Phases.md) §5).
 
-**Last updated:** 2026-12-12 (session 8: Phase 2 completed and verified locally, uncommitted; Phase 3 not started)
+**Last updated:** 2026-12-12 (session 8: Phase 2 completed, pushed and verified in CI; Phase 3 not started)
 
 ## Where we are
 
-- **Stage:** Phase 1 is **Completed** and **Verified (CI)**. Phase 2 (Frontend Foundation and User Interface) is **Completed** and **verified locally**, 9 of 9 tasks, but **uncommitted and unpushed**, so CI has not run it. **Phase 3 has not started** and starts only on the owner's instruction.
+- **Stage:** Phase 1 is **Completed** and **Verified (CI)**. Phase 2 (Frontend Foundation and User Interface) is **Completed** and **Verified (CI)**, 9 of 9 tasks (commits `79236da`, `ac7d7da`; CI run 48854295325 green). **Phase 3 has not started** and starts only on the owner's instruction.
 - **Gates:** G0, G1, G2 and G3 are all approved by the owner (2026-12-11). G1: the requirements baseline in [architecture.md](architecture.md) is the official product requirements; no `PRD.md`. Requirement 3.2 carries the email policy in the owner's words.
 - **Git:** the code is on `main` of `github.com/iamankoo/Jingle` (first commit `971f5f0`, then fixes). Author and committer `iamankoo <aniketraj00384@gmail.com>`, no AI attribution. The owner authorized the first commit and the Phase 1 fix commits. **Any later commit or push needs the owner's explicit authorization.**
 - **Development environment (owner instruction):** all Docker, Compose, PostgreSQL, Valkey and EdgeFlow work runs in GitHub Codespaces or CI, never on local Docker Desktop. The Codespace was not reachable from the CLI, so Phase 1 was verified in GitHub Actions. If Codespaces is not ready, report the blocker and wait.
@@ -32,19 +32,19 @@ Resume notes for the next working session. Never put secrets here. Updated at th
 - Web Client: React 19, Vite, Tailwind 4, Radix, React Router, Zustand (no persistence). Admin Console: a separate build on port 5174 with 11 empty modules. Shared tokens only: `packages/design-tokens`.
 - All services are mocks behind interfaces in `apps/web/src/services/` (`createMockServices`). Layout rule: side by side from 1024px wide. Both `<video>` elements stay mounted; layouts only change CSS placement.
 - Local evidence: format, lint, typecheck, boundaries, build and audit pass; 238 unit tests; 23 Playwright tests (production builds, axe, six viewports, storage and CSP checks). Screenshots: `docs/screenshots/phase-2/`. Run UI tests with `npm run test:e2e`.
-- A `ui-tests` CI job was added and has **not run**. The CSP allows one Radix `<style>` by hash (`RADIX_SCROLL_LOCK_STYLE_HASH` in `security/csp.ts`); if a dependency upgrade breaks the "no CSP violation" test, recompute it.
+- The `ui-tests` CI job passed. The CSP allows one Radix `<style>` by hash (`RADIX_SCROLL_LOCK_STYLE_HASH` in `security/csp.ts`); if a dependency upgrade breaks the "no CSP violation" test, recompute it.
 - The logo is a vector redraw of the artwork the owner pasted (`components/Logo.tsx`); the original file is not in the repo.
 - Placeholders and provisional limits are marked in the UI: OD-25 data, OD-03/09/32 limits, OD-12 wording, OD-21 password rules.
 
 ## Next steps
 
-1. The owner reviews the Phase 2 report, decides whether to commit and push it (CI then verifies it), and decides whether to start Phase 3. Do not start Phase 3 automatically.
+1. The owner reviews the Phase 2 report, and decides whether to start Phase 3. Do not start Phase 3 automatically.
 2. Before Phase 3: raise the conflict between requirement 3.3's ARIL continuation (`ARIL0A…`) and OD-01 (rollover unresolved).
 3. Component documents that still describe the earlier store split (C-3, C-4, C-5, C-9 in [database-decisions.md §8](database-decisions.md#8-conflicts-found-and-how-they-were-reconciled)) are corrected in the phase that implements them.
 
 ## Waiting on the owner
 
-- Authorization to commit and push Phase 2 (and then to start Phase 3); review of the logo and branding.
+- A decision to start Phase 3; review of the logo and branding.
 - Awareness or approval of the `jingle_migrations` tooling schema.
 - OD-43 (reserved-ID accounts and roles) before any account exists on a reserved ID.
 - OD-41 (hosting providers) and OD-40 for production; OD-42 (backups, ARIL ledger location) before the first production identity; OD-38 (EdgeFlow maintenance) and OD-34 (account recovery) before launch; OD-27 and OD-30 (free-tier availability).

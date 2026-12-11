@@ -42,7 +42,7 @@ This file is the single roadmap for building Jingle Mingle. It splits the work i
 
 - **Finalized:** the product requirements baseline (sections 3.1–3.13 in [architecture.md](architecture.md)) and the architectural decisions AD-01 … AD-26. AD-26 (2026-12-11, owner decision) makes the Edge Gateway two layers: an entry proxy, and the HTTP API gateway EdgeFlow, one instance from launch, for HTTP API traffic only. AD-25 (2026-12-11, owner decision) means the 3.2 recovery item, "password recovery by a time-limited, single-use reset link", is **not delivered in the initial release**: email is unverified, and email-based reset and recovery are disabled.
 - **Pending:** the formal owner approval of the architecture baseline (gate G0), the database design (gate G3; the technology stack was approved at G2 on 2026-12-11), and the open decisions listed per phase below (including OD-34, account recovery, and OD-35 … OD-38 on the entry proxy and EdgeFlow).
-- **Implementation progress:** Phase 1 completed and verified in CI (2026-12-11); the code is on `main` of `github.com/iamankoo/Jingle`. Phase 2 completed and verified locally (2026-12-12), uncommitted; CI verification waits for the owner's permission to push. Phase 3 has not started.
+- **Implementation progress:** Phase 1 completed and verified in CI (2026-12-11); the code is on `main` of `github.com/iamankoo/Jingle`. Phase 2 completed and verified in CI (2026-12-12). Phase 3 has not started.
 
 ### 1.3 Naming rules used in this roadmap
 
@@ -98,7 +98,7 @@ Additional standing rules inherited from the architecture:
 | # | Phase | Status | Depends on | Completion | Verification |
 |---|---|---|---|---|---|
 | 1 | Project Foundation and Infrastructure | **Completed** (2026-12-11) | Gates G0–G3 (all approved) | 100% | Verified (CI) |
-| 2 | Frontend Foundation and User Interface | **Completed** (2026-12-12) | 1 | 100% | Verified locally; CI pending (not pushed) |
+| 2 | Frontend Foundation and User Interface | **Completed** (2026-12-12) | 1 | 100% | Verified (CI) |
 | 3 | Authentication, Guest Sessions and ARIL Identity | Not Started | 1, 2 | 0% | Not Verified |
 | 4 | User Profiles, Preferences, Social Graph and Account Lifecycle | Not Started | 3 | 0% | Not Verified |
 | 5 | Real-Time Infrastructure, Presence and Notifications | Not Started | 3, 4 | 0% | Not Verified |
@@ -435,7 +435,7 @@ Repository skeleton; runtime role skeletons; Layer-0 adapters; outbox and dispat
 
 ## Phase 2 — Frontend Foundation and User Interface
 
-**Status:** Completed (verified locally; CI not yet run) · **Started:** 2026-12-11 · **Completed:** 2026-12-12
+**Status:** Completed and verified in CI · **Started:** 2026-12-11 · **Completed:** 2026-12-12
 
 **Authorization:** the owner authorized Phase 2 on 2026-12-11. Commits and pushes of Phase 2 work need separate explicit permission, so CI cannot verify Phase 2 until the owner allows a push.
 
@@ -550,7 +550,7 @@ Web Client shell and screens; design system; Layout Manager; chat panel; account
 
 ### I. Implementation record (2026-12-12)
 
-All nine tasks (2.1 to 2.9) are implemented, in order, with mock data only. Evidence is from commands actually run locally on Windows (Node 24.14); **nothing was pushed, so GitHub Actions has not run Phase 2.**
+All nine tasks (2.1 to 2.9) are implemented, in order, with mock data only. Evidence comes from commands run locally on Windows (Node 24.14) and from GitHub Actions run 48854295325 on commit `ac7d7da` (all four jobs green: quality, secret scan, UI tests, integration). The first CI run (`79236da`) failed in the UI job on three timing races in the tests themselves (measuring a tile and a button before its layout or fade finished); `ac7d7da` made the tests wait, and the application code was unchanged.
 
 | Task | Result | Evidence |
 |---|---|---|
@@ -574,7 +574,7 @@ All nine tasks (2.1 to 2.9) are implemented, in order, with mock data only. Evid
 
 **Outstanding items and remaining decisions:**
 - The approved logo file is not in the repository. The owner pasted artwork into the conversation (the "JM" chat-bubble-and-camera mark), and `LogoMark` redraws it as a vector. Replace the body of `apps/web/src/components/Logo.tsx` if the original file is added. The wordmark colours approximate the artwork. The owner should review the branding.
-- CI: a `ui-tests` job was added to `.github/workflows/ci.yml` but has not run. The CSP style hash depends on the Radix dependency and is guarded by a test.
+- CI: the `ui-tests` job in `.github/workflows/ci.yml` passed. The CSP style hash depends on the Radix dependency and is guarded by a test.
 - `eslint-plugin-jsx-a11y` is not installed (it supports ESLint 9 at most; the repo uses 10). Accessibility is covered by axe-core.
 - Open and provisional: OD-03, OD-09 and OD-32 limits; OD-25 country data; OD-12 age-gate wording; OD-21 password rules (only non-empty and match are mirrored); OD-07 Next/End Call UX; OD-22 (peer name only); OD-33 (camera and microphone both required); OD-23 enhancement defaults. OD-01, OD-40, OD-42 and OD-43 are unaffected.
 - The mock-scenario panel shows in development, and in a production build only when `JINGLE_PUBLIC_MOCK_PANEL=true` (used by the UI tests).
@@ -1611,4 +1611,4 @@ Checks run when this roadmap was created (2026-12-10):
 - Phase 1 is **Completed** and **Verified (CI)**. The owner reviews the report. **Phase 2 has not been started** and starts only on the owner's instruction.
 
 **Update (2026-12-12, Phase 2 completed locally):**
-- All 9 tasks and all acceptance criteria pass locally; see section I of Phase 2. CI has not run because nothing was pushed. Phase 3 has not been started.
+- All 9 tasks and all acceptance criteria pass locally; see section I of Phase 2; CI run 48854295325 on `ac7d7da` is green. Phase 3 has not been started.
