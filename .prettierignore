@@ -1,0 +1,9 @@
+# Documentation is maintained by hand (see Phases.md §5); code is formatted.
+*.md
+system-design/
+node_modules/
+dist/
+coverage/
+.data/
+package-lock.json
+*.sql

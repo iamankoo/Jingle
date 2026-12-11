@@ -1,0 +1,162 @@
+# Video-Call Lifecycle, Controls and Layout
+
+> **Implementation status: Not implemented.**
+
+## 1. Overview and Purpose
+
+This document defines the life of a call from reservation to cleanup. It covers the **Call Orchestrator** (participant state, the atomic dual reservation, the call state machine), the in-call controls, and the video layouts. Signaling and media details are in [webrtc-and-media.md](webrtc-and-media.md).
+
+## 2. Responsibilities
+
+- Own the **participant state** of every identity (AD-06) and the **call records**.
+- Provide the single **atomic dual-reservation** primitive used by Matchmaking and Connection Requests (AD-07).
+- Drive the call state machine, including timeouts and every termination reason.
+- Authorize signaling and provide call membership to Chat (AD-09).
+- Issue TURN credentials (AD-11).
+- End calls immediately on block, sanction, account deletion or session revocation (AD-17).
+- Emit `call.started` and `call.ended` for recent users, metrics and moderation context.
+
+## 3. Main Components
+
+| Component | Responsibility |
+|---|---|
+| Participant State Store | `identity → {state, callId?, entryVersion, holdingConnection}` in the Ephemeral State Store |
+| Reservation Engine | Atomic conditional transition of two participants into `RESERVED`, with hard-constraint re-validation |
+| Call Registry | Call records: call ID, two participants, roles, state, timestamps, call-participant references |
+| Call Timers | Connection-establishment timeout, disconnect grace, maximum call duration (if any) |
+| Signaling Relay | [webrtc-and-media.md](webrtc-and-media.md) |
+| Enforcement Listener | Subscribes to `block.created`, `sanction.applied`, `account.deletion_requested` and `session.revoked`, and ends affected calls |
+
+### 3.1 Participant state machine (per identity)
+
+```mermaid
+stateDiagram-v2
+    [*] --> IDLE: connected with username
+    IDLE --> QUEUED: match.join admitted
+    QUEUED --> IDLE: match.cancel or removal
+    QUEUED --> RESERVED: reservation by matchmaking or accepted request
+    IDLE --> RESERVED: reservation by accepted request
+    RESERVED --> IN_CALL: call.connected from both
+    RESERVED --> IDLE: connect timeout or failure
+    IN_CALL --> IDLE: call ended for any reason
+    IDLE --> [*]: disconnect grace expired
+```
+
+Only one participation exists per identity, regardless of tabs or devices (AD-06). A queued participant who accepts a connection request moves from `QUEUED` to `RESERVED` through the same reservation primitive. Its queue entry is then removed.
+
+### 3.2 Call state machine (per call)
+
+```mermaid
+stateDiagram-v2
+    [*] --> CONNECTING: reservation succeeded
+    CONNECTING --> ACTIVE: both participants report connected
+    CONNECTING --> ENDED: connect timeout, end, next, block, sanction, account state
+    ACTIVE --> ENDED: end, next, peer disconnected, block, sanction, account state, server
+    ENDED --> [*]: cleanup complete
+```
+
+- **Completed call:** a call that reached `ACTIVE`. Only completed calls add the partner to Recent Users ([saved-and-recent-users.md](saved-and-recent-users.md)).
+- **Termination is symmetric:** whichever side or rule ends the call, both participants receive `call.ended` with a reason and return to `IDLE`. What happens next (requeue, partner screen) depends on the reason and OD-07.
+
+### 3.3 Atomic dual reservation (AD-07)
+
+Input: identities A and B, the expected state of each (`QUEUED` with a version, or `IDLE`), and the origin (matchmaking or request). In **one atomic conditional operation**:
+
+1. Check that both are in the expected state and version.
+2. Check that there is no block in either direction, no active sanction, both accounts `ACTIVE`, and the pair is not in the rematch cooldown. This reads the cached block sets and sanction flags, which are kept consistent by AD-16.
+3. Set both to `RESERVED` with a new call ID.
+4. Create the call record in `CONNECTING`.
+
+If any check fails, nothing changes and the caller gets a conflict. After success, the orchestrator sends `match.found` to both with role, peer username, a call-participant reference and TURN credentials. If the store cannot provide multi-key atomicity, the two-phase ordered-lock protocol from [matchmaking.md](matchmaking.md) applies (OD-28).
+
+## 4. Inputs and Outputs
+
+- **Inputs:** reservation requests; `signal.*`, `call.connected`, `call.media_state`, `call.next`, `call.end` and `call.quality` events; enforcement events; disconnect notifications from the gateway.
+- **Outputs:** `match.found`, relayed signaling, `call.peer_media_state`, `call.ended`; domain events `call.started` and `call.ended`; call metrics.
+
+## 5. Interactions with Other Components
+
+- **Matchmaking** and **Connection Requests:** callers of the reservation primitive.
+- **Chat:** asks the Call Orchestrator for call membership and state before relaying ([live-chat.md](live-chat.md)).
+- **Moderation:** resolves a call-participant reference to the reported identity ([reporting-and-moderation.md](reporting-and-moderation.md)).
+- **Presence:** optionally reads `IN_CALL` to decide request availability. The busy state is never shown to other users as such ([presence-and-notifications.md](presence-and-notifications.md)).
+
+## 6. Data Flow
+
+### 6.1 In-call controls
+
+| Control | Where handled | Server involvement |
+|---|---|---|
+| Camera on/off | Client: disable or enable the outgoing video track | `call.media_state` relayed to the peer |
+| Microphone mute/unmute | Client: disable or enable the outgoing audio track | `call.media_state` relayed to the peer |
+| Switch camera | Client: acquire the other device, run it through enhancement, replace the sender track | None |
+| Fullscreen | Client: browser fullscreen on the call container | None |
+| Camera filters and enhancement | Client pipeline ([camera-enhancements.md](camera-enhancements.md)) | None |
+| Live chat | Chat module ([live-chat.md](live-chat.md)) | Relay |
+| Network and connection status | Client: peer-connection statistics and WebSocket state | Optional `call.quality` metrics |
+| Next | `call.next` → call ends with reason `next` | Semantics: OD-07 |
+| End Call | `call.end` → call ends with reason `end` | Semantics: OD-07 |
+| Report / Block | HTTP `SubmitReport` / `BlockUser` with the call-participant reference | A block ends the call (`blocked`) |
+
+### 6.2 Video layouts
+
+| Phase | Desktop | Mobile |
+|---|---|---|
+| Matching | 50/50 side by side: left the local camera, right the finding-match interface | 50/50 stacked: top the local camera, bottom the finding-match interface |
+| Matched (default) | Remote full-screen; local picture-in-picture in the bottom-right corner | Same |
+| User-selectable | 50/50 split, picture-in-picture, expanded selected video | Same |
+
+**Layout independence (AD-13):** the Layout Manager only re-arranges view elements bound to the existing local and remote media streams. It never creates, closes or renegotiates the peer connection, and never restarts capture. Switching layouts therefore cannot interrupt WebRTC.
+
+### 6.3 Disconnection during a call
+
+- **WebSocket lost while media continues:** the call stays `ACTIVE` through the gateway disconnect grace period. When the client reconnects with the same page-session ID, its participation is restored.
+- **Grace expires:** the call ends with `peer_disconnected`, and the remaining participant is notified.
+- **Both sides lose media but keep signaling:** clients attempt an ICE restart. If that fails, the client sends `call.end` with a failure reason.
+
+## 7. API / Event Boundaries
+
+See section 7 of [realtime-communication.md](realtime-communication.md) for the `match.found`, `signal.*`, `call.*` events. The internal interface is `reserve(A, expectA, B, expectB, origin) → callId | conflict` and `endCall(callId, reason)`.
+
+## 8. Authentication and Authorization
+
+- Only the two participants may send call-scoped events, and only from the connection that holds the participation.
+- `endCall` may also be invoked by the Enforcement Listener and by staff actions (with an audit record).
+- The call ID is a random, non-enumerable identifier, delivered only to the two participants and never placed in a URL.
+
+## 9. Security and Privacy Considerations
+
+- Call records contain the two ARIL IDs, timestamps and an end reason. No media, no chat. They are ephemeral and kept only for the post-call report window (OD-09). Aggregates go to metrics.
+- Peer information in `match.found` is limited to the username and an opaque reference (OD-22).
+- There is no recording (AD-12).
+
+## 10. Failure Handling
+
+| Failure | Handling |
+|---|---|
+| Reservation succeeds but `match.found` cannot be delivered | The connection-establishment timeout ends the call. Both return to `IDLE`. |
+| One side never connects | `connect_timeout`; the other side is notified. Requeueing follows OD-07. |
+| Orchestrator instance crash | State lives in the ephemeral store, so another instance continues. Timers are persisted as expiry timestamps and swept by workers, not held only in memory. |
+| Ephemeral store loss | Calls cannot be authorized for new signaling. Existing peer-to-peer media may continue, but chat and signaling fail. Clients receive `session.resync` and the call is treated as ended ([observability-and-recovery.md](observability-and-recovery.md)). |
+| Duplicate `call.end` from both sides | Idempotent. The first transition to `ENDED` wins. |
+
+## 11. Scalability Considerations
+
+- Participant and call state are small, keyed records. Throughput is bounded by reservations per second and by signaling messages.
+- The reservation primitive is the main point of contention, and only for the two keys involved, so it scales with the number of independent pairs.
+
+## 12. Architectural Decisions
+
+AD-06, AD-07, AD-09, AD-11, AD-13, AD-17. In addition:
+
+- Only calls that reached `ACTIVE` count as completed.
+- Termination is symmetric and always carries a reason.
+- Timers are stored as data, not as in-process timers.
+
+## 13. Open Questions
+
+OD-07 (Next and termination semantics), OD-17 (participation-holding connection), OD-22 (peer information shown), OD-28 (atomicity with a partitioned store).
+
+## 14. Implementation Status
+
+**Not implemented.**

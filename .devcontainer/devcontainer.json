@@ -1,0 +1,26 @@
+{
+  // GitHub Codespaces: the owner-approved development environment (2026-12-11).
+  // Docker runs INSIDE the codespace (docker-in-docker), so EdgeFlow's host
+  // networking shares the codespace's loopback with the Node roles.
+  "name": "Jingle Mingle",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:1-24-bookworm",
+  "features": {
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {}
+  },
+  "hostRequirements": {
+    "cpus": 4,
+    "memory": "8gb"
+  },
+  "postCreateCommand": "npm ci && npm run build --workspace @jingle/contracts && npm run dev:secrets",
+  // Ports stay private to the codespace owner (the default); none is made public.
+  "forwardPorts": [5173, 8080],
+  "portsAttributes": {
+    "5173": { "label": "Web Client (Vite)" },
+    "8080": { "label": "EdgeFlow (HTTP API gateway)" }
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": ["dbaeumer.vscode-eslint", "esbenp.prettier-vscode", "vitest.explorer"]
+    }
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "name": "@jingle/admin",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Admin Console shell (Phase 1). Built in Phase 8.",
+  "scripts": {
+    "dev": "vite --port 5174 --strictPort",
+    "build": "tsc -p tsconfig.json --noEmit && vite build",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "preview": "vite preview --port 5174"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "vite": "^8.4.2"
+  }
+}

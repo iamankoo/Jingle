@@ -1,0 +1,155 @@
+# Administration and RBAC
+
+> **Implementation status: Not implemented.**
+
+## 1. Overview and Purpose
+
+The **Admin Console** and the **Admin module** give Jingle Mingle's staff platform oversight, moderation, configuration and audit capabilities, with role-based access control (RBAC). The initial leadership:
+
+| Role | Person |
+|---|---|
+| Super Admin | Aniket Raj (Founder) |
+| Admin | Lakshya Singh (Co-founder) |
+| Admin | Rishi Raj (Co-founder) |
+
+The Super Admin has full platform access. Admins have broad access below the Super Admin. These people are **provisioned as data** through a secure bootstrap procedure (OD-18). They are not hard-coded, and no credential appears in code or documentation.
+
+The broader **ARIL Workspace** (Support, Business Development, HR, Social Media, Planning, Full-stack/AI/Web Design, Backend Engineering and System Design) is **future scope**. This architecture only keeps the RBAC model extensible enough to add those roles later. It does not design them.
+
+## 2. Responsibilities
+
+- Provide the eleven administration modules listed in 3.1.
+- Enforce RBAC on the server for every staff operation (AD-20).
+- Record every staff action in an append-only audit log.
+- Keep monitoring at the **metadata level only**. There is no access to media or to ordinary chat (AD-12).
+- Own runtime configuration (matchmaking parameters, rate limits, feature flags) with validation, versioning and audit.
+
+## 3. Main Components
+
+### 3.1 Administration modules
+
+| Admin module | Purpose | Data source | Access type |
+|---|---|---|---|
+| Platform overview | Key health and usage indicators | Metrics aggregates | Read |
+| User management | Find accounts (by username, email, or ARIL ID for staff), view status, sanctions and reports; restore or delete accounts | Identity, Profile, Safety Policy, Account Lifecycle | Read and write |
+| Live monitoring | Online counts, connection counts, regional distribution | Presence aggregates | Read |
+| Matchmaking monitoring | Queue depth, time-to-match, relaxation rate, reservation conflicts, achieved and target gender shares (aggregates only) | Matchmaking metrics | Read |
+| Active-call monitoring | Number of active calls, durations, connection success, relay share, end reasons. **No media and no chat content.** | Call Orchestrator metrics | Read |
+| Reports and moderation | Review queues, report detail, decisions | Moderation | Read and write |
+| Safety controls | Apply and lift sanctions, emergency controls (for example pause matchmaking in a region), keyword blocklist (OD-32) | Safety Policy | Write |
+| Analytics | Aggregated product analytics | Analytics store (OD-29) | Read |
+| Notifications | Staff-to-user system announcements (scope not specified; interim: in-app banners) | Notifications | Write |
+| Configuration | Runtime parameters and feature flags | Admin configuration store | Write |
+| Audit logs | Searchable, immutable audit trail | Audit Log | Read |
+
+To avoid duplicate responsibilities (F-25): **Configuration** owns tunable parameters, **Safety controls** owns restrictions on people, keywords and regions, and the **monitoring** modules are read-only.
+
+### 3.2 RBAC model
+
+```mermaid
+flowchart LR
+    STAFF["Staff principal"] -->|"assigned"| ROLE["Role"]
+    ROLE -->|"grants"| PERM["Permission"]
+    PERM -->|"on"| RES["Resource and action"]
+    ROLE --- SA["Super Admin"]
+    ROLE --- AD["Admin"]
+    ROLE -.- FUT["Future roles, for example Moderator or ARIL Workspace roles"]
+```
+
+| Permission group | Super Admin | Admin |
+|---|---|---|
+| View overview, monitoring, analytics | Yes | Yes |
+| Moderate reports, apply and lift sanctions | Yes | Yes |
+| User management: view and restore | Yes | Yes |
+| User management: force permanent deletion | Yes | To be decided (OD-18) |
+| Configuration: non-safety parameters | Yes | Yes |
+| Configuration: safety-critical parameters and emergency controls | Yes | To be decided (OD-18) |
+| Manage staff accounts and role assignments | Yes | No |
+| View audit logs | Yes | Yes (possibly limited, OD-18) |
+| Modify or delete audit logs | **No one** | **No one** |
+
+Only the last two rows of the table are fixed now: staff management belongs to the Super Admin alone, and audit logs are immutable for everyone. The rest follows "broad access below Super Admin", with the exact split in OD-18.
+
+## 4. Inputs and Outputs
+
+- **Inputs:** staff actions; metrics aggregates; module read models.
+- **Outputs:** commands to modules (sanctions, restorations, configuration), audit records, `config.changed` events.
+
+## 5. Interactions with Other Components
+
+- Calls the public interfaces of lower-layer modules only (AD-02). It never reads their storage directly.
+- Reads metrics from the observability pipeline ([observability-and-recovery.md](observability-and-recovery.md)).
+- `config.changed` events let modules reload parameters without a redeploy.
+
+## 6. Data Flow
+
+```mermaid
+sequenceDiagram
+    participant S as Staff
+    participant AC as Admin Console
+    participant ADM as Admin API
+    participant RB as RBAC
+    participant M as Target module
+    participant AUD as Audit Log
+    S->>AC: Action, for example change configuration
+    AC->>ADM: Request with staff session
+    ADM->>RB: Check permission
+    alt Allowed
+        ADM->>M: Validated command
+        M-->>ADM: Result
+        ADM->>AUD: Append actor, action, target, before, after, reason, time
+        ADM-->>AC: Success
+    else Denied
+        ADM->>AUD: Append denied attempt
+        ADM-->>AC: Forbidden
+    end
+```
+
+## 7. API / Event Boundaries
+
+- A separate admin API surface (separate origin, separate session cookie) serving only the Admin Console.
+- Logical operations: `GetOverview`, `SearchUsers`, `GetUserDetail`, `RestoreAccount`, `ForceDeleteAccount`, `ListReportQueue`, `GetReport`, `DecideReport`, `ApplySanction`, `LiftSanction`, `GetMonitoring(scope)`, `GetAnalytics`, `SendAnnouncement`, `GetConfig`, `UpdateConfig`, `ListAuditLog`, `ManageStaff`.
+- Event: `config.changed`.
+
+## 8. Authentication and Authorization
+
+- Staff authenticate on the admin surface. Separate staff identities and mandatory multi-factor authentication are **recommended** and recorded in OD-18.
+- Every operation checks permissions on the server. The console's own UI restrictions are a convenience only.
+- Staff sessions are short-lived, with re-authentication for destructive actions.
+- Network-level restriction of the admin surface (for example an access proxy or allow-list) is recommended, and the mechanism is part of OD-31.
+
+## 9. Security and Privacy Considerations
+
+- **No media, no chat:** monitoring is aggregate metadata only. Report evidence (OD-09, OD-10) is viewed only inside report review, and that viewing is audited.
+- **Least privilege:** personal data (email, network data) is shown only where needed, per role (OD-18).
+- **Unverified email:** user emails are unverified (AD-25). Staff must not treat an email address, or someone's claim to control it, as proof of account ownership. No staff-assisted account recovery is defined (OD-34).
+- **Audit integrity:** append-only storage, with hash chaining or an equivalent tamper-evidence technique recommended. Retention follows OD-20.
+- **Configuration safety:** finalized product values (the 45-second window and the gender targets) are configuration defaults. Changing them is a product decision, enforced by permission and audited.
+- **Insider risk:** user search is logged, and bulk exports need the Super Admin.
+
+## 10. Failure Handling
+
+- If the admin API is unavailable, user-facing services are unaffected, because the surfaces are separate.
+- If the audit log write fails, the staff action fails: actions are not performed unaudited.
+- An invalid configuration is rejected by validation. The previous version stays active, and versioned configuration allows rollback.
+
+## 11. Scalability Considerations
+
+- Low traffic. The design priority is security and correctness, not scale.
+- Monitoring reads aggregates, never live per-user streams, so admin dashboards cannot overload real-time paths.
+
+## 12. Architectural Decisions
+
+AD-02, AD-12, AD-20. In addition:
+
+- Leadership is provisioned as data.
+- Audit logs are immutable for all roles.
+- Ownership is split clearly between Configuration, Safety controls and the monitoring modules.
+
+## 13. Open Questions
+
+OD-18 (staff identity, MFA, permission split, future roles, PII access), OD-29 (analytics), OD-32 (keyword blocklist), OD-31 (admin access mechanism).
+
+## 14. Implementation Status
+
+**Not implemented.**

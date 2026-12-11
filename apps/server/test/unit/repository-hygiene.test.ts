@@ -1,0 +1,160 @@
+/**
+ * Repository hygiene (Phase 1 security tests): environment files and secrets
+ * cannot be staged, the example file names secrets only, and the migrations
+ * respect the G3 rules that can be checked statically.
+ */
+import { execFileSync } from 'node:child_process';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { SECRET_NAMES } from '../../src/config/config.js';
+import { readMigrations } from '../../src/infra/durable/migrate.js';
+
+const repoRoot = join(import.meta.dirname, '..', '..', '..', '..');
+const migrationsDir = join(repoRoot, 'apps', 'server', 'migrations');
+
+function isIgnored(path: string): boolean {
+  try {
+    execFileSync('git', ['check-ignore', '-q', '--no-index', path], { cwd: repoRoot, stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+describe('ignore rules', () => {
+  it.each([
+    '.env',
+    '.env.local',
+    '.env.production',
+    '.env.development.local',
+    'apps/server/.env',
+    'infra/local/.env.test',
+    'prod.env',
+    'secrets/db_password',
+    'infra/local/secrets/valkey_password.txt',
+    'server.key',
+    'cert.pem',
+    '.data/aril-ledger.jsonl',
+    'CLAUDE.md',
+    'node_modules/x/index.js',
+    'apps/server/dist/main.js',
+  ])('ignores %s', (path) => {
+    expect(isIgnored(path)).toBe(true);
+  });
+
+  it.each(['.env.example', 'apps/server/src/config/config.ts', 'apps/server/migrations/0001_schemas_and_roles.sql'])(
+    'does not ignore %s',
+    (path) => {
+      expect(isIgnored(path)).toBe(false);
+    },
+  );
+});
+
+describe('.env.example', () => {
+  const example = readFileSync(join(repoRoot, '.env.example'), 'utf8');
+  const assignments = example
+    .split('\n')
+    .filter((l) => /^[A-Z0-9_]+=/.test(l))
+    .map((l) => l.split('=') as [string, string]);
+
+  it('names every application secret as a *_FILE path, with no value inline', () => {
+    for (const name of SECRET_NAMES) {
+      expect(example).toContain(`${name}_FILE=`);
+      const inline = assignments.find(([k]) => k === name);
+      expect(inline === undefined || inline[1] === '').toBe(true);
+    }
+  });
+
+  it('contains no value that looks like a secret', () => {
+    for (const [key, value] of assignments) {
+      if (/PASSWORD|TOKEN|SECRET/.test(key) && !key.endsWith('_FILE')) expect(value, key).toBe('');
+    }
+  });
+
+  it('lists every configuration key the server reads', () => {
+    const configSource = readFileSync(join(repoRoot, 'apps', 'server', 'src', 'config', 'config.ts'), 'utf8');
+    const schemaBlock = configSource.slice(
+      configSource.indexOf('const EnvSchema'),
+      configSource.indexOf('export type EnvValues'),
+    );
+    const keys = [...schemaBlock.matchAll(/^ {2}([A-Z][A-Z0-9_]+):/gm)].map((m) => m[1] as string);
+    expect(keys.length).toBeGreaterThan(20);
+    for (const key of keys) expect(example, key).toMatch(new RegExp(`^#? ?${key}=`, 'm'));
+  });
+});
+
+describe('migrations (static G3 checks)', () => {
+  const migrations = readMigrations(migrationsDir);
+  const all = migrations.map((m) => m.sql).join('\n');
+
+  it('are numbered without gaps', () => {
+    expect(migrations.map((m) => m.version)).toEqual(migrations.map((_, i) => i + 1));
+  });
+
+  it('use no UNLOGGED table, no LISTEN/NOTIFY and no session advisory lock (DBD-51, DBD-57)', () => {
+    expect(all).not.toMatch(/\bUNLOGGED\b/i);
+    expect(all).not.toMatch(/\b(LISTEN|NOTIFY)\b/);
+    expect(all).not.toMatch(/pg_advisory_lock\b/);
+  });
+
+  it('create the seven approved schemas and no other', () => {
+    const schemas = [...all.matchAll(/CREATE SCHEMA (\w+)/g)].map((m) => m[1]);
+    expect(schemas).toEqual(['identity', 'profiles', 'social', 'matching', 'moderation', 'administration', 'platform']);
+  });
+
+  it('create only the Phase 1 tables (no product tables before their phase)', () => {
+    const tables = [...all.matchAll(/CREATE TABLE (\w+\.\w+)/g)].map((m) => m[1]);
+    expect(tables).toEqual([
+      'platform.outbox_events',
+      'platform.consumed_events',
+      'identity.aril_reserved_ids',
+      'identity.aril_allocation_ceiling',
+    ]);
+  });
+
+  it('reserve ARIL00000001 ... ARIL00000010 and start ordinary allocation at 11 (DBD-68)', () => {
+    expect(all).toMatch(/CREATE SEQUENCE identity\.aril_counter[^;]*START WITH 11[^;]*MINVALUE 11[^;]*NO CYCLE/);
+    const reserved = [...all.matchAll(/\((\d+),\s+'(ARIL\d{8})', '(\w+)'/g)].map((m) => [Number(m[1]), m[2], m[3]]);
+    expect(reserved).toEqual([
+      [1, 'ARIL00000001', 'founder'],
+      [2, 'ARIL00000002', 'co_founder'],
+      [3, 'ARIL00000003', 'co_founder'],
+      [4, 'ARIL00000004', 'platform'],
+      ...[5, 6, 7, 8, 9, 10].map((n) => [n, `ARIL${String(n).padStart(8, '0')}`, 'future']),
+    ]);
+    expect(all).toMatch(/VALUES \(1, 10, 0, 1000\)/); // ceiling created at the reserved floor
+    expect(all).not.toMatch(/GRANT[^;]*(INSERT|UPDATE|DELETE)[^;]*ON identity\.aril_reserved_ids/);
+  });
+
+  it('use every constraint and index name postgresql-schema.md gives these objects', () => {
+    const doc = readFileSync(join(repoRoot, 'postgresql-schema.md'), 'utf8');
+    const sections = [
+      doc.slice(doc.indexOf('### 2.6 '), doc.indexOf('## 3. ')),
+      doc.slice(doc.indexOf('### 8.1 '), doc.indexOf('## 9. ')),
+    ].join('\n');
+    const names = new Set([...sections.matchAll(/`((?:pk|fk|uq|ck|ix)_[a-z_]+)`/g)].map((m) => m[1] as string));
+    expect(names.size).toBeGreaterThan(15);
+    for (const name of names) expect(all, name).toContain(name);
+  });
+
+  it('never grant DELETE on identity tables in Phase 1', () => {
+    expect(all).not.toMatch(/GRANT[^;]*DELETE[^;]*ON identity\./);
+  });
+});
+
+it('no tracked-to-be source file contains a private key block', () => {
+  const offenders: string[] = [];
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (['node_modules', 'dist', '.git', '.data'].includes(entry.name)) continue;
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (/\.(ts|tsx|mjs|js|json|sql|ya?ml|sh|md)$/.test(entry.name) && !entry.name.endsWith('.test.ts')) {
+        if (/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(readFileSync(full, 'utf8'))) offenders.push(full);
+      }
+    }
+  };
+  walk(repoRoot);
+  expect(offenders).toEqual([]);
+});

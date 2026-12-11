@@ -1,0 +1,94 @@
+# EdgeFlow configuration for Jingle Mingle, local environment (Phase 1, task 1.11).
+# Mandatory settings: techstack.md §5A (AD-26). Contains NO secret: passwords and
+# the admin token are passed by environment-variable NAME.
+# A unit test (apps/server/test/unit/edgeflow-config.test.ts) asserts every
+# mandatory setting below.
+
+application:
+  name: edgeflow
+  environment: development
+  log_level: info
+
+server:
+  host: 127.0.0.1 # loopback only: EdgeFlow publishes no port beyond loopback
+  port: 8080
+  request_timeout_ms: 5000
+  keep_alive_timeout_ms: 10000
+  max_request_body_bytes: 1048576
+  max_header_bytes: 8192
+  max_connections: 1024
+  worker_threads: 2
+
+# Registry: a SEPARATE database and least-privilege user (never the application's).
+database:
+  enabled: true
+  host: 127.0.0.1
+  port: 5432
+  name: edgeflow
+  user: edgeflow
+  password_env: EDGEFLOW_DB_PASSWORD
+  pool_size: 4
+  connect_timeout_seconds: 5
+
+# Health checks against the HTTP API's uniform readiness path.
+health_check:
+  enabled: true
+  type: http
+  http_path: /readyz
+  interval_ms: 2000
+  timeout_ms: 1000
+  failure_threshold: 2
+  success_threshold: 2
+  refresh_interval_ms: 2000
+  max_concurrent_checks: 32
+
+routing:
+  strategy: round_robin
+  snapshot_ttl_ms: 0
+
+proxy:
+  enabled: true
+  connect_timeout_ms: 2000
+  upstream_timeout_ms: 10000
+  io_threads: 2
+  max_idle_connections: 32
+  idle_timeout_ms: 30000
+  max_response_bytes: 16777216
+  connection_counting: never # no per-request registry writes
+
+reliability:
+  enabled: true
+  timeout:
+    total_timeout_ms: 12000
+  retry:
+    enabled: true
+    max_attempts: 3
+    base_delay_ms: 100
+    max_delay_ms: 2000
+    jitter_percent: 20
+    retryable_statuses: [502, 503, 504]
+    retryable_methods: [GET, HEAD, OPTIONS] # EdgeFlow defaults: unsafe methods are never retried after possible processing
+  circuit_breaker:
+    enabled: true
+    failure_threshold: 5
+    recovery_timeout_ms: 30000
+    half_open_max_requests: 1
+
+# Redis features stay off: EdgeFlow uses no Redis or Valkey.
+redis:
+  enabled: false
+cache:
+  enabled: false # response cache OFF
+rate_limit:
+  enabled: false # per-IP rate limiting OFF behind the entry proxy
+
+metrics:
+  enabled: true # internal only (loopback bind; blocked at the entry proxy later)
+  path: /metrics
+  window_seconds: 10
+
+admin:
+  token_env: EDGEFLOW_ADMIN_TOKEN # registry API requires Authorization: Bearer <token>
+
+shutdown:
+  grace_period_seconds: 5

@@ -1,0 +1,73 @@
+{
+  "$comment": "Module catalogue and layers (AD-01, AD-02; system-design/backend-architecture.md §3.2-3.3) and table ownership (database-design.md §3). Read by tools/check-boundaries.mjs. Layer 0 is src/infra (no module directory). A module may import only modules of a LOWER layer, and only through their index.ts. It may name in SQL only the tables it owns.",
+  "modules": [
+    {
+      "name": "identity-access",
+      "title": "Identity & Access (incl. ARIL Allocator)",
+      "layer": 1,
+      "tables": [
+        "identity.users",
+        "identity.credentials",
+        "identity.sessions",
+        "identity.guest_sessions",
+        "identity.aril_reserved_ids",
+        "identity.aril_allocation_ceiling",
+        "identity.aril_counter"
+      ]
+    },
+    {
+      "name": "profile-preferences",
+      "title": "Profile & Preferences",
+      "layer": 2,
+      "tables": [
+        "profiles.user_profiles",
+        "profiles.user_attributes",
+        "profiles.matchmaking_preferences",
+        "profiles.user_keywords"
+      ]
+    },
+    {
+      "name": "social-graph",
+      "title": "Social Graph",
+      "layer": 2,
+      "tables": ["social.saved_users", "social.blocked_users"]
+    },
+    { "name": "safety-policy", "title": "Safety Policy", "layer": 2, "tables": ["moderation.user_sanctions"] },
+    { "name": "account-lifecycle", "title": "Account Lifecycle", "layer": 2, "tables": [] },
+    { "name": "presence", "title": "Presence", "layer": 3, "tables": [] },
+    {
+      "name": "call-orchestrator",
+      "title": "Call Orchestrator",
+      "layer": 3,
+      "tables": ["matching.match_reservations", "matching.matches", "matching.match_events"]
+    },
+    { "name": "matchmaking", "title": "Matchmaking", "layer": 4, "tables": ["matching.match_searches"] },
+    {
+      "name": "connection-requests",
+      "title": "Connection Requests",
+      "layer": 4,
+      "tables": ["social.connection_requests", "social.connection_request_events"]
+    },
+    { "name": "chat", "title": "Chat", "layer": 4, "tables": [] },
+    { "name": "notifications", "title": "Notifications", "layer": 4, "tables": [] },
+    {
+      "name": "moderation",
+      "title": "Moderation",
+      "layer": 4,
+      "tables": ["moderation.user_reports", "moderation.report_reviews", "moderation.moderation_events"]
+    },
+    {
+      "name": "admin",
+      "title": "Admin",
+      "layer": 5,
+      "tables": [
+        "administration.admin_users",
+        "administration.admin_permissions",
+        "administration.admin_audit_logs",
+        "administration.configuration_versions"
+      ]
+    }
+  ],
+  "infrastructureTables": ["platform.outbox_events", "platform.consumed_events"],
+  "schemas": ["identity", "profiles", "social", "matching", "moderation", "administration", "platform"]
+}

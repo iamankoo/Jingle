@@ -1,0 +1,280 @@
+/**
+ * Layered configuration with startup validation (Phase 1, task 1.6).
+ *
+ * Layers, lowest first:
+ *  1. code defaults;
+ *  2. the profile defaults of APP_ENV (development, test, staging, production);
+ *  3. environment variables;
+ *  4. secrets: for every secret NAME, the file named by NAME_FILE (protected host
+ *     file, techstack.md §9.2). A plain NAME environment variable is accepted
+ *     only outside staging and production.
+ *
+ * Any invalid value refuses startup (ConfigError). Values that are provisional or
+ * interim are marked; see Phases.md Phase 1 and OD-40.
+ */
+import { readFileSync } from 'node:fs';
+import { hostname } from 'node:os';
+import { z } from 'zod';
+
+export const APP_ENVS = ['development', 'test', 'staging', 'production'] as const;
+export type AppEnv = (typeof APP_ENVS)[number];
+
+export class ConfigError extends Error {
+  override readonly name = 'ConfigError';
+  constructor(readonly problems: readonly string[]) {
+    super(`Invalid configuration:\n  - ${problems.join('\n  - ')}`);
+  }
+}
+
+/** Secret names. Values never appear in logs, errors or the example file. */
+export const SECRET_NAMES = ['DATABASE_PASSWORD', 'VALKEY_PASSWORD'] as const;
+export type SecretName = (typeof SECRET_NAMES)[number];
+
+/** The development-only online-count placeholder value (AD-22). */
+export const DEV_ONLINE_COUNT_PLACEHOLDER_VALUE = 100;
+
+const bool = z.enum(['true', 'false']).transform((v) => v === 'true');
+const port = z.coerce.number().int().min(1).max(65535);
+const ms = (min: number, max: number) => z.coerce.number().int().min(min).max(max);
+
+const EnvSchema = z.object({
+  APP_ENV: z.enum(APP_ENVS),
+  LOG_LEVEL: z.enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal', 'silent']),
+  INSTANCE_ID: z.string().regex(/^[A-Za-z0-9._-]{1,64}$/),
+
+  HTTP_API_HOST: z.string().min(1),
+  HTTP_API_PORT: port,
+  REALTIME_GATEWAY_HOST: z.string().min(1),
+  REALTIME_GATEWAY_PORT: port,
+  /** Internal ops endpoints (/livez, /readyz, /metrics): never public, never through EdgeFlow. */
+  OPS_HOST: z.string().min(1),
+  HTTP_API_OPS_PORT: port,
+  REALTIME_GATEWAY_OPS_PORT: port,
+  WORKERS_OPS_PORT: port,
+  SHUTDOWN_GRACE_MS: ms(0, 120_000),
+
+  /** Configured public origins; security decisions never use Host or X-Forwarded-Proto (AD-26). */
+  PUBLIC_ORIGINS: z
+    .string()
+    .transform((s) =>
+      s
+        .split(',')
+        .map((o) => o.trim())
+        .filter(Boolean),
+    )
+    .pipe(z.array(z.url())),
+  /**
+   * Position, counted from the RIGHT (0 = last), of the client address in
+   * X-Forwarded-For. Behind Caddy then EdgeFlow the chain is "client, caddy",
+   * so the client is at 1. Locally, without an entry proxy, EdgeFlow appends the
+   * caller's address as the only entry, so it is at 0.
+   */
+  CLIENT_IP_XFF_POSITION: z.coerce.number().int().min(0).max(5),
+
+  DATABASE_HOST: z.string().min(1),
+  DATABASE_PORT: port,
+  DATABASE_NAME: z.string().min(1),
+  DATABASE_USER: z.string().min(1),
+  DATABASE_SSL: z.enum(['disable', 'require', 'verify-full']),
+  /** INTERIM development setting (owner, 2026-12-11). OD-40 stays open for production. */
+  DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(20),
+  DATABASE_STATEMENT_TIMEOUT_MS: ms(100, 600_000),
+  DATABASE_LOCK_TIMEOUT_MS: ms(10, 600_000),
+  DATABASE_IDLE_IN_TX_TIMEOUT_MS: ms(100, 600_000),
+
+  VALKEY_HOST: z.string().min(1),
+  VALKEY_PORT: port,
+  VALKEY_USERNAME: z.string().min(1),
+  VALKEY_TLS: bool,
+
+  OUTBOX_POLL_INTERVAL_MS: ms(50, 60_000),
+  OUTBOX_CLAIM_LEASE_MS: ms(1_000, 600_000),
+  OUTBOX_BATCH_SIZE: z.coerce.number().int().min(1).max(500),
+  OUTBOX_BACKOFF_BASE_MS: ms(10, 60_000),
+  OUTBOX_BACKOFF_CAP_MS: ms(100, 3_600_000),
+  OUTBOX_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(100),
+
+  ARIL_LEDGER_PATH: z.string().min(1),
+
+  DEV_ONLINE_COUNT_PLACEHOLDER: bool,
+});
+
+export type EnvValues = z.infer<typeof EnvSchema>;
+
+export interface AppConfig extends EnvValues {
+  readonly secrets: Readonly<Record<SecretName, string>>;
+}
+
+const CODE_DEFAULTS: Record<string, string> = {
+  LOG_LEVEL: 'info',
+  HTTP_API_HOST: '127.0.0.1',
+  HTTP_API_PORT: '3000',
+  REALTIME_GATEWAY_HOST: '127.0.0.1',
+  REALTIME_GATEWAY_PORT: '3001',
+  OPS_HOST: '127.0.0.1',
+  HTTP_API_OPS_PORT: '9100',
+  REALTIME_GATEWAY_OPS_PORT: '9101',
+  WORKERS_OPS_PORT: '9102',
+  SHUTDOWN_GRACE_MS: '10000',
+  DATABASE_PORT: '5432',
+  DATABASE_SSL: 'require',
+  DATABASE_POOL_MAX: '5',
+  // [provisional] database-design.md §12 per-role timeouts
+  DATABASE_STATEMENT_TIMEOUT_MS: '5000',
+  DATABASE_LOCK_TIMEOUT_MS: '2000',
+  DATABASE_IDLE_IN_TX_TIMEOUT_MS: '10000',
+  VALKEY_PORT: '6379',
+  VALKEY_TLS: 'true',
+  // [provisional] postgresql-schema.md §8.1 (DBD-60)
+  OUTBOX_POLL_INTERVAL_MS: '1000',
+  OUTBOX_CLAIM_LEASE_MS: '30000',
+  OUTBOX_BATCH_SIZE: '50',
+  OUTBOX_BACKOFF_BASE_MS: '1000',
+  OUTBOX_BACKOFF_CAP_MS: '300000',
+  OUTBOX_MAX_ATTEMPTS: '10',
+  DEV_ONLINE_COUNT_PLACEHOLDER: 'false',
+  CLIENT_IP_XFF_POSITION: '1',
+};
+
+const PROFILE_DEFAULTS: Record<AppEnv, Record<string, string>> = {
+  development: {
+    DATABASE_HOST: '127.0.0.1',
+    DATABASE_NAME: 'jingle',
+    DATABASE_USER: 'jingle_app',
+    VALKEY_HOST: '127.0.0.1',
+    VALKEY_USERNAME: 'jingle_app',
+    LOG_LEVEL: 'debug',
+    DATABASE_SSL: 'disable',
+    VALKEY_TLS: 'false',
+    CLIENT_IP_XFF_POSITION: '0',
+    PUBLIC_ORIGINS: 'http://localhost:5173',
+    ARIL_LEDGER_PATH: '.data/aril-ledger.jsonl',
+  },
+  test: {
+    DATABASE_HOST: '127.0.0.1',
+    DATABASE_NAME: 'jingle_test',
+    DATABASE_USER: 'jingle_app',
+    VALKEY_HOST: '127.0.0.1',
+    VALKEY_USERNAME: 'jingle_app',
+    LOG_LEVEL: 'silent',
+    DATABASE_SSL: 'disable',
+    VALKEY_TLS: 'false',
+    CLIENT_IP_XFF_POSITION: '0',
+    PUBLIC_ORIGINS: 'http://localhost:5173',
+    ARIL_LEDGER_PATH: '.data/aril-ledger.test.jsonl',
+  },
+  staging: {},
+  production: {},
+};
+
+function readSecret(
+  name: SecretName,
+  env: NodeJS.ProcessEnv,
+  appEnv: AppEnv,
+  problems: string[],
+  readFile: (path: string) => string,
+): string {
+  const filePath = env[`${name}_FILE`];
+  const plain = env[name];
+  if (filePath !== undefined && filePath !== '') {
+    if (plain !== undefined) problems.push(`${name}: set either ${name}_FILE or ${name}, not both`);
+    try {
+      const value = readFile(filePath).replace(/\r?\n$/, '');
+      if (value === '') problems.push(`${name}_FILE: the secret file is empty`);
+      return value;
+    } catch (error) {
+      problems.push(
+        `${name}_FILE: the secret file cannot be read (${(error as NodeJS.ErrnoException).code ?? 'error'})`,
+      );
+      return '';
+    }
+  }
+  if (plain !== undefined && plain !== '') {
+    if (appEnv === 'staging' || appEnv === 'production') {
+      problems.push(
+        `${name}: in ${appEnv} a secret must come from a protected file (${name}_FILE), not an environment variable`,
+      );
+    }
+    return plain;
+  }
+  problems.push(`${name}: missing (set ${name}_FILE to a protected file)`);
+  return '';
+}
+
+export interface LoadOptions {
+  readonly readFile?: (path: string) => string;
+  /** Secrets this process needs; the others are not read. Default: all. */
+  readonly requiredSecrets?: readonly SecretName[];
+}
+
+/** Loads and validates configuration. Throws ConfigError; never logs secret values. */
+export function loadConfig(env: NodeJS.ProcessEnv = process.env, options: LoadOptions = {}): AppConfig {
+  const readFile = options.readFile ?? ((path: string) => readFileSync(path, 'utf8'));
+  const appEnvResult = z.enum(APP_ENVS).safeParse(env.APP_ENV);
+  if (!appEnvResult.success) {
+    throw new ConfigError([`APP_ENV: must be one of ${APP_ENVS.join(', ')}`]);
+  }
+  const appEnv = appEnvResult.data;
+
+  const merged: Record<string, string | undefined> = {
+    ...CODE_DEFAULTS,
+    ...PROFILE_DEFAULTS[appEnv],
+    INSTANCE_ID: `${hostname()}-${process.pid}`.replace(/[^A-Za-z0-9._-]/g, '-').slice(0, 64),
+  };
+  for (const key of Object.keys(EnvSchema.shape)) {
+    const value = env[key];
+    if (value !== undefined && value !== '') merged[key] = value;
+  }
+
+  const problems: string[] = [];
+  // The AD-22 guard is checked on the raw value, so it is reported even when
+  // other keys are invalid too.
+  if (merged.DEV_ONLINE_COUNT_PLACEHOLDER === 'true' && appEnv !== 'development') {
+    problems.push(
+      `DEV_ONLINE_COUNT_PLACEHOLDER: the online-count placeholder may be enabled only in development; refusing to start in ${appEnv}`,
+    );
+  }
+  const parsed = EnvSchema.safeParse(merged);
+  if (!parsed.success) {
+    for (const issue of parsed.error.issues) {
+      // The message names the key and the rule, never the rejected value.
+      problems.push(`${issue.path.join('.')}: ${issue.message}`);
+    }
+  }
+  const required = new Set(options.requiredSecrets ?? SECRET_NAMES);
+  const secrets = Object.fromEntries(
+    SECRET_NAMES.map((name) => [name, required.has(name) ? readSecret(name, env, appEnv, problems, readFile) : '']),
+  ) as Record<SecretName, string>;
+
+  if (parsed.success) problems.push(...profileGuards(parsed.data));
+  if (problems.length > 0) throw new ConfigError(problems);
+  return Object.freeze({ ...(parsed.data as EnvValues), secrets: Object.freeze(secrets) });
+}
+
+/** Rules that depend on the profile (the AD-22 placeholder guard runs earlier, in loadConfig). */
+function profileGuards(c: EnvValues): string[] {
+  const problems: string[] = [];
+  if (c.APP_ENV === 'staging' || c.APP_ENV === 'production') {
+    if (c.DATABASE_SSL === 'disable') problems.push(`DATABASE_SSL: must not be "disable" in ${c.APP_ENV}`);
+    if (!c.VALKEY_TLS) problems.push(`VALKEY_TLS: must be true in ${c.APP_ENV}`);
+    if (c.PUBLIC_ORIGINS.length === 0) problems.push('PUBLIC_ORIGINS: required');
+    for (const origin of c.PUBLIC_ORIGINS) {
+      if (!origin.startsWith('https://')) problems.push(`PUBLIC_ORIGINS: every origin must use https in ${c.APP_ENV}`);
+    }
+    if (c.ARIL_LEDGER_PATH.startsWith('.data/')) {
+      problems.push(
+        'ARIL_LEDGER_PATH: the development file ledger may not be used here; the production ledger location is OD-42',
+      );
+    }
+  }
+  return problems;
+}
+
+/** The online-count placeholder in effect, or null. Only ever non-null in development. */
+export function onlineCountPlaceholder(
+  config: Pick<EnvValues, 'APP_ENV' | 'DEV_ONLINE_COUNT_PLACEHOLDER'>,
+): number | null {
+  return config.APP_ENV === 'development' && config.DEV_ONLINE_COUNT_PLACEHOLDER
+    ? DEV_ONLINE_COUNT_PLACEHOLDER_VALUE
+    : null;
+}

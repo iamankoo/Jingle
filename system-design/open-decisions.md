@@ -1,0 +1,448 @@
+# Open Architectural Decisions
+
+> **Implementation status: Not implemented.**
+
+## 1. Overview and Purpose
+
+This document is the single register of architectural decisions that **cannot be finalized** from the available product requirements. Each entry states the question, why it matters, the options, and the impact on the architecture. Where the architecture needs a working assumption to stay consistent, that assumption is labelled **Interim assumption**. An interim assumption is not a decision, and the decision owner can replace it.
+
+No entry here changes a finalized product requirement.
+
+## 2. Responsibilities
+
+- Record every unresolved decision exactly once, with a stable identifier (OD-xx).
+- Make the implications of each option explicit.
+- Show which documents depend on each decision.
+
+## 3. Main Components
+
+The register below, grouped by area.
+
+## 4. Inputs and Outputs
+
+- **Inputs:** gaps and ambiguities found while designing the architecture. See the Architecture Review Findings in [../architecture.md](../architecture.md).
+- **Outputs:** decisions to be taken by the product owner (Super Admin / Founder) before or during technology selection and implementation planning.
+
+## 5. Interactions with Other Components
+
+Every component document links back here for its open questions.
+
+## 6. Data Flow
+
+Not applicable.
+
+## 7. API / Event Boundaries
+
+Not applicable.
+
+## 8. Authentication and Authorization
+
+The product owner decides these items. Decisions taken later should be recorded by moving the item into the decision register in [../architecture.md](../architecture.md).
+
+## 9. Security and Privacy Considerations
+
+Items OD-08, OD-09, OD-10, OD-11, OD-12, OD-14, OD-18, OD-19, OD-20, OD-21 and OD-26 have direct privacy or safety consequences and should be decided before public launch. OD-34 (account recovery while email is unverified) must be reviewed by the owner before public launch: either a recovery method is approved, or launching without account recovery is explicitly accepted.
+
+## 10. Failure Handling
+
+Not applicable.
+
+## 11. Scalability Considerations
+
+Items OD-02, OD-28, OD-30, OD-40 and OD-41 affect capacity planning.
+
+## 12. Architectural Decisions
+
+None. This document only records open items.
+
+## 13. Open Questions
+
+The register below.
+
+## 14. Implementation Status
+
+**Not implemented.**
+
+---
+
+## Register
+
+### Identity
+
+#### OD-01 — ARIL suffix continuation sequence
+
+- **Question:** The specification gives `ARIL00000001…ARIL99999999`, then `ARIL0A000001…ARIL0A999999`, then `ARIL0B000001…ARIL0B999999`, and then "continue the defined alphanumeric sequence". It does not say:
+  - which block follows `ARIL0Z` (`ARIL1A`? `ARIL0a`? `ARILA0`?), or whether the letter position ever moves;
+  - which alphabet is used (uppercase A–Z only? are visually ambiguous letters such as `O` and `I` excluded?);
+  - whether `ARIL00000000` and each `…000000` suffix inside a lettered block are skipped (the examples start at `000001`);
+  - what happens when the defined sequence is exhausted.
+- **Why it matters:** allocation must be deterministic and never reuse IDs, so the encoding function must be fully defined before the first lettered ID is issued. The numeric range holds 99,999,999 IDs, and each lettered block holds 999,999.
+- **Impact:** the allocator (AD-05) separates a monotonic counter from an encoding function `encode(n) → suffix`. Only the encoding function waits on this decision. The numeric range can be used safely before it is resolved.
+- **Interim assumption:** the numeric range starts at `ARIL00000001`, and `ARIL00000000` is never issued.
+- **Owner decision (2026-12-11, DBD-68), outside this question:** `ARIL00000001` … `ARIL00000010` are permanently reserved and ordinary allocation begins at `ARIL00000011`. The reservation does not change the format or the continuation question.
+- **Affects:** [identity-and-aril-id.md](identity-and-aril-id.md).
+
+#### OD-02 — Guest ARIL allocation and promotion on registration
+
+- **Question:** Do guest identities draw ARIL IDs from the same never-reused sequence as registered accounts? When a guest registers, is the guest's ARIL ID promoted to the new account's permanent ID, or does the account get a new one?
+- **Options:**
+  - (a) Same sequence, promoted on registration. Blocks and references made against the guest carry over. Guest traffic consumes IDs permanently.
+  - (b) Same sequence, not promoted. The account gets a new ID, and blocks made against the guest identity do not follow the person.
+  - (c) A separate guest namespace. This would conflict with "every identity has an ARIL ID" in the 12-character format unless the format is extended, so it needs a product decision.
+- **Impact:** ID consumption rate, block persistence across registration (F-14) and the guest-to-registered migration design.
+- **Interim assumption:** (a).
+- **Decided by the owner (2026-12-11, G3 approval):** option (a). A guest who registers keeps the same ARIL ID ([../database-decisions.md](../database-decisions.md) DBD-55). Username conflicts at registration remain OD-03.
+- **Affects:** [identity-and-aril-id.md](identity-and-aril-id.md), [authentication.md](authentication.md), [reporting-and-moderation.md](reporting-and-moderation.md).
+
+#### OD-03 — Username uniqueness and format
+
+- **Question:** Must usernames be globally unique, unique among active identities, or non-unique display names? What length, character set, case sensitivity and profanity rules apply? What happens when a guest carries a username into registration and that name is already taken by a registered account?
+- **Impact:** registration validation, guest carry-over and impersonation risk (a report category).
+- **Affects:** [authentication.md](authentication.md), [user-profile.md](user-profile.md).
+
+### Matchmaking
+
+#### OD-04 — Source and options of a participant's own gender
+
+- **Question:** Gender distribution targets (60/40, 50/50) need each candidate's gender, but the requirements do not collect it. When is it collected (registration, first Find People, every queue join)? Which options are offered? How are users who decline or choose other options treated?
+- **Impact:** without it, the gender distribution feature cannot work. The value is self-declared and unverified, and it is sensitive personal data under many privacy laws.
+- **Interim assumption:** candidates with unknown gender are neutral. They neither help nor hurt a seeker's distribution deficit, and they are never excluded.
+- **Affects:** [matchmaking.md](matchmaking.md), [user-profile.md](user-profile.md), [data-lifecycle.md](data-lifecycle.md).
+
+#### OD-05 — Source of a participant's own languages and location; language catalogue
+
+- **Question:** Language and geographic priority need each candidate's spoken languages and country. Are they self-declared, derived (for example from network location), or both? How are VPN users handled? Which languages are offered?
+- **Impact:** matching quality, privacy (network-derived location is personal data) and the accuracy of geographic priority.
+- **Affects:** [matchmaking.md](matchmaking.md), [user-profile.md](user-profile.md), [security.md](security.md).
+
+#### OD-06 — Matchmaking scoring and relaxation parameters
+
+- **Question:**
+  - What are the score weights for keywords, gender deficit, language and geography?
+  - Within the 45-second window, is at least one shared keyword required, or is keyword overlap only a ranking factor?
+  - Is relaxation one step at 45 seconds, or staged (for example geography first, then language)?
+  - What rolling window is used for the gender distribution (last N matches, or a time window)?
+  - Is the immediately previous partner excluded, and for how long (rematch cooldown)?
+  - After a failed connection, does a participant re-enter the queue with the original wait time?
+  - Is there a maximum queue time before a timeout?
+- **Impact:** match quality and fairness. The architecture accepts any of these values as configuration.
+- **Affects:** [matchmaking.md](matchmaking.md), [admin-dashboard.md](admin-dashboard.md).
+
+#### OD-32 — Custom keyword normalization, limits and moderation
+
+- **Question:** How are free-text keywords normalized (case, whitespace, plurals, synonyms, transliteration)? What are the maximum number and length? Are offensive or solicitation keywords blocked, and is that blocklist an admin-managed configuration?
+- **Impact:** match quality and abuse (keywords used to advertise or solicit).
+- **Affects:** [matchmaking.md](matchmaking.md), [reporting-and-moderation.md](reporting-and-moderation.md).
+
+#### OD-25 — Geographic reference data
+
+- **Question:** Which continent model is used (how many continents, how transcontinental countries are assigned)? What is the authoritative country list, and how are disputed territories handled? Who maintains it?
+- **Affects:** [matchmaking.md](matchmaking.md), [frontend-architecture.md](frontend-architecture.md).
+
+### Calls and media
+
+#### OD-07 — `Next` and connection-termination semantics
+
+- **Question:** Required by section 3.5 as an interaction specification.
+  - When user A presses Next, does A re-enter the queue automatically with the same preferences?
+  - Is partner B requeued automatically, or shown a "partner left" state?
+  - Is there a confirmation step or a minimum call duration?
+  - Can Next be pressed while the call is still connecting?
+  - How does End Call differ from Next for each side?
+  - Is the previous partner excluded from the next match (see OD-06)?
+- **Impact:** user experience, and queue load from automatic requeueing. The call state machine in [video-call.md](video-call.md) carries an end reason (`next`, `end`) so that any choice is supported without structural change.
+- **Affects:** [video-call.md](video-call.md), [matchmaking.md](matchmaking.md), [frontend-architecture.md](frontend-architecture.md).
+
+#### OD-08 — IP address exposure in peer-to-peer media
+
+- **Question:** Direct peer-to-peer media reveals each participant's network address to a stranger. Options:
+  - (a) Allow direct P2P, which follows the requirement literally and is the cheapest.
+  - (b) Force relay through TURN for everyone, which hides addresses but carries a large bandwidth cost.
+  - (c) A user-selectable privacy mode.
+  - (d) Relay only for guests or for flagged sessions.
+- **Impact:** privacy, doxxing and harassment risk, and TURN capacity and cost (relay share could approach 100%). The requirement "peer-to-peer first" is kept as finalized. This item decides whether a privacy exception is added.
+- **Affects:** [webrtc-and-media.md](webrtc-and-media.md), [security.md](security.md), [deployment-and-scalability.md](deployment-and-scalability.md).
+
+#### OD-23 — Camera enhancement techniques, device tiers and defaults
+
+- **Question:** Is face-aware smoothing done with an on-device detection model or with classical techniques? What are the device capability tiers and the default intensities? Exactly how does beauty mode differ from Smooth Skin? Does the local preview show the processed image?
+- **Constraint:** any model must run fully on the device. No external AI APIs.
+- **Affects:** [camera-enhancements.md](camera-enhancements.md).
+
+#### OD-33 — Media required to enter matchmaking
+
+- **Question:** Must both camera and microphone be granted before joining the queue? Can a user join or stay in a call with the camera off (camera on/off is a call control), or join audio-only?
+- **Interim assumption:** both permissions are required to join the queue. Turning the camera off during a call is allowed, because it is a finalized call control.
+- **Affects:** [frontend-architecture.md](frontend-architecture.md), [matchmaking.md](matchmaking.md), [video-call.md](video-call.md).
+
+#### OD-24 — Meaning of "no recording by default"
+
+- **Question:** Can any recording ever happen, for example a user-initiated, consented capture or a legal hold? If not, the wording should become "no recording".
+- **Impact:** the architecture currently has no recording path at all (AD-12). Adding one would need consent, storage, retention and access-control design.
+- **Affects:** [webrtc-and-media.md](webrtc-and-media.md), [reporting-and-moderation.md](reporting-and-moderation.md), [data-lifecycle.md](data-lifecycle.md).
+
+### Chat and safety
+
+#### OD-09 — Chat limits and the abuse-prevention buffer
+
+- **Question:**
+  - What are the maximum message length and the per-user send rate?
+  - Does the server keep a rolling buffer of the last N messages of a call, so that a report can attach them as evidence?
+  - If so, how many messages, and is the snapshot taken only when a report is filed?
+  - How long is a snapshot attached to a report retained?
+- **Interim assumption (withdrawn 2026-12-11):** a bounded, call-scoped buffer exists only in the ephemeral store and is destroyed at call end. A report filed during the call, or within a short post-call window, copies a snapshot into the report record.
+- **Owner decision (G3 review, 2026-12-11):** **no automatic evidence snapshots** and no permanent chat storage. The snapshot interim assumption above is withdrawn, and the G3 design has no evidence buffer ([../database-decisions.md](../database-decisions.md) DBD-23, DBD-52). **Still open:** maximum message length and per-user send rate.
+- **Affects:** [live-chat.md](live-chat.md), [reporting-and-moderation.md](reporting-and-moderation.md), [data-lifecycle.md](data-lifecycle.md).
+
+#### OD-10 — Visual evidence for reports without recording
+
+- **Question:** With no recording, how is evidence for nudity or sexual-content reports obtained? Options: (a) reporter's description only; (b) a reporter-initiated still frame of the remote video, captured on the reporter's device and attached to the report; (c) other trust-and-safety tooling.
+- **Impact:** legal review is needed. Option (b) is a capture of another person's image and of possibly illegal content, which would need special handling and access restrictions.
+- **Affects:** [reporting-and-moderation.md](reporting-and-moderation.md), [data-lifecycle.md](data-lifecycle.md).
+
+#### OD-11 — Guest safety controls and ban evasion
+
+- **Question:** Guests have no permanent blocking. Should a guest still get session-scoped "do not match me with this person again" after reporting or skipping? How are sanctions applied to guests whose identity is temporary? Which abuse signals (network, device) may be used to stop ban evasion, and what are their privacy implications?
+- **Affects:** [reporting-and-moderation.md](reporting-and-moderation.md), [matchmaking.md](matchmaking.md), [security.md](security.md).
+
+#### OD-12 — Age assurance and underage handling
+
+- **Question:** Which age-assurance safeguards are evaluated and adopted before public launch? After someone declares they are under 18, is retrying blocked for the session or device? What escalation applies to "suspected underage user" reports (for example immediate matchmaking restriction pending review)?
+- **Impact:** legal exposure. Self-declaration is never described as verified (AD-19).
+- **Affects:** [authentication.md](authentication.md), [reporting-and-moderation.md](reporting-and-moderation.md), [security.md](security.md).
+
+### Presence and social
+
+#### OD-13 — Online counter semantics
+
+- **Question:** Are age-confirmed anonymous sessions (no username, so no identity yet) counted, once per session? Are Invisible users included in the aggregate count? Showing an aggregate does not expose any individual, but at very low counts it might. How often is the count refreshed? Are low counts rounded or bucketed?
+- **Interim assumption:** the count includes all identities with live presence leases, Invisible included, because the aggregate reveals no one.
+- **Affects:** [presence-and-notifications.md](presence-and-notifications.md).
+
+#### OD-14 — Presence eligibility and saving consent
+
+- **Question:** Who counts as an "eligible user" who may see an Online user's status: anyone who saved them, only mutual saves, or only users with a past accepted connection? Does saving someone need that person's consent, or notify them?
+- **Also:** when a block is removed, are the saved relationships that the block suspended restored, or must they be created again?
+- **Impact:** without restrictions, anyone who matched with a user once can watch when that user is online, which is a stalking risk (F-18).
+- **Interim assumption:** eligible means the viewer has saved the user, neither has blocked the other, both accounts are active, and the user is Online.
+- **Affects:** [presence-and-notifications.md](presence-and-notifications.md), [saved-and-recent-users.md](saved-and-recent-users.md).
+
+#### OD-15 — Notification channels and opt-in granularity
+
+- **Question:** Are online notifications delivered only in the app over the live connection, or also through browser push or email? Is the opt-in global, per saved user, or both? Are quiet hours or rate caps needed?
+- **Status (2026-12-11):** partly constrained. Email notifications are excluded from the initial release by the owner decision AD-25. Web Push is listed as deferred in the revised [../techstack.md](../techstack.md) proposal (not approved). Opt-in granularity, quiet hours and rate caps are still open.
+- **Affects:** [presence-and-notifications.md](presence-and-notifications.md), [user-profile.md](user-profile.md).
+
+#### OD-16 — Connection-request parameters and scope
+
+- **Question:**
+  - How long until a request expires?
+  - What are the rate limits per sender, and per sender–recipient pair?
+  - Can requests be sent only to saved users, or also from the Recent Users list?
+  - Can guests send or receive requests (saved users are registered-only)?
+  - If A and B request each other at the same time, does the second request auto-accept the first?
+  - Can a user in the matchmaking queue accept a request?
+- **Interim assumption:** only registered users send requests, and only to users they have saved. A reverse request while one is pending returns the existing request instead of creating a second one (AD-18). Accepting removes the acceptor from the queue.
+- **Affects:** [saved-and-recent-users.md](saved-and-recent-users.md).
+
+#### OD-17 — Multiple tabs and devices per identity
+
+- **Question:** Only one active participation per identity is allowed (AD-06). What should the other tabs or devices show: a read-only state, a "take over here" option, or automatic takeover?
+- **Affects:** [frontend-architecture.md](frontend-architecture.md), [realtime-communication.md](realtime-communication.md).
+
+#### OD-22 — Public profile contents
+
+- **Question:** What does another user see about a person: username only, or more (keywords, languages, country)? The brief mentions "public profiles" but does not define their contents.
+- **Interim assumption:** username only.
+- **Affects:** [user-profile.md](user-profile.md).
+
+#### OD-39 — Profile-picture policy
+
+- **Question:** Are profile pictures part of the product at all? If so, are they optional or required, who may see them (OD-22), how are they moderated, where are they stored, and how long are they kept?
+- **Context:** the finalized requirements do not include profile pictures, and the public profile is username-only by interim assumption (OD-22). The owner's G3 review (2026-12-11) recorded the policy as **unresolved**.
+- **Impact:** storage (a new third-party or object storage service would need owner approval), moderation of uploaded images, privacy and retention.
+- **Current design:** no picture column, table or storage exists ([../postgresql-schema.md](../postgresql-schema.md) §3.1). Nothing is built unless the owner decides.
+- **Affects:** [user-profile.md](user-profile.md), [../postgresql-schema.md](../postgresql-schema.md).
+
+### Accounts, administration and compliance
+
+#### OD-18 — Admin identity, authentication and permission split
+
+- **Question:**
+  - Are staff accounts separate from user accounts?
+  - Is multi-factor authentication mandatory for staff? (Recommended.)
+  - Which permissions are reserved for the Super Admin (for example managing staff roles, deleting accounts permanently, changing safety-critical configuration)?
+  - Which future roles exist below Admin (for example moderators)?
+  - Which personal data may each role see?
+  - How are founders' accounts provisioned securely (bootstrap procedure)?
+- **Affects:** [admin-dashboard.md](admin-dashboard.md), [security.md](security.md).
+
+#### OD-19 — Account deletion details
+
+- **Question:**
+  - Can the email address be reused to register while the account is pending deletion, or after the purge?
+  - What counts as "appropriate authentication" for restoration? While AD-25 applies, the reset-link flow is not available, so login with the current password is the only authentication defined. A user who has forgotten the password cannot restore the account (see OD-34).
+  - Which records are "legally required" and retained, in which store, and for how long?
+  - Are the user's own reports and blocks against others kept, anonymized or deleted?
+- **Affects:** [data-lifecycle.md](data-lifecycle.md), [authentication.md](authentication.md).
+
+#### OD-20 — Retention periods per data class
+
+- **Question:** How long are reports, moderation actions, audit logs, operational logs, security logs, password-reset records (none exist while AD-25 disables email-based reset), expired sessions, analytics events and connection-request history kept?
+- **Affects:** [data-lifecycle.md](data-lifecycle.md).
+
+#### OD-21 — Password policy and the unverified-email risk
+
+- **Decided by the owner (2026-12-11, recorded as AD-25 in [../architecture.md](../architecture.md)):**
+  - No email-verification service and no paid email-delivery service in the initial release.
+  - Registration accepts the entered email, checks basic syntax, enforces uniqueness and stores the address as **unverified**.
+  - No verification emails and no email notifications are sent.
+  - An unverified email is never treated as proof of ownership.
+  - Email-based password reset and account recovery stay **disabled** while email ownership is unverified.
+- **Still open:**
+  - What are the minimum password strength and the breached-password checks?
+  - What login lockout or backoff policy applies?
+  - How is email normalized for the uniqueness rule (for example, case)? The rule in [../database-decisions.md](../database-decisions.md) (DBD-35: trim and lowercase, no dot or `+` removal) was **approved with G3** on 2026-12-11.
+  - Uniqueness plus no verification means a person can register with someone else's address, and the real owner then cannot register with it. How is that handled? And how does the duplicate-email message avoid account enumeration as far as practical?
+  - When, if ever, is email verification introduced? It would need an owner-approved provider, a privacy review and deliverability setup.
+- **Only if email-based reset is enabled later:** the reset-link lifetime, and whether reset emails include a "this wasn't me" path.
+- **Affects:** [authentication.md](authentication.md), [security.md](security.md).
+
+#### OD-34 — Account recovery while email ownership is unverified
+
+- **Question:** AD-25 disables email-based password reset and account recovery. How, if at all, does a registered user who has forgotten the password regain access? This includes the 30-day `DELETION_PENDING` period, where restoration needs authentication (OD-19).
+- **Status:** open. **No recovery method is approved, and the architecture defines none.** Until the owner decides, a forgotten password means the account cannot be accessed, restored or deleted by its user. An unverified email address, or a claim to control one, is not accepted as proof of ownership by the system or by staff (AD-25).
+- **Impact:** user support load, account abandonment, and the product requirement 3.2 recovery item, which is not delivered in the initial release. Any method proposed later needs a security review and owner approval before design.
+- **Before launch:** the owner either approves a recovery method or explicitly accepts launching without account recovery.
+- **Affects:** [authentication.md](authentication.md), [data-lifecycle.md](data-lifecycle.md), [admin-dashboard.md](admin-dashboard.md), [security.md](security.md).
+
+#### OD-26 — Legal jurisdiction, data residency and compliance
+
+- **Question:** Which jurisdictions apply (the platform is worldwide and 18+, and processes sensitive and possibly special-category data)? What are the data-residency constraints and the lawful-request handling? What obligations exist to report child sexual abuse material or other illegal content?
+- **Affects:** [data-lifecycle.md](data-lifecycle.md), [deployment-and-scalability.md](deployment-and-scalability.md), [reporting-and-moderation.md](reporting-and-moderation.md).
+
+#### OD-29 — Analytics scope and privacy
+
+- **Question:** Which analytics events are collected? Are they aggregated or pseudonymous, and how long are they retained? Is consent needed?
+- **Affects:** [admin-dashboard.md](admin-dashboard.md), [observability-and-recovery.md](observability-and-recovery.md).
+
+### Operations and technology
+
+#### OD-27 — Availability, latency and recovery targets
+
+- **Question:** What are the service-level objectives (availability, time to match, call setup success), the recovery point objective (RPO) and the recovery time objective (RTO)?
+- **Affects:** [observability-and-recovery.md](observability-and-recovery.md), [deployment-and-scalability.md](deployment-and-scalability.md).
+
+#### OD-28 — Ephemeral state durability and partitioning
+
+- **Question:** Must the ephemeral state store survive node failure (replication or persistence)? Will it be partitioned? If so, how do the two participants' keys stay co-located, or is a two-phase reservation with ordered locking used instead (see [matchmaking.md](matchmaking.md))?
+- **Status (2026-12-11):** **open, with no proposed resolution.** The 2026-12-10 proposal (a single-shard Valkey server-side function with managed Multi-AZ failover) was withdrawn by the revised [../techstack.md](../techstack.md) proposal (section 6). That revision makes Valkey optional at first. Before any reservation design is approved, it requires a comparison of a Valkey-based reservation with a PostgreSQL transaction-and-locking design, documenting:
+  - how both participants are reserved exactly once;
+  - how concurrent searches and multiple tabs are handled;
+  - how blocks, sanctions and account status are rechecked at reservation time (AD-08);
+  - what happens after a process crash, a Valkey restart or a failover (asynchronous replication can lose a recent reservation);
+  - how orphaned calls and reservations are reconciled;
+  - how two active calls for one person are prevented (AD-06).
+  
+  The comparison also decides where the logical Ephemeral State Store tier (AD-03) is realized while Valkey is not deployed. This item closes only with the G3 database design, after owner review and concurrency and recovery tests.
+- **Owner decisions (G2 approval and G3 review, 2026-12-11):** both PostgreSQL and Valkey are used. PostgreSQL is authoritative for reservation correctness; Valkey holds temporary candidate queues and fast lookups. The G3 proposal answers each point above in [../database-design.md §8](../database-design.md#8-matchmaking-reservation-design) and [../valkey-design.md](../valkey-design.md). The owner **approved G3** on 2026-12-11 with mandatory corrections, including the exact-two-participant invariant (DBD-56). **Still open** until the Phase 6 concurrency and recovery tests pass.
+- **Affects:** [matchmaking.md](matchmaking.md), [video-call.md](video-call.md), [observability-and-recovery.md](observability-and-recovery.md).
+
+#### OD-30 — Initial deployment topology
+
+- **Question:** Single region or multiple regions at launch? Where are TURN servers placed relative to the user population? Are there separate staging and production environments from day one? (Recommended.)
+- **Note (2026-12-11):** the revised [../techstack.md](../techstack.md) proposal (section 3.2) starts public deployment on one VPS, with TURN preferably on a separate host. That is a single point of failure, and it does not meet the launch shape in [deployment-and-scalability.md](deployment-and-scalability.md) §10 and §11.1: at least two instances per runtime role across failure domains, a durable-store replica, and a highly available ephemeral store. Before launch the owner must either provision that shape or explicitly accept the reduced availability, together with OD-27 (targets). The architecture requirements are unchanged until then.
+- **Note (2026-12-11, EdgeFlow):** adopting one EdgeFlow instance (AD-26) does not change this item. One EdgeFlow instance is an additional single point of failure for HTTP API traffic, and several EdgeFlow processes on one host would not give host-level availability ([../edgeflow-integration-assessment.md](../edgeflow-integration-assessment.md) §5.4). This stays **open**.
+- **Note (2026-12-11, G2 approval):** the owner approved a zero-cost-first deployment on free tiers and usage-based services, with no mandatory paid VPS. The single-VPS proposal above is superseded. The availability question remains: free-tier services are typically single-instance and may sleep or be limited [verify, OD-41]. This stays **open**.
+- **Affects:** [deployment-and-scalability.md](deployment-and-scalability.md).
+
+#### OD-31 — Technology stack selection
+
+- **Question:** Frameworks, languages, durable store, ephemeral state store, event bus, TURN implementation, hosting, email provider and observability tooling.
+- **Status:** a **revised proposal** (2026-12-11) in [../techstack.md](../techstack.md) replaces the 2026-12-10 proposal and is pending owner approval. Before approval, the owner reviews the ten items in its section 15.1:
+  1. the reservation and recovery design (OD-28);
+  2. the authentication comparison and the recovery implications of unverified email (AD-25, OD-34);
+  3. single-VPS availability and backup risks (OD-27, OD-30);
+  4. Valkey as an optional candidate rather than a requirement;
+  5. the TURN privacy choice and bandwidth cost (OD-08);
+  6. the entry proxy (OD-35);
+  7. the reduced operations baseline (file-based secrets; self-hosted monitoring);
+  8. approval of each proposed third-party service;
+  9. provider cost quotes;
+  10. the facts marked [verify].
+  
+  The stack was fully reconciled against AD-01 … AD-26 and OD-01 … OD-38 on 2026-12-11. The initial release has no email provider (AD-25). This item remains open until the owner approves that document. Selection criteria implied by the architecture are listed in [deployment-and-scalability.md](deployment-and-scalability.md).
+- **Owner direction (2026-12-11):** EdgeFlow is adopted from the initial launch as the HTTP API gateway ([../techstack.md](../techstack.md) §5A; AD-26). This settles one component's direction only. OD-31 stays **open** until the owner approves the whole stack at G2.
+- **Decided by the owner (G2 approval, 2026-12-11).** The approved stack is recorded at the top of [../techstack.md](../techstack.md): TypeScript; React + Vite; Tailwind CSS, Radix UI and selected shadcn/ui; Node.js + Fastify (HTTP API); Node.js + `ws` (Realtime Gateway); Background Workers in the same codebase; EdgeFlow; PostgreSQL and Valkey; in-house authentication; native WebRTC with STUN and TURN; Caddy; file-based secrets; Prometheus and Alertmanager; zero-cost-first hosting. Hosting providers remain to be verified and chosen (OD-41).
+- **Affects:** all documents.
+
+#### OD-35 — Entry proxy: Caddy or Nginx
+
+- **Question:** Which entry proxy terminates TLS in front of EdgeFlow and routes WebSocket traffic to the Realtime Gateway: Caddy or Nginx?
+- **Considerations:**
+  - certificate issuance and renewal (automatic in Caddy; an external ACME client for Nginx);
+  - per-source rate and connection limiting (built into Nginx; a third-party module for Caddy, to be verified);
+  - health checks across Realtime Gateway instances;
+  - what happens to open WebSocket connections on reload or restart;
+  - overwriting `X-Forwarded-For`;
+  - blocking EdgeFlow's internal paths.
+  
+  The Caddy and Nginx facts listed here were not verified against current documentation ([../edgeflow-integration-assessment.md](../edgeflow-integration-assessment.md) §10, U-1).
+- **Status:** **decided by the owner (G2 approval, 2026-12-11): Caddy** is the entry reverse proxy (automatic HTTPS, static files, HTTP API routed to EdgeFlow, WebSocket routed directly to the Realtime Gateway). The Caddy facts above (per-source limiting, reload behaviour) still need verification during implementation.
+- **Affects:** [deployment-and-scalability.md](deployment-and-scalability.md), [security.md](security.md), [realtime-communication.md](realtime-communication.md).
+
+#### OD-36 — Trusted-proxy client identification in EdgeFlow
+
+- **Question:** Should EdgeFlow later gain a trusted-proxy setting, so that it identifies clients from a trusted `X-Forwarded-For` entry instead of the TCP peer address? This would make its per-IP rate limiting usable behind the entry proxy.
+- **Status:** open. Until it is decided and implemented, EdgeFlow's per-IP rate limiting stays **disabled**, and per-source limits are enforced by the entry proxy. EdgeFlow is the owner's separate project, and any change is made there under its own process.
+- **Affects:** [security.md](security.md), [../techstack.md](../techstack.md) §5A.
+
+#### OD-37 — WebSocket proxy support in EdgeFlow
+
+- **Question:** Should WebSocket proxying ever be added to EdgeFlow? That would need upgrade handling, a bidirectional tunnel, separate timeouts, draining and new tests ([../edgeflow-integration-assessment.md](../edgeflow-integration-assessment.md) §5.2, Option B1).
+- **Status:** open. Until then, and by AD-26, WebSocket traffic bypasses EdgeFlow and goes from the entry proxy directly to the Realtime Gateway.
+- **Affects:** [realtime-communication.md](realtime-communication.md), [deployment-and-scalability.md](deployment-and-scalability.md).
+
+#### OD-38 — EdgeFlow maintenance and security updates
+
+- **Question:** Who maintains EdgeFlow for Jingle Mingle? This covers security fixes, dependency and base-image updates, vulnerability scanning, image pinning, running its test suite, and the response time for vulnerabilities. How do EdgeFlow releases reach Jingle?
+- **Status:** open. EdgeFlow is declared finished as a project, so this ongoing work has no owner yet.
+- **Affects:** [security.md](security.md), [observability-and-recovery.md](observability-and-recovery.md), [../techstack.md](../techstack.md) §5A.
+
+#### OD-40 — Database connection pooling and provider connection limits
+
+- **Question:** How do the HTTP API, Realtime Gateway and Background Workers connect to PostgreSQL under the zero-cost-first hosting model? Client-side pools in long-running processes, a server-side pooler in transaction mode, or both? What pool sizes fit the chosen provider's connection limit?
+- **Context:** the owner asked that no permanently running database connection per serverless instance be assumed. The G3 design is compatible with transaction-mode pooling ([../database-design.md §12](../database-design.md#12-connection-pooling-and-the-free-tier-deployment-model), DBD-51).
+- **Depends on:** OD-41 (the provider's limits and pooler) [verify].
+- **Status:** open for production. **Interim development setting (owner, 2026-12-11):** each long-running process uses one small client-side pool (`DATABASE_POOL_MAX`, default 5), transaction-pooling compatible, so Phase 1 is not blocked. The production pooling approach and pool sizes are decided with OD-41.
+- **Affects:** [../database-design.md](../database-design.md), [deployment-and-scalability.md](deployment-and-scalability.md).
+
+#### OD-41 — Hosting providers under the ₹0 initial target
+
+- **Question:** Which free-tier or usage-based providers host the frontend, the three runtime roles, EdgeFlow and Caddy, PostgreSQL, Valkey and the TURN service, so that the ₹0 target is met without breaking the approved stack?
+- **Must be verified for each candidate** [verify]: PostgreSQL persistence and expiry of free databases, connection limits, triggers and foreign keys on generated columns, several roles and a **separate database for the EdgeFlow registry** (unlogged tables are no longer used, DBD-57); Valkey availability, Pub/Sub, persistence settings and limits; WebSocket support and idle timeouts; Docker and C++ (EdgeFlow) support; whether the platform already terminates TLS in front of Caddy; UDP ports for TURN and TURN bandwidth costs; backup features; sleeping or cold starts; data-residency regions (OD-26).
+- **Rule (owner, G2):** do not claim the ₹0 target is guaranteed until compatibility and limits are verified. If an approved component cannot run on the chosen providers, the evidence goes to the owner before the approved direction changes. No new external service is used without owner approval.
+- **Status:** open.
+- **Affects:** [deployment-and-scalability.md](deployment-and-scalability.md), [../database-design.md](../database-design.md), [../valkey-design.md](../valkey-design.md), [../techstack.md](../techstack.md).
+
+#### OD-42 — Backup method, storage location and retention under free-tier hosting
+
+- **Question:** How is PostgreSQL backed up once the earlier plan (WAL archiving on a self-managed server) no longer applies? Provider backups, scheduled logical dumps, or another method? Where are encrypted backups stored outside the provider's failure domain (any new storage service needs owner approval)? How long are they kept, so that purged personal data leaves them within a known period?
+- **Requirements already set:** [system-design/data-lifecycle.md §6.7](data-lifecycle.md#67-backup-and-restoration), including the ARIL high-water-mark restoration after any restore.
+- **Added by the G3 corrections (2026-12-11):** where the external, append-only ARIL ledger is kept (needed before the first production identity is created, DBD-62), and whether a snapshot or point-in-time backup that cannot exclude the live data of the `matching` schema is acceptable (DBD-57).
+- **Depends on:** OD-27 (RPO and RTO), OD-20 (retention), OD-26 (legal constraints), OD-41 (provider features).
+- **Status:** open. Needed before the Phase 9 restore drill and before launch.
+- **Affects:** [data-lifecycle.md](data-lifecycle.md), [observability-and-recovery.md](observability-and-recovery.md), [../database-design.md](../database-design.md).
+- **ARIL reservation (2026-12-11):** whichever ledger location is chosen must keep the reserved range (`reserved_through = 10`) in every entry, so the restore can check the reservations (DBD-68).
+
+#### OD-43 — Accounts and privileged roles on the reserved ARIL IDs
+
+- **Question:** The owner reserved `ARIL00000001` … `ARIL00000010` (DBD-68) and stated that reserving an ID must not create or activate an account. How is an account created on a reserved ID, and how is a privileged role assigned to it?
+  - Who may authorize it, and how is that authorization verified and recorded (audit entry, second approver)?
+  - Which credentials and second factor such an account needs, given that email is never verified (AD-25);
+  - Whether a reserved identity is a normal user account, a staff account (OD-18), or both, and whether the platform identity (`ARIL00000004`) is ever a login at all;
+  - Whether a designation of `ARIL00000005` … `ARIL00000010` may be assigned later, and how.
+- **Interim rule:** no account exists on a reserved ID. The database refuses every `identity.users` row numbered 1–10 (Phase 3 trigger), and the reservation register can be changed only by a reviewed migration.
+- **Depends on:** OD-18 (staff identity and MFA), OD-34 (account recovery).
+- **Status:** open. Needed before any account is created on a reserved ID. It does **not** block ordinary registration or Phase 3.
+- **Affects:** [identity-and-aril-id.md](identity-and-aril-id.md), [admin-dashboard.md](admin-dashboard.md), [../postgresql-schema.md](../postgresql-schema.md).

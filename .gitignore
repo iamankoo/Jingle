@@ -1,0 +1,47 @@
+# Environment files: every variant. Only the example file is tracked.
+.env
+.env.*
+*.env
+!.env.example
+
+# Secrets and key material
+secrets/
+.secrets/
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.jks
+*.keystore
+id_rsa*
+id_ed25519*
+*.secret
+*.secret.*
+
+# Local data (databases, ledgers, volumes)
+.data/
+*.ledger
+*.sqlite
+*.sqlite3
+
+# Dependencies and build output
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+.vite/
+.eslintcache
+
+# Logs and editor or OS files
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Assistant instructions file (owner rule: never committed)
+CLAUDE.md

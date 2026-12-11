@@ -1,0 +1,45 @@
+{
+  "name": "jingle-mingle",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Jingle Mingle: 18+ random video chat. Modular monolith (HTTP API, Realtime Gateway, Background Workers), Web Client and Admin Console.",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "eslint . --max-warnings=0",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "check:boundaries": "node tools/check-boundaries.mjs",
+    "test": "npm run test:unit",
+    "test:unit": "vitest run --project unit",
+    "test:integration": "vitest run --project integration",
+    "audit:deps": "npm audit --audit-level=moderate",
+    "ci": "npm run format:check && npm run lint && npm run typecheck && npm run check:boundaries && npm run test:unit && npm run build",
+    "dev:deps": "node tools/dev-secrets.mjs && docker compose -f infra/local/docker-compose.yml up -d --build --wait",
+    "dev:deps:down": "docker compose -f infra/local/docker-compose.yml down",
+    "dev:reset": "node tools/dev-reset.mjs",
+    "dev": "node tools/dev.mjs",
+    "db:migrate": "node tools/run-with-env.mjs npm run migrate --workspace @jingle/server",
+    "edgeflow:registry": "node tools/edgeflow-registry.mjs",
+    "dev:secrets": "node tools/dev-secrets.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^24.0.0",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.2",
+    "tsx": "^4.23.15",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.75.0",
+    "vitest": "^5.1.2"
+  }
+}

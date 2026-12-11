@@ -1,0 +1,1564 @@
+# Jingle Mingle — Development Phases and Implementation Roadmap
+
+> **Status:** Planning document. **No phase has started, and no application code exists.**
+> **Last updated:** 2026-12-11. The roadmap was created on 2026-12-10, and gate G2 was updated the same day after `techstack.md` was proposed. On 2026-12-11, `techstack.md` was replaced by a revised proposal, and the owner's email decision (AD-25) was applied to Phases 1, 2, 3, 9 and 10. Later on 2026-12-11, the owner's decision to adopt EdgeFlow from launch (AD-26) added gateway tasks to Phases 1, 5, 9 and 10. No gate was approved at that point.
+> **Update (2026-12-11, G2 and G3):** the owner **approved G2** (the technology stack) on 2026-12-11, recorded in [techstack.md](techstack.md). The G3 database design was then produced as five documents ([database-design.md](database-design.md), [postgresql-schema.md](postgresql-schema.md), [valkey-design.md](valkey-design.md), [system-design/data-lifecycle.md](system-design/data-lifecycle.md), [database-decisions.md](database-decisions.md)). The owner then **approved G3** on 2026-12-11, subject to mandatory review corrections that are now incorporated ([database-decisions.md §4.1](database-decisions.md#41-mandatory-g3-review-corrections)). **G0 and G1 are still not approved, so Phase 1 stays Blocked** ([gate-approval-package.md](gate-approval-package.md)).
+
+This file is the single roadmap for building Jingle Mingle. It splits the work into **10 phases** and defines, for each one, its tasks, tests, acceptance criteria, deliverables, checklist and risks. It tracks progress, but it does **not** restate the product or architecture specifications. It links to them.
+
+---
+
+## Contents
+
+1. [Source documents and current planning state](#1-source-documents-and-current-planning-state)
+2. [Planning gates before Phase 1](#2-planning-gates-before-phase-1)
+3. [Phase execution policy](#3-phase-execution-policy)
+4. [Roadmap summary and progress tracking](#4-roadmap-summary-and-progress-tracking)
+5. [Documentation maintenance](#5-documentation-maintenance)
+6. [Cross-phase rules](#6-cross-phase-rules)
+7. [Phases 1–10](#7-phases)
+8. [Feature-to-phase coverage matrix](#8-feature-to-phase-coverage-matrix)
+9. [Roadmap verification record](#9-roadmap-verification-record)
+
+---
+
+## 1. Source documents and current planning state
+
+### 1.1 Documents inspected
+
+| Document | Exists | State | Role in this roadmap |
+|---|---|---|---|
+| `PRD.md` | **No** (not required) | — | The owner approved the requirements baseline in [architecture.md](architecture.md) as the official product requirements (gate G1, 2026-12-11). A separate `PRD.md` is not required at this stage. |
+| [architecture.md](architecture.md) | Yes | Architecture baseline: decision register AD-01 … AD-26, review findings F-01 … F-25 | Source of truth for architectural decisions |
+| [system-design/](system-design/README.md) | Yes (22 files) | Architecture baseline, all components marked *Not implemented* | Source of truth for components, logical operations and events |
+| [system-design/open-decisions.md](system-design/open-decisions.md) | Yes | 42 entries (OD-01 … OD-42; OD-39 … OD-42 added 2026-12-11 for G3). OD-31 and OD-35 were decided by the owner's G2 approval; OD-21 is partly decided by AD-25. All others are open. | Determines which tasks are blocked |
+| [techstack.md](techstack.md) | Yes (**approved by the owner at G2**, 2026-12-11) | The approval record at its top lists the approved decisions and the body sections they supersede | Gate G2 met |
+| G3 database design: [database-design.md](database-design.md), [postgresql-schema.md](postgresql-schema.md), [valkey-design.md](valkey-design.md), [system-design/data-lifecycle.md](system-design/data-lifecycle.md), [database-decisions.md](database-decisions.md) | Yes (2026-12-11) | **Approved by the owner (2026-12-11)**, with the mandatory review corrections incorporated. These five documents replace the single `database.md` planned earlier. | Gate G3 met |
+| [edgeflow-integration-assessment.md](edgeflow-integration-assessment.md) | Yes (2026-12-11) | Technical assessment of EdgeFlow, plus the owner's adoption decision | Basis for the EdgeFlow tasks in Phases 1, 5, 9 and 10 |
+| [summary.md](summary.md), [memory.md](memory.md) | Yes (created 2026-12-10 at owner request) | Planning log and resume notes | Maintained every session |
+| [CHANGELOG.md](CHANGELOG.md) | Yes (created in Phase 1, task 1.9) | Unreleased | Change log |
+
+### 1.2 What is finalized and what is pending
+
+- **Finalized:** the product requirements baseline (sections 3.1–3.13 in [architecture.md](architecture.md)) and the architectural decisions AD-01 … AD-26. AD-26 (2026-12-11, owner decision) makes the Edge Gateway two layers: an entry proxy, and the HTTP API gateway EdgeFlow, one instance from launch, for HTTP API traffic only. AD-25 (2026-12-11, owner decision) means the 3.2 recovery item, "password recovery by a time-limited, single-use reset link", is **not delivered in the initial release**: email is unverified, and email-based reset and recovery are disabled.
+- **Pending:** the formal owner approval of the architecture baseline (gate G0), the database design (gate G3; the technology stack was approved at G2 on 2026-12-11), and the open decisions listed per phase below (including OD-34, account recovery, and OD-35 … OD-38 on the entry proxy and EdgeFlow).
+- **Implementation progress:** Phase 1 in progress (started 2026-12-11). The local folder is a git repository with the remote `iamankoo/Jingle` configured, but **nothing is committed or pushed** (the owner authorized `git init` only). The GitHub repository has no commits.
+
+### 1.3 Naming rules used in this roadmap
+
+- Module, operation and event names (for example *Call Orchestrator*, `SubmitReport`, `match.found`) are the **logical contract names** defined in [system-design/](system-design/README.md). They are not final URL paths, message formats, table names or source-code paths.
+- No technology, library, product, endpoint path, database table or source path is named here. They are decided in `techstack.md` and the G3 database documents, and this roadmap is updated to reference them once they are approved. **One exception:** EdgeFlow is named because the owner decided on 2026-12-11 to adopt it from launch (AD-26, [techstack.md](techstack.md) §5A). That decision does not approve the rest of the stack (G2).
+- "Data item" refers to the data inventory in [system-design/data-lifecycle.md](system-design/data-lifecycle.md), not to a schema.
+
+---
+
+## 2. Planning gates before Phase 1
+
+These are **not phases**. They are planning approvals that must exist before Phase 1 can start. Phase 1 is **Blocked** until G0–G3 are met.
+
+| Gate | Requirement | Output | Status |
+|---|---|---|---|
+| G0 | Owner approves the architecture baseline ([architecture.md](architecture.md), [system-design/](system-design/README.md)) | Approval recorded in [architecture.md](architecture.md) | **Approved by the owner (2026-12-11)**, subject to the recorded open decisions |
+| G1 | Product requirements approved as the official baseline | The requirements baseline in [architecture.md](architecture.md) (owner decision: no separate `PRD.md` at this stage) | **Approved by the owner (2026-12-11).** Requirement 3.2 states the approved email policy. |
+| G2 | Technology stack selected against the criteria in [deployment-and-scalability.md §11.3](system-design/deployment-and-scalability.md) | `techstack.md`, OD-31 closed | **Approved by the owner (2026-12-11).** The approved decisions are recorded at the top of [techstack.md](techstack.md). OD-31 is decided. |
+| G3 | Database and ephemeral-state design produced from the data inventory in [data-lifecycle.md](system-design/data-lifecycle.md). It includes the reservation and recovery design (OD-28), compared between Valkey and a PostgreSQL transaction-and-locking approach, and whether Valkey is needed initially. It records the email uniqueness and normalization rule (OD-21). | [database-design.md](database-design.md) and its four companion documents; OD-28 closed | **Approved by the owner (2026-12-11)**, subject to mandatory review corrections, which are incorporated ([database-decisions.md §4.1](database-decisions.md#41-mandatory-g3-review-corrections)). The reservation design is in [database-design.md §8](database-design.md#8-matchmaking-reservation-design); OD-28's design is approved, and OD-28 closes after the Phase 6 concurrency and recovery tests. The email normalization rule is approved with G3 (DBD-35). |
+| G4 | Open decisions that block a given phase are resolved before that phase starts (see each phase's section B) | Updates to [open-decisions.md](system-design/open-decisions.md) | Pending, per phase |
+
+---
+
+## 3. Phase execution policy
+
+These rules are mandatory for every execution session.
+
+1. **Work on exactly one phase at a time.**
+2. **Do not start a subsequent phase** until the current phase is completed and verified (all acceptance criteria met, verification status *Verified*).
+3. **One execution session aims to complete one phase.** If a phase cannot safely be completed in one session, record the unfinished tasks in the phase checklist and in `memory.md`, and resume **that same phase** in the next session.
+4. **Never mark incomplete work as completed.** A checkbox is ticked only when its task is implemented, tested and documented.
+5. **Run the relevant tests after implementation**: unit, integration, end-to-end, negative, security and performance tests as specified in the phase.
+6. **Fix failures before declaring completion.** A phase with failing or skipped required tests is not complete.
+7. **Update documentation alongside implementation** (see section 5).
+8. **Do not make unapproved architecture, technology-stack or database changes.** If implementation shows that one is needed, stop, document it as a proposed change or a new OD item, and wait for approval.
+9. **Do not introduce unnecessary dependencies or services.** Every new dependency must be justified against `techstack.md`.
+10. **Never commit or push unless explicitly authorized** for that session.
+11. **Git author and committer identity**, when commits are authorized, must be `iamankoo <aniketraj00384@gmail.com>`.
+12. **Do not add Claude Code or AI co-author attribution** to commits, pull requests or documentation.
+
+Additional standing rules inherited from the architecture:
+
+- No external AI APIs (camera enhancement and any future content processing run on the device or on owned servers).
+- Soft preferences (keywords, gender, language, geography) must never become hard filters. Safety restrictions and blocks must never be relaxed.
+- Environment files and secrets are never committed. Any change to environment variables updates the example environment file in the same change.
+
+---
+
+## 4. Roadmap summary and progress tracking
+
+### 4.1 Roadmap summary
+
+| # | Phase | Status | Depends on | Completion | Verification |
+|---|---|---|---|---|---|
+| 1 | Project Foundation and Infrastructure | **In Progress** (blocked on Codespaces for verification) | Gates G0–G3 (all approved) | 45% | Not Verified |
+| 2 | Frontend Foundation and User Interface | Not Started | 1 | 0% | Not Verified |
+| 3 | Authentication, Guest Sessions and ARIL Identity | Not Started | 1, 2 | 0% | Not Verified |
+| 4 | User Profiles, Preferences, Social Graph and Account Lifecycle | Not Started | 3 | 0% | Not Verified |
+| 5 | Real-Time Infrastructure, Presence and Notifications | Not Started | 3, 4 | 0% | Not Verified |
+| 6 | Matchmaking Engine, Call Reservation and Connection Requests | Not Started | 4, 5 | 0% | Not Verified |
+| 7 | WebRTC Video Calling, Camera Enhancements, Live Chat and Recent Users | Not Started | 6 | 0% | Not Verified |
+| 8 | Safety, Moderation and Administration | Not Started | 4, 5, 6, 7 | 0% | Not Verified |
+| 9 | Integration, Data Lifecycle, Security and Comprehensive Testing | Not Started | 1–8 | 0% | Not Verified |
+| 10 | Production Deployment and Launch | Not Started | 9 | 0% | Not Verified |
+
+Phase order and dependencies:
+
+```mermaid
+flowchart LR
+    G["Gates G0 to G3"] --> P1["1 Foundation"]
+    P1 --> P2["2 Frontend foundation"]
+    P2 --> P3["3 Auth, guests, ARIL"]
+    P3 --> P4["4 Profiles, social, lifecycle"]
+    P4 --> P5["5 Real-time and presence"]
+    P5 --> P6["6 Matchmaking and reservation"]
+    P6 --> P7["7 WebRTC, camera, chat, recent"]
+    P7 --> P8["8 Safety, moderation, admin"]
+    P8 --> P9["9 Integration, security, testing"]
+    P9 --> P10["10 Production and launch"]
+```
+
+The roadmap is strictly sequential (rule 1). Where a phase also depends on earlier, non-adjacent phases, this is listed in its section B.
+
+### 4.2 Status values
+
+| Field | Allowed values | Meaning |
+|---|---|---|
+| Status | Not Started | No task of the phase has begun |
+| | In Progress | At least one task has begun and the phase is not complete |
+| | Blocked | The phase cannot start or continue because of an unmet gate, an unresolved blocking OD item, or an external dependency. The blocker must be named. |
+| | Completed | Every task and acceptance criterion is checked **and** verification status is *Verified* |
+| Verification | Not Verified | No phase-level verification has been run |
+| | Verification In Progress | The phase test plan is being executed |
+| | Verified | Every required test passes, and the manual verification steps are recorded as done |
+| | Failed | Verification found defects. The phase returns to *In Progress*. |
+
+### 4.3 How progress is updated
+
+1. **When a phase starts:** set Status to *In Progress* and record the start date in the phase header.
+2. **Completion percentage** = ticked task checkboxes ÷ total task checkboxes in the phase's completion checklist (section G), rounded down to the nearest 5%. Acceptance-criterion checkboxes do not count toward the percentage. They gate *Completed*.
+3. **Tick a task** only after its code, tests and documentation are done and its tests pass (rule 4).
+4. **Blockers:** set Status to *Blocked*, name the blocker (OD item, gate, external service) in the phase header, and record it in `memory.md`.
+5. **Verification:** set *Verification In Progress* while running section D. Set *Verified* only when all required tests pass. Set *Failed* and return to *In Progress* on any failure.
+6. **Completion:** set *Completed* only when 100% of tasks and all acceptance criteria are ticked and verification is *Verified*. Then record the end date, append the phase entry to `summary.md`, and update `CHANGELOG.md`.
+7. **Every session end:** update the summary table above, the phase checklist and `memory.md`, even if the phase is not finished.
+8. **Evidence:** every *Completed* claim must be supported by repository evidence (test results, commits once authorized, documentation). If evidence is missing, the status reverts.
+
+---
+
+## 5. Documentation maintenance
+
+| Document | Relationship to `Phases.md` | Update rule |
+|---|---|---|
+| `PRD.md` (to be created, G1) | Defines **what** the product must do. Phases implement it and must not change it. | Product changes are made in the PRD first, with owner approval. Then affected phases are updated. |
+| [architecture.md](architecture.md) | Defines **how** the system is structured (AD decisions). Phases reference AD items. | A phase that finds an architecture gap stops and proposes an AD change (rule 8). |
+| [techstack.md](techstack.md) (approved at G2, 2026-12-11) | Defines the approved technologies. Phases use only these. | After approval, this roadmap's tasks are updated to reference concrete technologies where needed. |
+| [database-design.md](database-design.md) and companions (G3, approved 2026-12-11) | Defines the data design. Phases implement it. | Schema changes need approval and an update to the G3 documents before implementation. |
+| [system-design/](system-design/README.md) | Component designs. Each phase links to the documents it implements. | Implementation details learned during a phase are written back to the relevant document, and its *Implementation status* is updated (for example *Partially implemented in Phase 5*). |
+| [system-design/open-decisions.md](system-design/open-decisions.md) | Lists unresolved decisions. Phases name their blocking OD items. | When an OD item is resolved, record the decision in [architecture.md](architecture.md) and unblock the affected phase. |
+| `summary.md` (created in Phase 1) | Append-only log: one entry per completed phase (what was built, test results, deviations). | Appended at phase completion. |
+| `memory.md` (created in Phase 1) | Session-resume notes: current phase, unfinished tasks, blockers, next steps. Never contains secrets. | Updated at the end of every session. |
+| `CHANGELOG.md` (created in Phase 1) | Change history by phase or release. | Updated at phase completion and at each release. |
+
+`Phases.md` never duplicates full specifications. Each phase links to the governing documents, and those documents remain authoritative if there is any conflict.
+
+---
+
+## 6. Cross-phase rules
+
+These rules apply to every phase that builds the named components. They exist so that cross-cutting requirements are not lost between phases.
+
+| Rule | Requirement | Source |
+|---|---|---|
+| X-1 Enforcement consumers | Every module that holds per-user state must, in the phase that builds it, subscribe to `block.created`, `sanction.applied`, `account.deletion_requested` and `session.revoked` (where relevant), apply them idempotently, and include tests for them. | AD-16, AD-17, AD-21 |
+| X-2 No ARIL exposure | Every new response or event payload passes allow-listed serialization. Each phase adds tests asserting that no ARIL ID appears in any client-visible output. | AD-04 |
+| X-3 Observability | Each phase adds the metrics, structured logs and health signals for its components listed in [observability-and-recovery.md](system-design/observability-and-recovery.md). Chat text, credentials, tokens, SDP and ICE payloads are never logged. | AD-12 |
+| X-4 Rate limits | Each new user-facing operation or event gets its rate limit at the correct layer. | [security.md](system-design/security.md) §3.3 |
+| X-5 Fail closed | Safety checks (blocks, sanctions, account state, age flag) deny when they cannot be verified. | [security.md](system-design/security.md) |
+| X-6 Module boundaries | Code respects the layer rules. Upward communication happens only through events. | AD-01, AD-02 |
+| X-7 Responsive and accessible UI | Every new screen works on phones, tablets, laptops and desktops, and meets the accessibility baseline set in Phase 2. | Product requirement 3.6 |
+| X-8 Documentation | Each phase updates the *Implementation status* of the system-design documents it touches. | Section 5 |
+
+---
+
+## 7. Phases
+
+Each phase uses the same structure: **A** Overview · **B** Prerequisites · **C** Tasks · **D** Testing · **E** Acceptance criteria · **F** Deliverables · **G** Checklist · **H** Risks and unresolved decisions.
+
+---
+
+## Phase 1 — Project Foundation and Infrastructure
+
+**Status:** In Progress · **Started:** 2026-12-11 · **Completed:** —
+
+**Blocker for completion:** the integration, EdgeFlow, CI and graceful-shutdown verifications must run in GitHub Codespaces or CI (owner instruction, 2026-12-11: no local Docker Desktop). A codespace needs the code on GitHub, and pushing needs the owner's authorization. See [memory.md](memory.md).
+
+### A. Phase overview
+
+- **Purpose:** create the codebase skeleton, development environment, shared infrastructure adapters and engineering guardrails that every later phase builds on.
+- **Expected outcome:** a buildable, testable modular-monolith skeleton with three runtime roles, Layer-0 adapters, the transactional outbox, configuration and secrets handling, an observability baseline and continuous integration. It has no product features.
+- **In scope:** repository initialization; code organization per `techstack.md`; runtime role skeletons; module-boundary enforcement; adapters for the durable store, the ephemeral store (in the form chosen in G3) and the event bus, with no email adapter (AD-25); the EdgeFlow HTTP API gateway in the local environment (AD-26); the outbox; configuration and environments; the logging, metrics and tracing baseline; health endpoints; CI; local development environment; project documentation files.
+- **Out of scope:** any user-facing feature, any business module logic, production infrastructure (Phase 10).
+
+### B. Prerequisites and dependencies
+
+- **Previous phases:** none.
+- **Gates (all must be met):** G0, G1, G2 and G3, **all approved by the owner on 2026-12-11.** The owner authorized Phase 1 on 2026-12-11.
+- **Architecture:** AD-01, AD-02, AD-03, AD-16, AD-22 ([backend-architecture.md](system-design/backend-architecture.md), [data-lifecycle.md](system-design/data-lifecycle.md)).
+- **External services (local or development instances):** PostgreSQL, Valkey and the event bus (outbox plus Valkey Pub/Sub, approved in G3), all as approved in `techstack.md` and the G3 documents. No email delivery is used (AD-25). EdgeFlow: one local container (AD-26), with its registry in a separate database.
+- **Blocking decisions:** OD-28 (its reservation design was approved with G3 on 2026-12-11, so it no longer blocks Phase 1; the Phase 6 tests close it). OD-40 (connection pooling and pool sizes) stays open for production; the owner agreed an **interim development setting** on 2026-12-11 (one client-side pool per long-running process, `DATABASE_POOL_MAX` default 5, transaction-pooling compatible), so it does not block Phase 1. OD-31 was decided by the G2 approval (2026-12-11).
+
+### C. Detailed implementation tasks
+
+**1.1 Repository initialization**
+- **What:** initialize version control in the project folder, connect the remote `iamankoo/Jingle`, set the git identity (`iamankoo <aniketraj00384@gmail.com>`) for the repository, and add ignore rules for environment files, secrets, build output and local data.
+- **Why:** the folder is not yet a repository, and identity and ignore rules must be correct before any commit.
+- **Behavior:** environment files and other secrets cannot be staged by accident.
+- **Components:** repository.
+- **Security:** ignore rules cover every environment-file variant and secret material.
+- **Depends on:** gates. No commit or push without authorization (policy rules 10–12).
+
+**1.2 Codebase structure and module boundaries**
+- **What:** create the code organization defined in `techstack.md` for the Web Client, the Admin Console, the backend (13 modules in 5 layers) and shared contracts. Add automated enforcement of the layer rule: a module may call lower layers only.
+- **Why:** AD-01 and AD-02 require separable modules with no circular dependencies.
+- **Behavior:** a build or CI check fails when a module imports a same-layer or higher-layer module, or reads another module's storage.
+- **Components:** all backend modules (as empty shells), both frontends.
+- **Subtasks:** 1.2.1 module shells with public interfaces only; 1.2.2 dependency-rule check; 1.2.3 a shared contracts area for logical operations and events.
+- **Depends on:** 1.1.
+
+**1.3 Runtime role skeletons**
+- **What:** runnable entry points for the HTTP API, Realtime Gateway and Background Workers roles, each loading only the module entry points it needs, with graceful shutdown.
+- **Why:** AD-01: three independently scalable roles.
+- **Behavior:** each role starts, exposes internal health and readiness endpoints, and shuts down cleanly (the Realtime Gateway drains connections).
+- **Components:** HTTP API, Realtime Gateway, Background Workers.
+- **Depends on:** 1.2.
+
+**1.4 Layer-0 infrastructure adapters**
+- **What:** adapters for the durable store (transactions, uniqueness constraints, atomic counters), the ephemeral state store (TTL keys, the atomic conditional multi-key update or the two-phase fallback chosen in G3), and the event bus (publish/subscribe with per-key ordering). No email adapter is built in the initial release (AD-25).
+- **Why:** every module depends on them, and AD-03 requires clear tier separation.
+- **Behavior:** adapters expose only the capabilities the architecture requires. Connection failures surface as typed errors so callers can fail closed.
+- **Components:** Layer 0.
+- **Interactions:** schema and migration tooling as defined in the G3 documents ([postgresql-schema.md](postgresql-schema.md)) (structure only: no product tables until the phase that owns them).
+- **Security:** credentials come from configuration and secrets only. Connections are encrypted where supported.
+- **Depends on:** 1.2, G3.
+
+**1.5 Transactional outbox and event dispatch**
+- **What:** a generic outbox: write an event in the same durable transaction as a domain change, a dispatcher in Background Workers that publishes and marks events, and consumer support for idempotency (processed-event tracking).
+- **Why:** AD-16 keeps the durable and ephemeral stores consistent and guarantees enforcement events.
+- **Behavior:** at-least-once delivery, ordered per aggregate key, with redelivery after a dispatcher crash.
+- **Components:** Background Workers, Event Bus adapter.
+- **Depends on:** 1.4.
+
+**1.6 Configuration, environments and secrets**
+- **What:** layered configuration (defaults, per environment, secrets) with startup validation; development, staging and production profiles; a secrets source as defined in `techstack.md`; an example environment file kept in sync.
+- **Why:** environment separation and the AD-22 production guard.
+- **Behavior:** the development-only online-count placeholder (100) can be enabled only in development. A production profile with the flag set **refuses to start**.
+- **Security:** no secret in source control or client bundles.
+- **Depends on:** 1.3.
+
+**1.7 Observability baseline**
+- **What:** structured logging with correlation IDs, metrics, tracing hooks, and a redaction layer that blocks chat text, passwords, tokens, reset links, SDP and ICE payloads.
+- **Why:** X-3, and the observability architecture.
+- **Behavior:** every request or event carries a correlation ID across roles. Sensitive fields are redacted by default.
+- **Depends on:** 1.3.
+
+**1.8 Continuous integration and quality gates**
+- **What:** CI running build, lint, type or static checks (per stack), unit tests, the dependency-rule check, a secret scan and a dependency vulnerability scan.
+- **Why:** policy rules 5, 6 and 9.
+- **Behavior:** a failing check blocks merge. CI never needs production secrets.
+- **Depends on:** 1.2–1.7.
+
+**1.9 Project documentation files**
+- **What:** create `CHANGELOG.md` (`summary.md` and `memory.md` already exist and are kept up to date), a developer README for local setup, and a contribution guide restating the execution policy.
+- **Why:** section 5 maintenance rules.
+- **Depends on:** 1.1.
+
+**1.10 Local development environment**
+- **What:** one-command local startup of the roles and their development dependencies, with seed-free empty data and a test-data reset command.
+- **Why:** reproducible development and testing for all later phases.
+- **Depends on:** 1.3–1.6.
+
+**1.11 EdgeFlow HTTP API gateway integration (local)**
+- **What:**
+  - **Deployment:** one EdgeFlow container in the local environment, in front of the HTTP API role. The EdgeFlow image is pinned by digest. EdgeFlow's own test suite runs once against the pinned version.
+  - **Registry database and credentials:** a separate EdgeFlow database and a least-privilege user on the PostgreSQL server. The registry admin token and the database password are provided through the secrets and configuration mechanism of 1.6. The example environment file gains their **names** only.
+  - **Configuration:** a version-controlled EdgeFlow configuration without secrets, as specified in [techstack.md](techstack.md) §5A:
+    - `round_robin`;
+    - `proxy.connection_counting: never`;
+    - reliability on, with default retryable methods;
+    - circuit breaker on;
+    - response cache **off**;
+    - per-IP rate limiting **off**;
+    - Redis **off**;
+    - metrics on, internal only;
+    - `admin.token_env` set.
+  - **Health-check configuration:** `type: http` against a uniform readiness path answered by the HTTP API role.
+  - **Service registration and deregistration:** a deploy-tooling script that registers, drains (`draining`) and deregisters HTTP API instances with the admin token, and removes stale entries.
+  - **API request routing:** HTTP API requests reach the API through EdgeFlow's `/proxy/{service}/...` route. Until the entry proxy is chosen (OD-35), local requests reach EdgeFlow directly on loopback.
+  - **HTTP API adaptations:**
+    - routes served without the gateway prefix;
+    - security decisions never based on `Host` or `X-Forwarded-Proto`;
+    - the client address read from a fixed `X-Forwarded-For` position;
+    - `X-Request-Id` logged.
+  - **Not routed:** Background Workers are not registered. The Realtime Gateway is not routed through EdgeFlow.
+- **Why:** AD-26. Owner decision to run EdgeFlow from launch, even with one API instance.
+- **Behavior:**
+  - API calls succeed through EdgeFlow.
+  - An unhealthy or `draining` instance receives no traffic.
+  - A missing or wrong admin token is refused (`401`).
+  - EdgeFlow publishes no port beyond loopback.
+- **Security:**
+  - The admin token and registry password never appear in source control, logs or example values.
+  - The EdgeFlow paths `/services`, `/metrics`, `/health` and `/echo` are never exposed publicly. This is enforced at the entry proxy once it exists (Phase 9 and Phase 10).
+- **Depends on:** 1.3, 1.6, 1.10, G2 (EdgeFlow configuration in `techstack.md` §5A), G3 (the application database design; the EdgeFlow registry stays in its own database).
+
+### D. Testing and verification
+
+- **Unit:** configuration validation (including the production placeholder guard); redaction layer; outbox writer.
+- **Integration:** outbox commit and publish against the real development stores; atomic multi-key conditional update (or two-phase fallback) under concurrent contention; TTL expiry; per-key ordering on the bus.
+- **Negative and edge cases:** dispatcher crash mid-batch, which redelivers without loss; a store connection failure, which produces typed errors; an invalid configuration, which refuses to start.
+- **Security:** secret scan passes; an environment file cannot be committed (ignore-rule test); the redaction test proves sensitive fields never reach logs.
+- **Architecture:** the dependency-rule check rejects a deliberately illegal import.
+- **EdgeFlow (1.11):**
+  - a request through EdgeFlow reaches the HTTP API with `X-Request-Id` preserved;
+  - a stopped API instance becomes unroutable after the failure threshold, and returns after recovery;
+  - a `draining` instance gets no new requests;
+  - registry calls without the token are refused;
+  - the HTTP API ignores a forged `X-Forwarded-Proto` and `Host` for security decisions;
+  - no per-request registry writes occur (connection counting off).
+- **Performance:** baseline throughput of an atomic conditional update on the ephemeral store (recorded for later capacity planning).
+- **Manual:** start all three roles locally; check health endpoints; run CI on a clean checkout.
+
+### E. Acceptance criteria
+
+- All three roles build, start, report healthy and shut down gracefully.
+- The dependency-rule check is active in CI and fails on a layer violation.
+- The outbox delivers every committed event at least once, in per-key order, in integration tests.
+- The ephemeral-store atomic primitive chosen in G3 passes a concurrency test with zero double updates.
+- The production profile refuses the placeholder flag.
+- No secret or environment file is tracked. The secret scan passes.
+- `summary.md`, `memory.md`, `CHANGELOG.md` and the developer README exist.
+- HTTP API traffic flows through one EdgeFlow instance locally, with the mandatory settings of [techstack.md](techstack.md) §5A, and registration, draining and deregistration work through the tooling.
+
+### F. Deliverables
+
+Repository skeleton; runtime role skeletons; Layer-0 adapters; outbox and dispatcher; configuration system and example environment file; observability baseline; CI pipeline; local development setup; EdgeFlow local integration (configuration, registry database and user, registration tooling, API adaptations); project documentation files; tests listed in D.
+
+### G. Completion checklist
+
+- [x] 1.1 Repository initialized with identity and ignore rules (no commit or push: not authorized)
+- [x] 1.2 Codebase structure and module-boundary enforcement
+- [ ] 1.3 Runtime role skeletons
+- [ ] 1.4 Layer-0 adapters
+- [ ] 1.5 Transactional outbox and dispatcher
+- [x] 1.6 Configuration, environments, secrets, placeholder guard
+- [x] 1.7 Observability baseline with redaction
+- [ ] 1.8 CI quality gates
+- [x] 1.9 Project documentation files
+- [ ] 1.10 Local development environment
+- [ ] 1.11 EdgeFlow HTTP API gateway integration (local)
+- [ ] AC: roles healthy and graceful
+- [ ] AC: dependency rule enforced
+- [ ] AC: outbox delivery verified
+- [ ] AC: atomic primitive concurrency-safe
+- [x] AC: production placeholder guard verified
+- [ ] AC: no secrets tracked
+- [x] AC: documentation files present
+- [ ] AC: HTTP API routed through EdgeFlow with mandatory settings
+
+### H. Risks and unresolved decisions
+
+- **Blocking:** none of the gates (G0–G3 approved 2026-12-11). OD-40 is handled by the interim development setting and stays open for production. Verification needs GitHub Codespaces or CI (see the status line). (OD-31 was decided at G2.)
+- **Open, non-blocking for Phase 1:** OD-38 (EdgeFlow maintenance responsibility), OD-41 (hosting providers; local development does not depend on them). OD-35 was decided at G2: the entry proxy is Caddy.
+- **Risk:** EdgeFlow is a separate C++ project with no assigned maintainer (OD-38). Mitigation: pin by digest, run its tests, scan the image.
+- **Risk:** the chosen ephemeral store lacks multi-key atomicity. Mitigation: the two-phase ordered-lock protocol in [matchmaking.md](system-design/matchmaking.md), decided in G3.
+- **Risk:** over-building infrastructure. Mitigation: build only the capabilities required by the architecture (policy rule 9).
+
+### I. Implementation record (2026-12-11)
+
+**Reconciliation with the G3 corrections** (announced in the G3 approval note): task 1.4 includes the `identity.aril_counter` sequence (start and minimum 11), the `identity.aril_reserved_ids` register of the owner's reserved IDs `ARIL00000001` … `ARIL00000010` (DBD-68, 2026-12-11), the `identity.aril_allocation_ceiling` table (created at the reserved floor, 10), the hash-chained development file ledger and the ceiling-extension worker (ledger first, then compare-and-set; DBD-62). The triggers `trg_users_within_ceiling` and `trg_users_reserved_ids` are created with `identity.users` in Phase 3. Task 1.5 implements the DBD-59 and DBD-60 rules (event-type catalogue, forbidden fields, leases, per-aggregate head-of-line ordering, backoff, dead events, `consumed_events` in the same transaction). No task was added or removed.
+
+**Implementation decisions taken inside Phase 1 scope:**
+
+| Decision | Choice | Basis |
+|---|---|---|
+| SQL access (techstack.md §6.2, "chosen in Phase 1") | Explicit parameterized SQL with node-postgres; no ORM or query builder | Keeps transactions and row locks visible; one fewer dependency |
+| Migration tooling | In-house forward-only runner; files immutable once applied (checksum); history in a tooling schema `jingle_migrations` | G3 placed migration tooling out of its scope. The history table is tooling metadata outside the seven approved schemas and the 28-table design. **Flagged for owner awareness.** |
+| Event payload fields | Not defined in Phase 1. The writer refuses any type without an allow-list | No document fixes the fields. Each owning phase adds its types' allow-lists. |
+| Database roles | Group roles `jingle_application`, `jingle_retention`, `jingle_readonly` (migration 0001); logins `jingle_owner` and `jingle_app` and the EdgeFlow user created by environment provisioning | DBD-45 |
+| Valkey client | `iovalkey` (the Valkey project's client) | Valkey approved at G2 |
+| Metrics client | `@prometheus-io/client` (`prom-client` is deprecated in favour of it) | techstack.md §11.2 |
+| TypeScript | 6.0 (typescript-eslint does not yet support 7.x) | Tooling compatibility |
+| Ops endpoints | `/livez`, `/readyz`, `/metrics` on an internal port per role. The HTTP API also answers `/readyz` on its main port for EdgeFlow | `/metrics` must never be reachable through `/proxy/api/...` |
+| Realtime Gateway | Development and test only: accepts connections from configured origins, processes no message, and drains with close code 1012. All other profiles refuse upgrades (503) until handshake authentication exists (Phases 3 and 5) | No unauthenticated socket outside development |
+| Development environment | Containers, PostgreSQL, Valkey and EdgeFlow run only in GitHub Codespaces or CI | Owner instruction, 2026-12-11 |
+
+**Verification so far:**
+
+- **Executed locally (passing):**
+  - format check;
+  - lint (0 warnings);
+  - type checks in four workspaces;
+  - boundary check, including a manual check that a deliberate upward import fails with exit code 1;
+  - 158 unit tests;
+  - build of all four packages;
+  - `npm audit` (0 vulnerabilities).
+- **Smoke test of all three roles, without stores:**
+  - each role starts;
+  - `/livez` returns 200;
+  - `/readyz` returns 503 with typed dependency errors;
+  - metrics are exported;
+  - the compiled HTTP API preserves `X-Request-Id`;
+  - a production profile with the placeholder flag refuses to start (exit code 78).
+- **Written, not yet executed (need Codespaces or CI):**
+  - the integration suites (PostgreSQL, Valkey, outbox, ARIL ceiling, EdgeFlow);
+  - the gitleaks scan;
+  - the CI workflow;
+  - graceful shutdown on SIGTERM.
+
+---
+
+## Phase 2 — Frontend Foundation and User Interface
+
+**Status:** Not Started · **Started:** — · **Completed:** —
+
+### A. Phase overview
+
+- **Purpose:** build the Web Client and Admin Console shells, the visual design system and every user-facing screen, using **mock data only**, so later phases connect real behaviour to finished UI.
+- **Expected outcome:** all screens exist, are responsive across phones, tablets, laptops and desktops, meet the accessibility baseline, and have no backend logic.
+- **In scope:** app shells, routing, design system (white background, purple/pink branding), the age-gate screen, homepage, About page, Find People form, call-screen layouts with mock video, chat panel UI, account and settings screens, the Admin Console shell, client service interfaces with mock implementations.
+- **Out of scope:** real authentication (Phase 3), the real-time connection (Phase 5), media capture and WebRTC (Phase 7), admin functionality (Phase 8).
+
+### B. Prerequisites and dependencies
+
+- **Previous phases:** 1.
+- **Architecture:** [frontend-architecture.md](system-design/frontend-architecture.md), [video-call.md](system-design/video-call.md) §6.2, AD-13, AD-15, AD-20.
+- **Decisions:** OD-25 (continent and country reference data) blocks the geography selector data (the UI structure can be built with a clearly marked placeholder dataset). OD-22 (peer info shown) affects the call-screen header. OD-07 affects the Next and End Call UX states. OD-33 affects the permission screens.
+
+### C. Detailed implementation tasks
+
+**2.1 App shell, routing and design system**
+- **What:** Web Client shell with client-side routing that never reloads the document; a design system (tokens, typography, components) with a white background and purple/pink branding; a responsive breakpoint system; an accessibility baseline (keyboard navigation, focus management, contrast, labels).
+- **Why:** AD-15 requires in-memory state to survive navigation. X-7.
+- **Behavior:** navigating between screens preserves in-memory stores. Routes never contain ARIL IDs or call IDs.
+- **Security:** a strict content security policy is prepared. All user text is rendered as text.
+
+**2.2 Age gate screen and guard**
+- **What:** the age-gate screen (18+ confirmation, under-18 denial message) and a guard that hides all platform content until the session is confirmed. Uses a mocked `GetSession` and `ConfirmAge` in this phase.
+- **Why:** product requirement 3.1. AD-19 (the server-side enforcement comes in Phase 3).
+- **Behavior:** the wording presents the gate as **self-declaration**, never as verification. Declaring under 18 shows the denial message and no platform content.
+
+**2.3 Homepage and About page**
+- **What:** headline "Connect with World...", the live online-counter component (bound to a mock source showing the development placeholder 100), the Find People and About Jingle Mingle cards, and the About page.
+- **Why:** product requirement 3.1.
+- **Behavior:** the counter component accepts updates from a source interface, which is replaced by `presence.count` in Phase 5.
+
+**2.4 Username prompt and Find People preferences**
+- **What:** the username prompt shown on the first Find People click without a username; the preferences form with multiple custom keywords, gender preference (Female, Male, Any), multiple languages, and geography (All, or 1–3 continents, with all countries of a selected continent pre-selected and individually deselectable).
+- **Why:** product requirements 3.2 and 3.4.
+- **Behavior:** a continent limit of 3 is enforced in the UI (and later on the server). The form shows soft preferences as preferences, never as guarantees.
+- **Decisions:** OD-25 (dataset), OD-32 (keyword limits; UI limits are configurable), OD-04 and OD-05 (whether own attributes are collected here).
+
+**2.5 Call screen layouts with mock media**
+- **What:** the Layout Manager and call screen: during matching, 50/50 side by side (desktop: left camera, right finding-match) and stacked (mobile: top camera, bottom finding-match); after a match, remote full-screen with local picture-in-picture in the bottom-right; user-switchable 50/50, picture-in-picture and expanded selected video; the control bar (camera, mic, switch camera, fullscreen, Next, End Call, chat toggle, filters, network status) in mock states.
+- **Why:** product requirements 3.5 and 3.6. AD-13.
+- **Behavior:** layout switching only re-arranges view elements bound to existing streams. Tested with mock streams to prove no stream is recreated.
+
+**2.6 Chat panel UI**
+- **What:** message list with timestamps, `sending`/`sent`/`failed` states, emoji input, copy message, auto-scroll (with "new messages" handling when scrolled up), a typing indicator, and report and block entry points.
+- **Why:** product requirement 3.8.
+- **Behavior:** text-only rendering; no attachments UI.
+
+**2.7 Account, social and settings screens**
+- **What:** Register and Login forms (with email-format and confirm-password validation as a UX mirror), and a "Forgot password" notice saying that password recovery is not available in the initial release, with no reset form (AD-25); Saved users, Blocked users, Connection requests and Recent users lists; Settings (visibility Online/Invisible, notifications, enhancement controls, account deletion and restoration flow). All with mock data.
+- **Why:** product requirements 3.2, 3.9, 3.10, 3.12.
+- **Behavior:** registered-only screens are hidden for guests (the server enforces later).
+
+**2.8 Client service interfaces with mocks**
+- **What:** interfaces and mock implementations for the HTTP client, Realtime Connection Manager, Call Controller, Peer Connection Manager, Media Pipeline, Chat Service, Recent Users Store (memory only) and Notification Service, as named in [frontend-architecture.md](system-design/frontend-architecture.md).
+- **Why:** later phases replace mocks without changing the UI.
+- **Security:** the Recent Users Store and chat transcript use memory only, never persistent browser storage.
+
+**2.9 Admin Console shell**
+- **What:** a separate build and origin for the Admin Console, with navigation for the 11 administration modules and empty states.
+- **Why:** AD-20.
+- **Behavior:** it shares no session or storage with the Web Client.
+
+### D. Testing and verification
+
+- **Unit:** form validation (email format, password confirmation, continent limit, keyword input); Layout Manager state transitions; chat panel state rendering.
+- **Integration (component level):** layout switching keeps the same mock stream objects bound (no recreation); in-memory stores survive route changes.
+- **End-to-end (mocked backend):** age gate, then homepage, Find People, username prompt, preferences, matching layout and call layout; under-18 denial path.
+- **Negative and edge cases:** under-18 declaration; selecting a 4th continent; deselecting every country of a continent; extremely long usernames and keywords; right-to-left and emoji text in chat.
+- **Security:** user text containing markup renders inertly; no persistent storage writes of Recent Users or chat (verified by inspecting storage after use).
+- **Accessibility:** automated accessibility checks plus a keyboard-only walkthrough.
+- **Responsive:** visual checks at phone, tablet (portrait and landscape), laptop and desktop sizes.
+- **Manual:** design review against the branding requirement; confirm the age-gate wording says self-declaration.
+
+### E. Acceptance criteria
+
+- Every screen in [frontend-architecture.md §3.1](system-design/frontend-architecture.md) exists and renders at all four device classes.
+- Matching and call layouts match product requirement 3.6 exactly, and layout switching never recreates media streams in tests.
+- The age gate blocks all platform content and uses self-declaration wording.
+- No sensitive state is written to persistent browser storage.
+- The accessibility checks pass the agreed baseline.
+- The Admin Console is a separate build with no shared session.
+
+### F. Deliverables
+
+Web Client shell and screens; design system; Layout Manager; chat panel; account, social and settings screens; client service interfaces with mocks; Admin Console shell; UI tests; screenshots at each breakpoint in the phase entry in `summary.md`.
+
+### G. Completion checklist
+
+- [ ] 2.1 App shell, routing, design system, accessibility baseline
+- [ ] 2.2 Age gate screen and guard
+- [ ] 2.3 Homepage and About page
+- [ ] 2.4 Username prompt and Find People preferences
+- [ ] 2.5 Call screen layouts and controls (mock)
+- [ ] 2.6 Chat panel UI
+- [ ] 2.7 Account, social and settings screens
+- [ ] 2.8 Client service interfaces with mocks
+- [ ] 2.9 Admin Console shell
+- [ ] AC: all screens responsive at four device classes
+- [ ] AC: layouts match requirement 3.6 without stream recreation
+- [ ] AC: age gate wording and blocking verified
+- [ ] AC: no sensitive persistent browser storage
+- [ ] AC: accessibility baseline met
+- [ ] AC: Admin Console isolated
+
+### H. Risks and unresolved decisions
+
+- **Decisions:** OD-25 (geography data), OD-22 (peer info), OD-07 (Next UX), OD-33 (permission requirements), OD-04 and OD-05 (attribute collection UI), OD-32 (keyword limits).
+- **Risk:** UI built before behaviour is finalized may need rework. Mitigation: keep the affected UI behind the service interfaces, and mark placeholder datasets clearly.
+
+---
+
+## Phase 3 — Authentication, Guest Sessions and ARIL Identity
+
+**Status:** Not Started · **Started:** — · **Completed:** —
+
+### A. Phase overview
+
+- **Purpose:** implement the Identity & Access module: the server-enforced age gate, anonymous, guest and registered sessions, registration, login, logout, the email policy of AD-25 (password reset disabled), the ARIL allocator and the opaque reference service.
+- **Expected outcome:** users can pass the age gate, become guests with a username, register (carrying the guest username over) with a unique, unverified email, and log in and out. Password reset is deliberately unavailable (AD-25). Every identity has a unique, never-reused internal ARIL ID that is never exposed.
+- **In scope:** everything in [authentication.md](system-design/authentication.md) and [identity-and-aril-id.md](system-design/identity-and-aril-id.md).
+- **Out of scope:** profile fields beyond the username (Phase 4); WebSocket authentication (Phase 5, which reuses this phase's session validation); account deletion (Phase 4).
+
+### B. Prerequisites and dependencies
+
+- **Previous phases:** 1, 2.
+- **Architecture:** AD-04, AD-05, AD-19, AD-21 (tombstones), AD-25 (unverified email; reset disabled).
+- **Technology:** in-house authentication with vetted primitives (Argon2id, random session tokens stored as hashes), approved at G2 on 2026-12-11 ([techstack.md](techstack.md)).
+- **External:** none. No email delivery in the initial release (AD-25).
+- **Blocking decisions:** OD-02 (guest ARIL allocation and promotion), OD-03 (username rules), OD-21 (the parts still open: password policy, lockout, email normalization, duplicate-email message). **Non-blocking:** OD-43 (accounts and privileged roles on the reserved ARIL IDs `ARIL00000001` … `ARIL00000010`); until it is decided, Phase 3 creates no account on a reserved ID and its trigger `trg_users_reserved_ids` refuses them.
+- **Non-blocking:** OD-01 (only blocks allocation beyond the numeric range; the allocator must refuse rather than guess); OD-12 (retry after an under-18 declaration); OD-34 (account recovery; reset stays disabled until it is decided).
+
+### C. Detailed implementation tasks
+
+**3.1 Server-enforced age gate (`ConfirmAge`)**
+- **What:** create an anonymous session with the age-gate flag after an 18+ declaration. Make every other operation (and, in Phase 5, the WebSocket handshake) require the flag.
+- **Why:** AD-19 and product requirement 3.1.
+- **Behavior:** without the flag, every protected operation is refused. An under-18 declaration creates no flagged session. Retry handling follows OD-12 once decided.
+- **Interactions:** `ConfirmAge`, `GetSession`.
+- **Security:** the only stored data is the declaration and its timestamp. The wording is self-declaration everywhere.
+
+**3.2 Session Manager**
+- **What:** opaque random session tokens in secure, HTTP-only, same-site cookies; server-side records for anonymous, guest and registered sessions per [authentication.md §3.1](system-design/authentication.md); rotation on privilege change; revocation; CSRF protection for state-changing requests.
+- **Why:** the basis of all authorization.
+- **Behavior:** logout returns to an anonymous session that keeps the age flag. Revocation publishes `session.revoked`.
+- **Depends on:** 3.1.
+
+**3.3 ARIL allocator and identity registry**
+- **What:** a durable monotonic counter incremented atomically in the identity-creation transaction; `encode(n)` for the numeric range `ARIL00000001`–`ARIL99999999`; a uniqueness constraint; tombstones; capacity metrics.
+- **Why:** product requirement 3.3, AD-05.
+- **Behavior:** strictly increasing, never reused. `ARIL00000000` is never issued (interim assumption, OD-01). Allocation **refuses** beyond the numeric range until OD-01 defines the continuation.
+- **Security:** IDs exist only server-side. Allow-listed serialization prevents leaks (X-2).
+
+**3.4 Reference Service**
+- **What:** issue and resolve random, viewer-bound opaque references with scoped lifetimes ([identity-and-aril-id.md §3.3](system-design/identity-and-aril-id.md)).
+- **Why:** AD-04. Used by Phases 4, 6, 7 and 8.
+- **Behavior:** a reference presented by another session is rejected. References carry no information about the ARIL ID.
+
+**3.5 Guest identities (`CreateGuestIdentity`)**
+- **What:** collect the username on the first Find People and allocate a guest identity per OD-02.
+- **Why:** product requirements 3.2 and 3.3.
+- **Behavior:** the username is reused for the session without prompting again. Validation follows OD-03.
+
+**3.6 Registration, login and logout**
+- **What:** `Register` (username, email, password, confirmation; email syntax validation; email uniqueness per the rule in `database.md`; email stored as unverified per AD-25; password policy per OD-21), with the guest username carried over and guest-to-registered migration per OD-02; `Login` with email and password; `Logout`; memory-hard password hashing; per-account and per-source throttling.
+- **Why:** product requirement 3.2.
+- **Behavior:** session rotation on login and registration; account-switch signal to the client so Recent Users are cleared (AD-15); responses that do not reveal whether an email exists, as far as practical.
+- **Security:** passwords are never logged or returned; brute-force protection; the email is never treated as proof of ownership (AD-25).
+
+**3.7 Password recovery disabled (AD-25)**
+- **What:** do **not** expose `RequestPasswordReset` or `ResetPassword`, do not store reset tokens and do not send any email. The "Forgot password" entry point shows that password recovery is not available in the initial release.
+- **Why:** AD-25 (owner decision, 2026-12-11): an unverified email cannot authorize recovery. No alternative recovery method is approved (OD-34), so none is built.
+- **Behavior:** a request to a reset path is refused like any unknown operation. No code path uses the stored email to authorize account access.
+
+**3.8 Wire the frontend**
+- **What:** replace the Phase 2 mocks for the age gate, session, username prompt, registration, login and logout with real operations. Keep the recovery-unavailable notice.
+- **Behavior:** the username is never asked for again once it exists.
+
+**3.9 Enforcement and observability**
+- **What:** emit `identity.created`, `identity.promoted` and `session.revoked` through the outbox; add metrics (allocations, remaining capacity, failed logins, registration attempts).
+- **Why:** X-1, X-3.
+
+### D. Testing and verification
+
+- **Unit:** `encode(n)` boundaries (1, 99,999,999, refusal at 100,000,000); password policy; reference binding; token hashing.
+- **Integration:** concurrent allocation with no duplicates and a strictly increasing sequence; a transaction abort leaves a gap and no duplicate; guest-to-registered migration per OD-02; no reset operation is reachable and no email is sent (AD-25); session rotation; revocation.
+- **End-to-end:** J1 (age gate), the guest username part of J2, J3 (registration and login), J4 (the recovery-unavailable notice), the session parts of J13 ([overview.md](system-design/overview.md)).
+- **Negative and edge cases:** under-18 path; a protected operation without the flag; duplicate email or username under concurrent registration; mismatched confirmation; invalid email formats; a request to a reset path (refused); a reference used by another session.
+- **Security:** no ARIL ID in any response, cookie, URL or error (automated scan of all responses in the test suite); CSRF rejection; cookie flags; brute-force throttling; account-enumeration response parity; passwords never in logs (log assertion).
+- **Performance:** login throughput with the chosen hashing parameters; allocation throughput under concurrency.
+- **Manual:** walk the guest-to-registered flow; inspect cookies and network traffic for identifiers.
+
+### E. Acceptance criteria
+
+- No protected operation succeeds without the age flag.
+- Concurrent allocation produces zero duplicates over a large test run, and allocation beyond the numeric range is refused.
+- The automated scan finds no ARIL ID in any client-visible output.
+- Registration, login and logout meet product requirement 3.2 as amended by AD-25: hashed passwords; emails syntax-checked, unique and stored as unverified; no reset operation, reset token or email exists.
+- A guest username carries into registration without a second prompt.
+
+### F. Deliverables
+
+The Identity & Access module (age gate, sessions, guest identities, registration, login, logout; reset disabled); the ARIL allocator and registry; the Reference Service; frontend integration; tests; updated [authentication.md](system-design/authentication.md) and [identity-and-aril-id.md](system-design/identity-and-aril-id.md) implementation status.
+
+### G. Completion checklist
+
+- [ ] 3.1 Server-enforced age gate
+- [ ] 3.2 Session Manager with rotation, revocation and CSRF
+- [ ] 3.3 ARIL allocator, registry, tombstones
+- [ ] 3.4 Reference Service
+- [ ] 3.5 Guest identities
+- [ ] 3.6 Registration, login, logout
+- [ ] 3.7 Password recovery disabled per AD-25 (no reset operation, token or email)
+- [ ] 3.8 Frontend wired
+- [ ] 3.9 Events and metrics
+- [ ] AC: age flag enforced everywhere
+- [ ] AC: allocation unique and never reused, refuses past the numeric range
+- [ ] AC: no ARIL exposure
+- [ ] AC: requirement 3.2 satisfied as amended by AD-25
+- [ ] AC: guest username carry-over
+
+### H. Risks and unresolved decisions
+
+- **Blocking:** OD-02, OD-03, OD-21.
+- **Open:** OD-01 (continuation), OD-12 (retry policy), OD-19 (restoration authentication, used in Phase 4), OD-34 (account recovery).
+- **Risk:** email squatting without verification (F-11). Account access is protected by AD-25, but a squatted address blocks its real owner from registering (OD-21, before launch).
+- **Risk:** users who forget their password cannot recover their account (OD-34). The owner must review this before launch.
+- **Risk:** guest traffic consumes IDs permanently (OD-02). Monitor capacity.
+
+---
+
+## Phase 4 — User Profiles, Preferences, Social Graph and Account Lifecycle
+
+**Status:** Not Started · **Started:** — · **Completed:** —
+
+### A. Phase overview
+
+- **Purpose:** implement the Layer-2 modules: Profile & Preferences, Social Graph (saved users and blocks), Safety Policy (the sanctions registry core) and Account Lifecycle (deletion with 30-day recovery).
+- **Expected outcome:** registered users manage their profile, visibility, notification and enhancement preferences, saved users and blocked users, and can request account deletion and restore it within 30 days. The sanctions registry exists for later phases to enforce.
+- **In scope:** [user-profile.md](system-design/user-profile.md); the saved-user and block parts of [saved-and-recent-users.md](system-design/saved-and-recent-users.md) and [reporting-and-moderation.md](system-design/reporting-and-moderation.md); the Safety Policy data and interfaces; the deletion state machine in [data-lifecycle.md](system-design/data-lifecycle.md).
+- **Out of scope:** presence and notifications delivery (Phase 5); recent users and connection requests (Phases 6 and 7); the staff sanction workflow (Phase 8). Saved-user entries are created from recent-entry references, which exist from Phase 7; in this phase that path is tested with references issued by test fixtures through the Reference Service.
+
+### B. Prerequisites and dependencies
+
+- **Previous phases:** 3.
+- **Architecture:** AD-04, AD-14 (visibility storage), AD-16, AD-17, AD-21.
+- **Blocking decisions:** OD-04 and OD-05 (whether and where own gender, languages and location are collected), OD-14 (default visibility; restoring saved entries on unblock), OD-15 (notification opt-in granularity), OD-19 (restoration authentication, email reuse, retained records), OD-22 (public profile contents). OD-39 (profile-picture policy) does not block this phase: no profile picture is built unless the owner decides otherwise.
+
+### C. Detailed implementation tasks
+
+**4.1 Profile & Preferences module**
+- **What:** `GetProfile`, `UpdateProfile`, `SetVisibility`, `UpdateNotificationPreferences`; storage of username, visibility mode, notification opt-ins, enhancement preferences, last-used matchmaking preferences and self-declared attributes (per OD-04 and OD-05); guest equivalents in the guest session; events `profile.updated` and `visibility.changed`.
+- **Why:** product requirements 3.2, 3.7, 3.10.
+- **Behavior:** only Online and Invisible exist. Guest preferences can carry over on registration.
+- **Security:** self-declared attributes are sensitive, unverified and never shown to others unless OD-22 allows.
+
+**4.2 Public profile projection**
+- **What:** an allow-listed projection of what other users see (interim: username only, OD-22).
+- **Why:** AD-04, privacy.
+- **Behavior:** new fields are hidden unless explicitly added.
+
+**4.3 Social Graph: saved users**
+- **What:** `ListSavedUsers`, `SaveUser`, `RemoveSavedUser`, `SetSavedUserNotify`; registered-only; unique per pair; saved-entry references; events `saved.created` and `saved.removed`.
+- **Why:** product requirement 3.9.
+- **Behavior:** a guest cannot be saved permanently. Duplicate saves are idempotent.
+
+**4.4 Social Graph: blocks**
+- **What:** `BlockUser`, `UnblockUser`, `ListBlockedUsers`; registered-only; blocks target ARIL IDs (including guests' IDs); block events through the outbox; synchronous update of cached, versioned block sets in the ephemeral store; suspension of saved relationships in both directions while the block exists.
+- **Why:** product requirement 3.11, AD-17.
+- **Behavior:** guests cannot block permanently (OD-11 decides session-scoped avoidance). Block lookups fail closed (X-5).
+
+**4.5 Safety Policy: sanctions registry core**
+- **What:** storage and query interface for active sanctions (warning, matchmaking restriction, temporary suspension, ban) with scope and expiry; events `sanction.applied` and `sanction.lifted`; enforcement in login and session validation from Phase 3.
+- **Why:** needed by matchmaking (Phase 6) and moderation (Phase 8).
+- **Behavior:** a suspended or banned user cannot log in. A restricted user is flagged for later queue checks.
+
+**4.6 Account Lifecycle**
+- **What:** the `ACTIVE` → `DELETION_PENDING` → `PURGED` state machine; `RequestAccountDeletion` (re-authentication required) and `RestoreAccount`; login of a pending account offers only restoration; immediate session revocation; hiding the account from others' saved lists; a resumable, idempotent purge job after 30 days; ARIL tombstoning; conditional transitions to prevent the restoration-versus-purge race; separate retention of legally required records per OD-19.
+- **Why:** product requirement 3.12, AD-21.
+- **Behavior:** consumers in later phases add their own effects (X-1): queue removal, presence withdrawal, call termination, request cancellation.
+
+**4.7 Wire the frontend**
+- **What:** connect the Settings, Saved users, Blocked users and account-deletion screens.
+
+**4.8 Enforcement consumers for this phase's modules**
+- **What:** Profile and Social Graph react to `account.deletion_requested` and `account.restored`. Social Graph reacts to deletion purges (removing relationships in both directions).
+- **Why:** X-1.
+
+### D. Testing and verification
+
+- **Unit:** visibility values; public projection allow-list; sanction expiry logic; deletion state transitions.
+- **Integration:** block written durably, with the cache updated and the event emitted; cache repair from the event when the synchronous update is skipped; saved relationships suspended while a block exists; purge job idempotency and resumption.
+- **End-to-end:** J11 (deletion and restoration) for the parts available in this phase; save and remove a user (fixture reference); block and unblock.
+- **Negative and edge cases:** a guest tries to save or block (refused); saving a guest identity (refused); restoration exactly at the 30-day boundary; concurrent restoration and purge; deletion without re-authentication (refused); blocking an already blocked user (idempotent).
+- **Security:** the public projection never leaks email, attributes or ARIL IDs; a suspended user cannot log in; staff paths are not reachable from the user surface.
+- **Manual:** check visibility and notification settings persist; walk the deletion and restoration flow.
+
+### E. Acceptance criteria
+
+- Profile, visibility (Online and Invisible only), notification and enhancement preferences persist correctly for registered users and per session for guests.
+- Saved users and blocks are registered-only, idempotent, and use opaque references.
+- Block checks fail closed, and block events reach the ephemeral cache.
+- Deletion revokes sessions immediately, restoration works within 30 days, and the purge runs after 30 days without a race.
+- The sanctions registry blocks login for suspended and banned users.
+
+### F. Deliverables
+
+Profile & Preferences, Social Graph, Safety Policy (core) and Account Lifecycle modules; purge job; frontend integration; tests; updated system-design implementation status.
+
+### G. Completion checklist
+
+- [ ] 4.1 Profile & Preferences module
+- [ ] 4.2 Public profile projection
+- [ ] 4.3 Saved users
+- [ ] 4.4 Blocks
+- [ ] 4.5 Sanctions registry core
+- [ ] 4.6 Account Lifecycle and purge job
+- [ ] 4.7 Frontend wired
+- [ ] 4.8 Enforcement consumers
+- [ ] AC: preferences persist correctly
+- [ ] AC: saved users and blocks registered-only and idempotent
+- [ ] AC: block checks fail closed
+- [ ] AC: deletion, restoration and purge verified
+- [ ] AC: sanctions block login
+
+### H. Risks and unresolved decisions
+
+- **Blocking:** OD-04, OD-05, OD-14, OD-15, OD-19, OD-22.
+- **Related:** OD-11 (guest avoidance), OD-20 (retention), OD-34 (account recovery).
+- **Constraint (AD-25):** restoration uses login with the current password only. The password-reset flow is not available, and the unverified email is never accepted as proof of ownership. A user who has forgotten the password cannot restore the account until OD-34 is decided.
+- **Risk:** later phases forget their deletion and block consumers. Mitigation: rule X-1, plus the Phase 9 end-to-end deletion audit.
+
+---
+
+## Phase 5 — Real-Time Infrastructure, Presence and Notifications
+
+**Status:** Not Started · **Started:** — · **Completed:** —
+
+### A. Phase overview
+
+- **Purpose:** build the Realtime Gateway (authenticated WebSocket connections, multi-instance routing, heartbeats, grace periods, rate limits) and the Presence and Notifications modules.
+- **Expected outcome:** each page session holds one authenticated real-time connection. The homepage shows the real online counter. Saved-user online notifications respect visibility, blocks and opt-ins, with no duplicates. Session revocation closes connections.
+- **In scope:** [realtime-communication.md](system-design/realtime-communication.md) (transport, registry, routing, delivery, heartbeats, `session.*` events); [presence-and-notifications.md](system-design/presence-and-notifications.md).
+- **Out of scope:** match, signaling and chat events (Phases 6 and 7). Connection-request notifications are delivered in Phase 6 using this phase's dispatcher.
+
+### B. Prerequisites and dependencies
+
+- **Previous phases:** 3 (session validation), 4 (visibility, saved users, blocks, account state).
+- **Architecture:** AD-09 (routing foundation), AD-14, AD-18, AD-22.
+- **Blocking decisions:** OD-13 (counter semantics), OD-14 (presence eligibility), OD-15 (channels and granularity), OD-17 (multiple tabs and devices).
+- **Related:** OD-28 (ephemeral durability).
+
+### C. Detailed implementation tasks
+
+**5.1 Connection Handler and Registry**
+- **What:** WebSocket handshake that validates the session and age flag and checks the Origin; registration of the connection (`identity → {connectionId, gatewayInstance, pageSessionId}`) with TTL; `session.ready`; periodic re-validation; closing on `session.revoked`.
+- **Why:** AD-19, real-time foundation.
+- **Behavior:** connections without the age flag are refused. Connections without a username may only receive `presence.count`.
+
+**5.2 Event Router, delivery and rate limiting**
+- **What:** schema validation and size limits; routing of client events to module commands using the **authenticated** identity; a Delivery Subscriber that delivers bus messages addressed to an identity or connection across instances; per-connection and per-event-type rate limits with shared counters; generic `error` replies.
+- **Why:** AD-09 foundation, X-4.
+- **Behavior:** no sticky routing is needed. A delivery reaches every connection of the identity, except call-scoped events (OD-17).
+
+**5.3 Heartbeats, grace period and resync**
+- **What:** heartbeat-driven lease refresh; a disconnect grace period before releasing state; resumption by page-session ID; `session.resync` after detected state loss; draining on deploy.
+- **Why:** prevents stale presence (F-22) and keeps participation across network blips.
+
+**5.4 Presence module**
+- **What:** per-identity leases; the Transition Detector with debounce and online epochs; the Visibility Filter (Invisible users emit no individual events, and switching to Invisible emits nothing); `isAvailableForRequest` returning a uniform boolean; reaction to `visibility.changed`, blocks and deletion.
+- **Why:** product requirement 3.10, AD-14.
+- **Behavior:** Invisible users are indistinguishable from offline users everywhere. Invisible users can still use matchmaking (verified in Phase 6).
+
+**5.5 Online counter**
+- **What:** the Counter Aggregator (distinct identities with live leases, per OD-13), periodic `presence.count` broadcast, `GetOnlineCount` fallback, the development placeholder only through development configuration (AD-22).
+- **Why:** product requirement 3.1.
+- **Behavior:** several tabs or devices of one identity count once.
+
+**5.6 Notifications module**
+- **What:** the Watcher Index; the Notification Dispatcher with the de-duplication key `(watcher, target, epoch)`, per-pair cooldown, eligibility re-check at dispatch, and a recovery-window suppression after a store reset; `notification.saved_user_online`; `notification.ack`.
+- **Why:** product requirements 3.9 and 3.10, AD-18.
+- **Behavior:** notifications only when the watcher opted in, the target is Online, there is no block, and both accounts are active.
+
+**5.7 Client integration**
+- **What:** the Realtime Connection Manager (one connection per page session, reconnect with backoff, resubscribe, resync handling); the live homepage counter; notification UI; the multi-tab behaviour per OD-17.
+
+**5.8 Enforcement and observability**
+- **What:** consumers for `session.revoked`, `block.created`, `account.deletion_requested` (presence withdrawal with no notifications); metrics for connections, reconnects, delivery latency, bus lag, live leases and suppressed duplicates.
+- **Why:** X-1, X-3.
+
+**5.9 WebSocket edge path (bypasses EdgeFlow)**
+- **What:**
+  - the WebSocket path is routed to the Realtime Gateway instances **without** passing EdgeFlow (AD-26);
+  - `Origin`, the session cookie and the real client address reach the gateway;
+  - the gateway drain procedure is integrated with the edge: take the instance out of the entry proxy's upstreams, send the reconnect hint or `session.resync`, then close.
+  
+  Until OD-35 is decided, local tests connect directly to the gateway. The entry-proxy configuration is completed in Phase 9.
+- **Why:** EdgeFlow does not proxy WebSocket (OD-37). Live signaling must not depend on the HTTP API gateway.
+- **Behavior:** an EdgeFlow restart does not close any WebSocket connection. A drained gateway's clients reconnect within the grace period.
+
+### D. Testing and verification
+
+- **Unit:** lease and epoch logic; debounce; the de-duplication key; the visibility filter; counter de-duplication across tabs.
+- **Integration:** cross-instance delivery (two gateway instances); grace period resume; lease expiry after a gateway kill; eligibility re-check that drops stale notifications; block and visibility changes taking effect.
+- **End-to-end:** J7 (online notification part), J10 (switching to Invisible), J13 (refresh and logout effects on connections).
+- **Negative and edge cases:** handshake without the age flag or with a bad Origin; oversized or malformed events; event floods hitting rate limits; presence flapping; an Invisible user connecting (no notification); a blocked watcher (no notification); store reset (notification suppression window).
+- **Security and privacy:** timing and response parity between Invisible and offline in availability checks; no ARIL IDs in any delivery; the client cannot choose a delivery target.
+- **Performance:** connection capacity per gateway instance; heartbeat write load; notification fan-out to many watchers.
+- **Manual:** open several tabs and devices and confirm the counter counts once; toggle visibility and watch the notification behaviour.
+
+### E. Acceptance criteria
+
+- Only age-confirmed sessions can connect, and revocation closes connections immediately.
+- Cross-instance delivery works with no sticky routing.
+- WebSocket traffic does not pass EdgeFlow, and restarting EdgeFlow closes no WebSocket connection.
+- No stale online status lasts beyond the lease TTL plus the grace period after an instance failure.
+- Invisible users produce no observable individual presence signal, as shown by the parity tests.
+- Notifications are de-duplicated across tabs, reconnects and flapping.
+- The production counter shows real distinct identities, and the placeholder cannot be enabled in production.
+
+### F. Deliverables
+
+Realtime Gateway; Presence module; Notifications module; client Realtime Connection Manager and notification UI; tests (including multi-instance); updated system-design implementation status.
+
+### G. Completion checklist
+
+- [ ] 5.1 Connection Handler and Registry
+- [ ] 5.2 Event Router, delivery, rate limiting
+- [ ] 5.3 Heartbeats, grace, resync, draining
+- [ ] 5.4 Presence module
+- [ ] 5.5 Online counter
+- [ ] 5.6 Notifications module
+- [ ] 5.7 Client integration
+- [ ] 5.8 Enforcement and metrics
+- [ ] 5.9 WebSocket edge path bypassing EdgeFlow
+- [ ] AC: authenticated, revocable connections
+- [ ] AC: cross-instance delivery
+- [ ] AC: WebSocket path independent of EdgeFlow
+- [ ] AC: no stale presence
+- [ ] AC: Invisible parity verified
+- [ ] AC: notifications de-duplicated
+- [ ] AC: real counter and production guard
+
+### H. Risks and unresolved decisions
+
+- **Blocking:** OD-13, OD-14, OD-15, OD-17.
+- **Related:** OD-28, OD-35 (entry proxy for the WebSocket path), OD-37 (no WebSocket support in EdgeFlow).
+- **Risk:** presence leaks through timing differences. Mitigation: parity tests in D.
+- **Risk:** notification storms after outages. Mitigation: the suppression window.
+
+---
+
+## Phase 6 — Matchmaking Engine, Call Reservation and Connection Requests
+
+**Status:** Not Started · **Started:** — · **Completed:** —
+
+### A. Phase overview
+
+- **Purpose:** implement the Call Orchestrator core (participant state, the atomic dual reservation, call records and timers), the Matchmaking module (queue, scoring, gender distribution, language and geography tiers, 45-second relaxation, concurrent workers) and the Connection Requests module, which shares the reservation primitive.
+- **Expected outcome:** users join the queue from Find People and are paired by mutual compatibility. Soft preferences relax after 45 seconds, and hard constraints never do. Each pair is reserved atomically, and both receive `match.found`. Registered users can send and accept connection requests that reserve both users atomically.
+- **In scope:** [matchmaking.md](system-design/matchmaking.md); the participant state, reservation and call registry parts of [video-call.md](system-design/video-call.md); the connection-request part of [saved-and-recent-users.md](system-design/saved-and-recent-users.md).
+- **Out of scope:** WebRTC media and signaling, TURN credentials, chat (Phase 7). In this phase `match.found` carries the call ID, role, peer username and call-participant reference. TURN credentials are added in Phase 7. A reserved call that never reports connected ends by the connection-establishment timeout.
+
+### B. Prerequisites and dependencies
+
+- **Previous phases:** 4 (preferences, blocks, sanctions, account state), 5 (gateway, presence, notifications).
+- **Architecture:** AD-06, AD-07, AD-08, AD-17, AD-18, AD-23, AD-24.
+- **Blocking decisions:** OD-04 and OD-05 (candidate attributes), OD-06 (weights, phase-1 keyword rule, relaxation staging, rolling window, rematch cooldown, requeue rules, maximum queue time), OD-16 (request parameters), OD-25 (geography data), OD-28 (atomicity approach), OD-32 (keyword normalization), OD-33 (media required to queue).
+- **Related:** OD-07 (requeue after Next, finalized in Phase 7), OD-11 (guest session avoidance).
+
+### C. Detailed implementation tasks
+
+**6.1 Participant state and reservation primitive (Call Orchestrator)**
+- **What:** the participant state machine (`IDLE`, `QUEUED`, `RESERVED`, `IN_CALL`) keyed by identity; `reserve(A, expectA, B, expectB, origin)` as one atomic conditional operation that re-validates blocks, sanctions, account state and the rematch cooldown; call records in `CONNECTING`; timers stored as data and swept by workers; `endCall(callId, reason)`.
+- **Why:** AD-06, AD-07, AD-08.
+- **Behavior:** at most one participation per identity across tabs and devices. A failed check changes nothing.
+
+**6.2 Queue admission and queue store**
+- **What:** `match.join` validation (age flag, username, `ACTIVE` account, no matchmaking restriction, `IDLE` state, media prerequisites per OD-33); `IDLE` → `QUEUED` through the Call Orchestrator; queue entries with indexes for keywords, language, country, continent and wait time; `match.cancel`; `match.queued`; removal after the disconnect grace period.
+- **Why:** product requirement 3.4 (queue management, cancellation).
+- **Behavior:** Invisible users may queue. Preferences are validated on the server (continent limit 1–3, keyword limits per OD-32).
+
+**6.3 Keyword normalization**
+- **What:** the normalization rules and limits from OD-32, plus a keyword blocklist hook (managed in Phase 8).
+- **Why:** keyword-priority matching quality.
+
+**6.4 Candidate generation and hard constraints**
+- **What:** bounded, index-based candidate sets; the hard-constraint filters from [matchmaking.md §3.2](system-design/matchmaking.md); tier eligibility using **both** participants' current stages.
+- **Why:** AD-08, AD-24.
+- **Behavior:** hard constraints are never relaxed.
+
+**6.5 Scoring engine and gender distribution tracker**
+- **What:** the mutual score `S_A(B) + S_B(A)` with keyword dominance, gender-deficit score, language score, geography tiers (selected country, then selected continent, then others after fallback) and a wait bonus; the rolling gender window per OD-06 with the targets Female 60/40, Male 60/40, Any 50/50; unknown gender treated as neutral (interim, OD-04).
+- **Why:** product requirement 3.4.
+- **Behavior:** gender is **never** a filter. Targets are statistical and best-effort.
+
+**6.6 Relaxation scheduler**
+- **What:** advance a queue entry to `RELAXED` at 45 seconds (plus any further stages from OD-06); `match.relaxed`; the random fallback once soft weights fall away; `match.timeout` only if OD-06 adopts a maximum queue time.
+- **Why:** the finalized 45-second rule.
+
+**6.7 Matchmaking workers**
+- **What:** lease-based workers that pick seekers oldest-first, score, attempt reservation with bounded retries to the next candidate, and remove queue entries after success; optional seeker sharding.
+- **Why:** AD-23: concurrent workers.
+- **Behavior:** correctness never depends on how many workers run.
+
+**6.8 Match delivery and cleanup**
+- **What:** `match.found` to both participants (call ID, deterministic offerer/answerer role, peer username, call-participant reference); the connection-establishment timeout ending the call with `connect_timeout`; requeue rules per OD-06 and OD-07; cleanup of state on every path.
+- **Why:** match creation and cleanup requirement.
+
+**6.9 Connection Requests module**
+- **What:** `SendConnectionRequest`, `RespondToConnectionRequest`, `CancelConnectionRequest`, `ListConnectionRequests`; one pending request per unordered pair; uniform "unavailable" outcomes; per-requester and per-pair rate limits and decline cooldown; expiry checked at acceptance plus the Request Expiry Job; acceptance through the reservation primitive (`IDLE` or `QUEUED` expected); `request.received` and `request.updated` through the Phase 5 dispatcher.
+- **Why:** product requirement 3.9, AD-14, AD-18.
+- **Behavior:** acceptance races safely with matchmaking. Invisible, offline, busy, blocked and deletion-pending recipients are indistinguishable to the requester.
+
+**6.10 Client integration**
+- **What:** Find People submits preferences; the matching layout shows queue and relaxation states; cancel; the request send, accept and decline UI.
+
+**6.11 Enforcement and observability**
+- **What:** consumers that purge queue entries and end reserved calls on `block.created`, `sanction.applied`, `account.deletion_requested` and `session.revoked`; metrics for queue depth, time-to-match, relaxation rate, reservation conflicts, achieved versus target gender shares, and request outcomes; the reconciliation jobs for participant state and queue entries.
+- **Why:** X-1, X-3.
+
+### D. Testing and verification
+
+- **Unit:** score function properties (one more shared keyword outranks the other factors in the preferred stage; gender never filters); geography tier ordering; deficit computation including unknown gender; stage transition at exactly 45 seconds; pair key ordering.
+- **Integration:** the reservation primitive under heavy concurrent contention (no participant reserved twice); a block arriving between candidate selection and reservation (rejected); acceptance racing with matchmaking (one wins); request uniqueness under simultaneous mutual requests; expiry.
+- **Simulation:** a synthetic queue population verifying long-run gender shares converge toward targets where supply allows; relaxation widening language and geography; no starvation of long-waiting users.
+- **End-to-end:** J2 up to `match.found`, J6 (fallback after 45 seconds), J8 up to `match.found`.
+- **Negative and edge cases:** joining while already queued or in a call; cancel during reservation; a 4th continent; an empty candidate pool; a candidate with unknown gender; a sanctioned or deletion-pending user; the rematch cooldown; requests to Invisible, offline, busy and blocked users (identical responses).
+- **Security:** no queue contents or other users' attributes in any event; the client cannot choose a partner or a role; rate limits on join and cancel cycles and on requests.
+- **Performance:** time-to-match and worker throughput at target queue sizes; reservation conflict rate with multiple workers.
+- **Manual:** two or more browsers matching with different preferences; observe relaxation.
+
+### E. Acceptance criteria
+
+- Zero double reservations in the concurrency suite, and hard constraints are re-checked inside the reservation.
+- Soft preferences behave as preferences in all tests, never as filters, and relax at 45 seconds.
+- The gender distribution simulation shows convergence toward the targets within the tolerance agreed under OD-06.
+- Connection requests are unique per pair, expire, are rate-limited, reserve atomically, and give uniform unavailable results.
+- Every termination path leaves participants in `IDLE` with no orphan queue entries (reconciliation verified).
+
+### F. Deliverables
+
+Call Orchestrator core; Matchmaking module and workers; Connection Requests module and expiry job; reconciliation jobs; client integration; tests and the simulation harness; updated system-design implementation status.
+
+### G. Completion checklist
+
+- [ ] 6.1 Participant state and reservation primitive
+- [ ] 6.2 Queue admission and queue store
+- [ ] 6.3 Keyword normalization
+- [ ] 6.4 Candidate generation and hard constraints
+- [ ] 6.5 Scoring and gender tracker
+- [ ] 6.6 Relaxation scheduler
+- [ ] 6.7 Matchmaking workers
+- [ ] 6.8 Match delivery and cleanup
+- [ ] 6.9 Connection Requests
+- [ ] 6.10 Client integration
+- [ ] 6.11 Enforcement, metrics, reconciliation
+- [ ] AC: zero double reservations
+- [ ] AC: soft preferences never filter; 45-second relaxation
+- [ ] AC: gender distribution convergence
+- [ ] AC: connection requests correct
+- [ ] AC: clean termination paths
+
+### H. Risks and unresolved decisions
+
+- **Blocking:** OD-04, OD-05, OD-06, OD-16, OD-25, OD-28, OD-32, OD-33.
+- **Related:** OD-07, OD-11.
+- **Risk:** low user supply makes the gender targets unachievable. Acceptable: they are targets, not guarantees, and this must be stated in product communication.
+- **Risk:** candidate generation cost grows with queue size. Mitigation: bounded indexes, and region partitioning later.
+
+---
+
+## Phase 7 — WebRTC Video Calling, Camera Enhancements, Live Chat and Recent Users
+
+**Status:** Not Started · **Started:** — · **Completed:** —
+
+### A. Phase overview
+
+- **Purpose:** turn reserved matches into live calls: WebRTC signaling and its authorization, STUN/TURN with short-lived credentials, media capture and permissions, all call controls, the local camera-enhancement pipeline, temporary live chat, and Recent Users.
+- **Expected outcome:** matched users see and hear each other peer-to-peer (or through TURN), with all controls and layouts working without interrupting media. Enhancement runs locally with adaptive fallback. Chat works only between the two participants and disappears at call end. Completed-call partners appear in Recent Users for the page session.
+- **In scope:** [webrtc-and-media.md](system-design/webrtc-and-media.md), the call lifecycle part of [video-call.md](system-design/video-call.md), [camera-enhancements.md](system-design/camera-enhancements.md), [live-chat.md](system-design/live-chat.md), and the Recent Users part of [saved-and-recent-users.md](system-design/saved-and-recent-users.md).
+- **Out of scope:** report intake and moderation (Phase 8). The report button is wired in Phase 8. The block button already works from Phase 4 and ends the call here.
+- **Note:** this is the largest phase. Under policy rule 3, it may span several sessions. Recommended internal order: 7.1–7.5 (calls), 7.6–7.7 (controls and layouts), 7.8 (enhancement), 7.9 (chat), 7.10 (recent users).
+
+### B. Prerequisites and dependencies
+
+- **Previous phases:** 6.
+- **Architecture:** AD-09, AD-10, AD-11, AD-12, AD-13, AD-15, AD-17.
+- **External:** STUN/TURN service in development (per `techstack.md`), with the shared-secret credential mechanism.
+- **Blocking decisions:** OD-07 (Next and termination semantics), OD-09 (chat limits and buffer), OD-23 (enhancement techniques, tiers, defaults).
+- **Must be decided before launch (not before this phase):** OD-08 (IP exposure policy; the relay-only capability is built here either way), OD-24 (recording wording; no recording path is built).
+
+### C. Detailed implementation tasks
+
+**7.1 Signaling relay and authorization**
+- **What:** `signal.offer`, `signal.answer` and `signal.ice_candidate` routed by call ID; the sender must be a participant holding the participation, in an allowed call state; the recipient is derived from the call record; size limits; no payload logging.
+- **Why:** AD-09.
+- **Behavior:** events for unknown calls, foreign calls or wrong states are dropped with a generic error and a security metric.
+
+**7.2 TURN credential issuer and STUN/TURN integration**
+- **What:** per-call, per-participant, time-limited credentials derived from a shared secret; delivered in `match.found`; refresh through call-scoped signaling for long calls; TURN configured to deny relaying to private ranges; a per-call relay-only policy switch (not enabled unless OD-08 decides).
+- **Why:** AD-11, product requirement 3.5.
+
+**7.3 Peer Connection Manager**
+- **What:** create the peer connection with the server-issued ICE configuration; the offer/answer flow by assigned role; ICE gathering; automatic TURN fallback; `call.connected`; ICE restart on network change; teardown.
+- **Why:** product requirement 3.5.
+
+**7.4 Call lifecycle completion**
+- **What:** `CONNECTING` → `ACTIVE` on both `call.connected`; `IN_CALL` participant state; the connection-establishment timeout; `call.next` and `call.end` per OD-07; `call.ended` with reasons; the disconnect grace period (call kept while media continues); symmetric termination; Enforcement Listener ending calls on block, sanction, deletion and revocation.
+- **Why:** [video-call.md](system-design/video-call.md), AD-17.
+
+**7.5 Media capture and permissions**
+- **What:** request camera and microphone only after explicit user action and browser permission; stop capture on leaving the call screen; handle denial per OD-33; device change and unplug handling.
+- **Why:** product requirement 3.5 (no activation without permission).
+
+**7.6 Call controls**
+- **What:** camera on/off and microphone mute (track enable or disable, plus `call.media_state` and `call.peer_media_state`); switch camera (track replacement, no renegotiation); fullscreen; Next; End Call; network and connection status from peer statistics and connection state; optional `call.quality` metrics.
+- **Why:** product requirement 3.5.
+
+**7.7 Live layouts**
+- **What:** bind real local and remote streams to the Phase 2 Layout Manager; remote full-screen with local picture-in-picture by default after a match; switching layouts during a call.
+- **Why:** product requirement 3.6, AD-13.
+- **Behavior:** layout changes never touch the peer connection or capture.
+
+**7.8 Camera enhancement pipeline**
+- **What:** frame source, then analysis, lighting correction (exposure, tone, white balance), skin smoothing (face-aware if OD-23 chooses an on-device method), optional beauty mode, and output; the Adaptive Controller with tiers 3 to 0 and hysteresis; one processed track for both the preview and the sender; intensity and off controls stored through Profile & Preferences; GPU-context-loss recovery.
+- **Why:** product requirement 3.7.
+- **Security and ethics:** fully on-device; no external AI APIs; no skin lightening, whitening, geometry or identity changes, verified by tests.
+
+**7.9 Live chat**
+- **What:** the Chat module (membership check through the Call Orchestrator, text-only validation, length and rate limits per OD-09, `clientMsgId` de-duplication, server ordering and timestamps, the bounded call-scoped buffer destroyed at call end or snapshotted per OD-09); `chat.send`, `chat.message`, `chat.ack`, `chat.typing`; client states `sending`, `sent` and `failed` with retry; emoji; copy; auto-scroll; transcript cleared at call end.
+- **Why:** product requirement 3.8, AD-10.
+
+**7.10 Recent Users**
+- **What:** on `call.ended` for a call that reached `ACTIVE`, issue a recent-entry reference bound to the viewer and page-session ID; the client appends the entry to the in-memory list; the list is kept across navigation and cleared on refresh, exit, logout and account switch; server invalidation of references on logout or account switch; save (registered viewer and registered target) and block from a recent entry.
+- **Why:** product requirement 3.9, AD-15.
+- **Behavior:** clearing Recent Users never affects Saved Users.
+
+**7.11 Enforcement and observability**
+- **What:** call termination consumers; metrics for ICE success, relay share, time to connect, round-trip time and loss, end reasons, chat rejections, and enhancement tier distribution (anonymous); the orphan-call reconciliation job.
+
+### D. Testing and verification
+
+- **Unit:** signaling authorization rules; credential derivation and expiry; chat validation and de-duplication; the Recent Users store lifecycle; Adaptive Controller tier transitions; colour-correction constraints (skin-region hue and chroma preserved within tolerance on reference images).
+- **Integration:** two real browser clients connect directly and with forced relay; an ICE restart after a simulated network change; the grace period while the WebSocket drops but media continues; block during a call ending it immediately; chat buffer destroyed at call end.
+- **End-to-end:** J2 complete, J5 (Next), J8 complete (request to call), J9 (block part), J13 (Recent Users on refresh and logout).
+- **Negative and edge cases:** forged signaling for another call; chat after `call.ended`; chat flood (rate-limited); camera permission denied; device unplugged mid-call; TURN unavailable (`connect_timeout`); both sides pressing Next at once; GPU context loss; extremely weak device (passthrough).
+- **Security and privacy:** no media or chat stored server-side; no SDP, ICE or chat in logs; expired TURN credentials refused; TURN refuses private ranges; no ARIL IDs in call or chat payloads.
+- **Performance:** enhancement frame budget per tier on reference low, mid and high devices; time to connect; TURN throughput per relayed call.
+- **Cross-device manual:** calls between phone, tablet, laptop and desktop in common browsers; layout switching during a call; fullscreen; camera switch on mobile.
+
+### E. Acceptance criteria
+
+- Calls connect directly and through relay, and media never reaches application servers.
+- Signaling and chat are accepted only from call participants, as shown by the forgery tests.
+- Every control in product requirement 3.5 works, and layout switches never interrupt media.
+- Enhancement is on by default, adjustable, can be disabled, runs on the device, degrades to passthrough, and passes the skin-tone preservation tests.
+- Chat meets product requirement 3.8, and nothing persists after the call except OD-09 snapshots.
+- Recent Users appear only for completed calls and clear exactly as specified.
+
+### F. Deliverables
+
+Signaling relay; TURN credential issuer and development STUN/TURN setup; Peer Connection Manager; full call lifecycle; controls and live layouts; enhancement pipeline; Chat module and UI; Recent Users; tests and device test records; updated system-design implementation status.
+
+### G. Completion checklist
+
+- [ ] 7.1 Signaling relay and authorization
+- [ ] 7.2 TURN credentials and STUN/TURN integration
+- [ ] 7.3 Peer Connection Manager
+- [ ] 7.4 Call lifecycle completion
+- [ ] 7.5 Media capture and permissions
+- [ ] 7.6 Call controls
+- [ ] 7.7 Live layouts
+- [ ] 7.8 Camera enhancement pipeline
+- [ ] 7.9 Live chat
+- [ ] 7.10 Recent Users
+- [ ] 7.11 Enforcement, metrics, reconciliation
+- [ ] AC: direct and relayed calls; no server media
+- [ ] AC: signaling and chat authorization
+- [ ] AC: all controls; uninterrupted layout switches
+- [ ] AC: enhancement requirements and fallbacks
+- [ ] AC: chat lifecycle
+- [ ] AC: Recent Users lifecycle
+
+### H. Risks and unresolved decisions
+
+- **Blocking:** OD-07, OD-09, OD-23.
+- **Before launch:** OD-08, OD-24.
+- **Related:** OD-17, OD-30 (TURN placement).
+- **Risk:** browser and device fragmentation. Mitigation: the device test matrix and tier fallback.
+- **Risk:** phase size. Mitigation: the recommended internal order and multi-session continuation (rule 3).
+
+---
+
+## Phase 8 — Safety, Moderation and Administration
+
+**Status:** Not Started · **Started:** — · **Completed:** —
+
+### A. Phase overview
+
+- **Purpose:** implement report intake and moderation, the staff sanction workflow with platform-wide enforcement, the separate admin surface with RBAC, the append-only audit log, configuration management, and the 11 administration modules.
+- **Expected outcome:** any user can report a call partner in the 8 categories. Staff review prioritized queues, apply sanctions that take effect everywhere, monitor the platform through aggregate metadata only, manage configuration, and every staff action is audited.
+- **In scope:** [reporting-and-moderation.md](system-design/reporting-and-moderation.md) (reports, queues, decisions, sanction enforcement), [admin-dashboard.md](system-design/admin-dashboard.md).
+- **Out of scope:** the future ARIL Workspace (Support, Business Development, HR, Social Media, Planning, engineering teams). Only RBAC extensibility is kept.
+
+### B. Prerequisites and dependencies
+
+- **Previous phases:** 4 (blocks, sanctions registry, account lifecycle), 5 (delivery), 6 (participant and call records), 7 (call-participant and recent-entry references, chat buffer).
+- **Architecture:** AD-12, AD-17, AD-20.
+- **Blocking decisions:** OD-09 (chat snapshot policy), OD-10 (visual evidence), OD-11 (guest sanctions and avoidance), OD-12 (underage escalation), OD-18 (staff identity, MFA, permission split, PII access, bootstrap), OD-20 (report and audit retention), OD-29 (analytics scope), OD-32 (keyword blocklist).
+- **Before launch:** OD-26 (legal reporting obligations).
+
+### C. Detailed implementation tasks
+
+**8.1 Report intake (`SubmitReport`)**
+- **What:** accept reports with one of the 8 categories and an optional description, using a call-participant or recent-entry reference (the reported identity is resolved on the server); attach a chat snapshot per OD-09 and evidence per OD-10; per-reporter rate limits; `report.created`; available to guests and registered users.
+- **Why:** product requirement 3.11.
+- **Security:** the reporter is never disclosed to the reported user; evidence is access-restricted.
+
+**8.2 Review queues and prioritization**
+- **What:** queues by category and severity; "Suspected underage user" prioritized, with the interim restriction per OD-12; backlog metrics.
+
+**8.3 Decision service and sanction enforcement**
+- **What:** staff decisions (dismiss, warn, restrict matchmaking, suspend, ban) recorded with reason; sanctions applied through Safety Policy with outbox events; verification that every consumer from Phases 3–7 enforces `sanction.applied` (session revocation, call termination, queue purge, request cancellation, notification suppression); sanction lifting; guest sanctions per OD-11.
+- **Why:** AD-17.
+
+**8.4 Guest session avoidance (if adopted)**
+- **What:** session-scoped "do not match again" for guests after reporting or skipping, if OD-11 adopts it, enforced as a hard constraint in matchmaking.
+
+**8.5 Admin surface, staff identity and RBAC**
+- **What:** a separate admin API surface and origin; staff authentication per OD-18 (MFA recommended); short-lived staff sessions with re-authentication for destructive actions; the role and permission model with Super Admin and Admin per [admin-dashboard.md §3.2](system-design/admin-dashboard.md); server-side permission checks in every operation; RBAC extensible for future roles.
+- **Why:** AD-20, product requirement 3.13.
+
+**8.6 Secure founder bootstrap**
+- **What:** a one-time, audited provisioning procedure that creates the Super Admin (Aniket Raj) and Admins (Lakshya Singh, Rishi Raj) as data. No credentials in code, documentation or configuration files.
+- **Why:** product requirement 3.13.
+
+**8.7 Append-only audit log**
+- **What:** record actor, action, target, before and after, reason and time for every staff action, including denied attempts and evidence viewing; tamper evidence (recommended); no role can modify or delete entries; a staff action fails if its audit write fails.
+
+**8.8 Configuration service**
+- **What:** versioned, validated runtime parameters (matchmaking weights and windows, rate limits, feature flags, keyword blocklist) with `config.changed`, rollback and audit; the finalized product values (45-second window, gender targets) as defaults whose changes need the permission defined in OD-18.
+
+**8.9 Administration modules in the Admin Console**
+- **What:** Platform overview, User management (search by username, email or ARIL ID for permitted staff; status, sanctions, reports; restore and delete), Live monitoring, Matchmaking monitoring, Active-call monitoring (**metadata only**), Reports and moderation, Safety controls (sanctions, emergency matchmaking pause, keyword blocklist), Analytics (OD-29), Notifications (system announcements), Configuration, Audit logs. Admin operations as listed in [admin-dashboard.md §7](system-design/admin-dashboard.md).
+- **Behavior:** monitoring modules read aggregates only and are read-only.
+
+**8.10 Wire the user-side report UI**
+- **What:** the report button in the call screen, chat panel and Recent Users, with category selection.
+
+### D. Testing and verification
+
+- **Unit:** permission matrix evaluation; sanction scope and expiry; report category validation; configuration validation.
+- **Integration:** a sanction applied during an active call ends it and revokes sessions where required; a suspended user cannot queue or log in; underage reports reach the priority queue; chat snapshot attached only within the OD-09 window; a configuration change propagates through `config.changed`; rollback works.
+- **End-to-end:** J9 (report and block), J12 (staff moderation).
+- **Negative and edge cases:** a report with a foreign or expired reference; report flooding; an Admin attempting a Super-Admin-only action; staff action when the audit store is unavailable (fails); invalid configuration (rejected).
+- **Security:** no admin operation is reachable from the user surface or origin; staff session isolation; an audit entry cannot be modified (attempted modification fails); monitoring screens contain no media, chat content or ARIL IDs except in permitted user-management views; evidence access is audited.
+- **Manual:** run the founder bootstrap in a test environment; review the permission matrix with the owner.
+
+### E. Acceptance criteria
+
+- Guests and registered users can report in all 8 categories, and the reported identity is always resolved on the server.
+- Sanctions take effect across sessions, queue, calls, requests and notifications within the documented latency.
+- Every staff action, including denied attempts, appears in the immutable audit log.
+- RBAC is enforced on the server, and only the Super Admin manages staff.
+- All 11 administration modules exist, and monitoring shows metadata only.
+
+### F. Deliverables
+
+Moderation module (intake, queues, decisions); sanction enforcement verification; admin API surface; staff authentication and RBAC; founder bootstrap procedure; audit log; configuration service; Admin Console modules; report UI; tests; an updated permission matrix in [admin-dashboard.md](system-design/admin-dashboard.md).
+
+### G. Completion checklist
+
+- [ ] 8.1 Report intake
+- [ ] 8.2 Review queues and prioritization
+- [ ] 8.3 Decisions and sanction enforcement
+- [ ] 8.4 Guest session avoidance (if adopted under OD-11)
+- [ ] 8.5 Admin surface, staff identity, RBAC
+- [ ] 8.6 Secure founder bootstrap
+- [ ] 8.7 Append-only audit log
+- [ ] 8.8 Configuration service
+- [ ] 8.9 Administration modules
+- [ ] 8.10 User-side report UI
+- [ ] AC: reporting for all users and categories
+- [ ] AC: sanctions enforced everywhere
+- [ ] AC: complete immutable audit
+- [ ] AC: server-side RBAC
+- [ ] AC: 11 modules, metadata-only monitoring
+
+### H. Risks and unresolved decisions
+
+- **Blocking:** OD-09, OD-10, OD-11, OD-12, OD-18, OD-20, OD-29, OD-32.
+- **Before launch:** OD-26.
+- **Risk:** insider misuse of user data. Mitigation: least privilege, audit of search and evidence access.
+- **Risk:** guest ban evasion (F-24). Partial mitigation depends on OD-11.
+
+---
+
+## Phase 9 — Integration, Data Lifecycle, Security and Comprehensive Testing
+
+**Status:** Not Started · **Started:** — · **Completed:** —
+
+### A. Phase overview
+
+- **Purpose:** prove that the complete system works end to end, is secure, meets performance and recovery expectations, and handles data correctly over its whole lifecycle, in a production-like **staging** environment.
+- **Expected outcome:** all end-to-end journeys pass; the security review is complete with no open critical or high findings; load, failure and recovery tests pass against the targets in OD-27; retention, purge and reconciliation jobs are complete and verified.
+- **In scope:** staging environment provisioning (non-production), end-to-end test suites, security testing, performance and load testing, failure and chaos testing, retention jobs per OD-20, the backup and restore drill, accessibility and cross-device testing, documentation reconciliation.
+- **Out of scope:** production infrastructure and launch (Phase 10). New features are out of scope: defects found here are fixed, while missing features go back to their owning phase's documentation as a deviation.
+
+### B. Prerequisites and dependencies
+
+- **Previous phases:** 1–8 completed and verified.
+- **Architecture:** all ADs, especially AD-03, AD-12, AD-14, AD-16, AD-17, AD-21.
+- **External:** a staging environment built from the approved technology stack, a TURN service reachable from test networks, a load-generation capability.
+- **Blocking decisions:** OD-20 (retention periods), OD-27 (SLOs, RPO, RTO), OD-42 (backup method, needed for the restore drill). OD-35 was decided at G2 (Caddy); staging must use the production edge.
+- **Related:** OD-28 (ephemeral durability behaviour under failover), OD-38 (EdgeFlow maintenance).
+
+### C. Detailed implementation tasks
+
+**9.1 Staging environment**
+- **What:** a production-like, non-production environment per `techstack.md`, with production configuration semantics (the placeholder disabled), synthetic data only, and the admin surface restricted. It includes the full edge:
+- the entry proxy (OD-35) with TLS, the API-path rewrite to EdgeFlow, overwriting of `X-Forwarded-For`, per-source limits, and **blocking of `/services`, `/metrics`, `/health` and `/echo`**;
+- one EdgeFlow instance with the production configuration;
+- the WebSocket path straight to the Realtime Gateway.
+
+**9.2 Data retention and lifecycle jobs**
+- **What:** retention jobs for every data class in [data-lifecycle.md §3.1](system-design/data-lifecycle.md) per OD-20 (reset tokens only if reset has been enabled under OD-34; expired sessions, resolved requests, reports, moderation records, audit logs, operational logs, analytics); backup ageing consistent with deletion; the deletion reconciliation job.
+- **Why:** product requirement 3.12, AD-21.
+
+**9.3 End-to-end journey suite**
+- **What:** automated end-to-end tests for journeys J1–J13 in [overview.md](system-design/overview.md) across two or more real clients, including the account deletion audit (every module removes or hides the user as specified, and the purge after 30 days removes personal data and tombstones the ARIL ID).
+
+**9.4 Security assessment**
+- **What:** verification against every threat in [security.md §3.2](system-design/security.md); authorization tests for every operation and event; an identifier-leak scan across all client-visible output; Invisible-presence parity tests; a dependency and secret audit; penetration testing (internal or external, as the owner decides); fixing all critical and high findings.
+
+**9.5 Performance and load testing**
+- **What:** concurrent connections per gateway, matchmaking under target queue sizes with multiple workers, the reservation conflict rate, chat and signaling throughput, notification fan-out, TURN relay throughput, and login throughput, against the OD-27 targets.
+
+**9.6 Failure, chaos and recovery testing**
+- **What:** every row of the failure-mode catalogue in [observability-and-recovery.md §10.1](system-design/observability-and-recovery.md): instance crashes, ephemeral-store failover with `session.resync`, durable-store failover, bus outage, TURN outage, outbox lag (no email provider exists in the initial release, AD-25); reconciliation jobs repairing drift.
+
+**9.7 Backup and disaster-recovery drill**
+- **What:** a durable-store point-in-time restore in staging measured against RPO and RTO; restore of configuration and audit log integrity; runbooks validated.
+
+**9.8 Cross-device, browser and accessibility testing**
+- **What:** the device and browser matrix for calls, layouts, enhancement tiers and the responsive UI; an accessibility audit.
+
+**9.9 Observability completeness**
+- **What:** dashboards and alerts for every metric area; alert tests (each alert fires in a simulated condition); log redaction re-verified.
+
+**9.10 Documentation reconciliation**
+- **What:** update every system-design document's *Implementation status*; record deviations; confirm that `PRD.md`, `architecture.md`, `techstack.md` and `database.md` match the built system.
+
+**9.11 EdgeFlow integration, load and failure testing**
+- **What:** on staging, and on a host sized like production ([edgeflow-integration-assessment.md](edgeflow-integration-assessment.md) §6.3):
+  - **Integration:** API journeys through the entry proxy and EdgeFlow; `X-Request-Id` end to end; correct client address and scheme handling in the API; registry token enforcement; the public denial of `/services`, `/metrics`, `/health` and `/echo`.
+  - **Load:**
+    - the HTTP API mix with session cookies, measuring the latency EdgeFlow adds against a direct path;
+    - EdgeFlow's CPU and memory use next to the other services;
+    - concurrent WebSocket connections on the bypass path, combined with the HTTP load.
+  - **Failure:**
+    - API instance killed and hung, checking the effect of the upstream timeout;
+    - **EdgeFlow restarted**: measure the HTTP outage window and confirm no WebSocket is closed;
+    - registry PostgreSQL outage: fast `503`, recovery without restart;
+    - a rolling API deploy with `draining`: zero failed requests;
+    - entry-proxy reload with open WebSockets.
+  - **Supply chain:** EdgeFlow image digest pinned and scanned; EdgeFlow's test suite passing for the pinned version.
+- **Why:** AD-26. EdgeFlow's published benchmarks were measured on a different machine and workload, so they are not Jingle capacity figures.
+
+### D. Testing and verification
+
+This phase **is** the comprehensive test phase. In addition to 9.3–9.9:
+
+- **Regression:** the full unit and integration suites of Phases 1–8 pass in CI and against staging.
+- **Negative:** fuzzing of HTTP inputs and real-time event schemas.
+- **Privacy:** verify that no permanent chat storage exists, no media path exists, and no sensitive fields appear in logs, using storage and log inspection.
+- **Manual:** an exploratory test session by the owner covering guest and registered journeys on mobile and desktop.
+
+### E. Acceptance criteria
+
+- Journeys J1–J13 pass end to end in staging.
+- No open critical or high security findings.
+- Performance meets the OD-27 targets, or deviations are approved by the owner.
+- Every failure mode recovers as documented, and the DR drill meets RPO and RTO.
+- Retention and purge jobs are verified for every data class.
+- Documentation matches the implementation.
+- The EdgeFlow integration, load and failure tests in 9.11 pass, and EdgeFlow's internal paths are unreachable from the internet.
+
+### F. Deliverables
+
+Staging environment; EdgeFlow integration, load and failure test report; retention and reconciliation jobs; the end-to-end suite; security assessment report and fixes; load and chaos test reports; DR drill report; device and accessibility reports; dashboards and alerts; reconciled documentation.
+
+### G. Completion checklist
+
+- [ ] 9.1 Staging environment
+- [ ] 9.2 Retention and lifecycle jobs
+- [ ] 9.3 End-to-end journey suite
+- [ ] 9.4 Security assessment and fixes
+- [ ] 9.5 Performance and load testing
+- [ ] 9.6 Failure and recovery testing
+- [ ] 9.7 Backup and DR drill
+- [ ] 9.8 Cross-device and accessibility testing
+- [ ] 9.9 Observability completeness
+- [ ] 9.10 Documentation reconciliation
+- [ ] 9.11 EdgeFlow integration, load and failure testing
+- [ ] AC: all journeys pass
+- [ ] AC: no critical or high findings
+- [ ] AC: performance targets met or approved
+- [ ] AC: recovery and DR verified
+- [ ] AC: retention verified
+- [ ] AC: documentation reconciled
+- [ ] AC: EdgeFlow tests pass; internal paths not public
+
+### H. Risks and unresolved decisions
+
+- **Blocking:** OD-20, OD-27, OD-42.
+- **Related:** OD-28.
+- **Risk:** defects that need architecture changes. Mitigation: policy rule 8 (stop and propose).
+- **Risk:** staging differs from production. Mitigation: the same configuration semantics and infrastructure definitions.
+
+---
+
+## Phase 10 — Production Deployment and Launch
+
+**Status:** Not Started · **Started:** — · **Completed:** —
+
+### A. Phase overview
+
+- **Purpose:** provision production, deploy the verified system, satisfy the launch-readiness gates (including the age-assurance and legal decisions), and launch with monitoring and on-call support.
+- **Expected outcome:** Jingle Mingle runs in production with real online counts, regional TURN, backups, alerting and runbooks. Founders' admin accounts are provisioned securely, and post-launch monitoring confirms healthy operation.
+- **In scope:** production infrastructure per `techstack.md` and OD-30, secrets, deployment pipeline, production data stores with backups, the TURN fleet, observability, launch readiness, rollout, post-launch hypercare.
+- **Out of scope:** new features; the ARIL Workspace.
+
+### B. Prerequisites and dependencies
+
+- **Previous phases:** 9 completed and verified.
+- **External:** production hosting, the TURN fleet, secrets handling and monitoring, all per the approved `techstack.md`. No email delivery in the initial release (AD-25). The entry proxy (OD-35) and one EdgeFlow instance (AD-26).
+- **Must be resolved before launch:** OD-08 (IP exposure policy), OD-12 (age-assurance safeguards; required by product requirement 3.1 before public launch), OD-21 (the parts still open, including the squatting effects of unverified email), OD-24 (recording wording), OD-26 (jurisdiction, residency, legal reporting obligations), OD-27 (targets), OD-30 (topology and TURN placement, including whether the reduced availability of the initial free-tier deployment is acceptable for launch), OD-34 (account recovery: approve a method or explicitly accept launching without one), OD-38 (who maintains EdgeFlow and applies its security updates), OD-41 (hosting providers verified against the ₹0 target and the stack's needs), OD-42 (backups). The pre-launch privacy and safety set named in [open-decisions.md §9](system-design/open-decisions.md) must be closed.
+
+### C. Detailed implementation tasks
+
+**10.1 Production infrastructure**
+- **What:** provision every deployable unit in [deployment-and-scalability.md §3.1](system-design/deployment-and-scalability.md) per `techstack.md` and OD-30: content delivery, Edge Gateway, at least two instances of each runtime role across failure domains, the network-restricted admin surface, the durable store with replica and point-in-time recovery, the highly available ephemeral store, the event bus, the regional TURN fleet, and network segmentation.
+- **Note:** the revised [techstack.md](techstack.md) proposal starts public deployment on one VPS. That does not meet this task's availability shape ([deployment-and-scalability.md §10](system-design/deployment-and-scalability.md)). Before launch, the owner either provisions this shape or explicitly accepts the reduced availability under OD-27 and OD-30. In both cases, off-host backups, a tested restore and documented recovery steps are required.
+- **EdgeFlow deployment (AD-26):**
+  - one EdgeFlow instance on the private application network, with no public port, and a restart policy;
+  - its registry in a separate production database with a least-privilege user;
+  - the production configuration per [techstack.md](techstack.md) §5A: round robin, connection counting off, cache off, per-IP rate limiting off, no Redis, metrics internal only, admin token mandatory;
+  - the entry proxy forwards only the API routes and **blocks `/services`, `/metrics`, `/health` and `/echo`** from public access;
+  - HTTP API instances registered by deploy tooling;
+  - Background Workers not registered;
+  - WebSocket, STUN, TURN and media bypass EdgeFlow.
+
+**10.2 Secrets and configuration**
+- **What:** production secrets in secrets management (TURN shared secret, store credentials, signing material, the EdgeFlow registry admin token and registry database password; no email credentials in the initial release, AD-25); rotation procedures; the production profile with the placeholder guard verified at startup.
+
+**10.3 Deployment pipeline**
+- **What:** an automated, reproducible deployment from CI with rolling updates, connection draining for the Realtime Gateway, rollback, and environment promotion from staging to production. Runs only with owner authorization. **Graceful API deployment through EdgeFlow:**
+  1. register the new API instance;
+  2. wait until it is routable;
+  3. mark the old instance `draining`;
+  4. wait for in-flight requests to finish;
+  5. stop and deregister it;
+  6. clean up stale registrations.
+  
+  EdgeFlow itself is updated by replacing its single instance, which causes a brief HTTP API outage. That outage is announced or scheduled; WebSocket sessions are unaffected.
+
+**10.4 Production observability and on-call**
+- **What:** production dashboards and alerts, the on-call rota and escalation, runbooks (failover, mass session revocation, key rotation, matchmaking pause, incident communication). **EdgeFlow monitoring and failure recovery:**
+- an internal scrape of EdgeFlow metrics;
+- alerts on EdgeFlow health, the 5xx ratio, circuit-breaker trips, an empty routable set and registry unavailability;
+- runbooks for EdgeFlow restart, admin-token rotation, registry repair (stale or missing instances) and rollback of the EdgeFlow image.
+
+**10.5 Launch-readiness review**
+- **What:** confirm the pre-launch decisions in B are resolved and implemented; age-assurance safeguards in place as decided under OD-12; legal texts (terms, privacy notice, self-declaration wording); the moderation staffing plan; Phase 9 reports accepted; a security sign-off.
+
+**10.6 Founder admin provisioning**
+- **What:** run the audited bootstrap procedure in production for the Super Admin and the two Admins; enforce MFA per OD-18.
+
+**10.7 Rollout and smoke testing**
+- **What:** deploy; production smoke tests (age gate, guest match and call through TURN and directly, chat, report, admin login); a staged rollout if OD-30 defines one; verify the real online counter.
+
+**10.8 Post-launch hypercare**
+- **What:** a defined hypercare period monitoring time-to-match, call success, relay share, reports and errors; a defect triage process; the first DR backup verification in production.
+
+**10.9 Launch documentation**
+- **What:** final `CHANGELOG.md` release entry, `summary.md` launch entry, an operations handbook, and an updated `memory.md`.
+
+### D. Testing and verification
+
+- **Smoke:** the production smoke suite in 10.7.
+- **Integration:** TURN reachability from multiple regions and networks; backups running and copied off-host.
+- **Security:** the production configuration audit (no debug flags, placeholder off, admin surface restricted, TLS everywhere, secrets not in images or configuration files); a final external scan.
+- **Performance:** a production capacity check against the expected launch load.
+- **Recovery:** restore of a production backup into an isolated environment.
+- **Manual:** the owner performs the final acceptance walkthrough on mobile and desktop.
+
+### E. Acceptance criteria
+
+- All pre-launch decisions are resolved and implemented, and the age-assurance safeguards are in place.
+- Production passes smoke, security-configuration and backup-restore checks.
+- Alerts and on-call are active, and the runbooks are validated.
+- Founders' admin accounts are provisioned through the audited procedure with MFA.
+- The owner gives explicit launch approval.
+
+### F. Deliverables
+
+Production environment; deployment pipeline; production secrets and configuration; dashboards, alerts and runbooks; launch-readiness record; smoke test results; operations handbook; release notes.
+
+### G. Completion checklist
+
+- [ ] 10.1 Production infrastructure
+- [ ] 10.2 Secrets and configuration
+- [ ] 10.3 Deployment pipeline
+- [ ] 10.4 Observability and on-call
+- [ ] 10.5 Launch-readiness review
+- [ ] 10.6 Founder admin provisioning
+- [ ] 10.7 Rollout and smoke testing
+- [ ] 10.8 Post-launch hypercare
+- [ ] 10.9 Launch documentation
+- [ ] AC: pre-launch decisions resolved
+- [ ] AC: production checks pass
+- [ ] AC: alerting and runbooks active
+- [ ] AC: founder accounts provisioned securely
+- [ ] AC: owner launch approval
+- [ ] AC: EdgeFlow deployed with mandatory settings, internal paths blocked, alerts active
+
+### H. Risks and unresolved decisions
+
+- **Blocking:** OD-08, OD-12, OD-21, OD-24, OD-26, OD-27, OD-30, OD-34, OD-38, OD-41, OD-42.
+- **Risk:** the single EdgeFlow instance is a single point of failure for HTTP API traffic. Mitigation: restart policy, alerts, runbooks, and the WebSocket path kept independent (AD-26). Host-level availability remains OD-30.
+- **Risk:** TURN costs exceed expectations, especially if OD-08 chooses relay-only. Mitigation: capacity monitoring and the cost model from Phase 9.
+- **Risk:** launch traffic spikes. Mitigation: horizontal scaling and the matchmaking pause control.
+- **Risk:** legal or age-assurance non-compliance. Mitigation: launch is gated on OD-12 and OD-26.
+
+---
+
+## 8. Feature-to-phase coverage matrix
+
+| Feature (product requirement) | Primary phase | Supporting phases |
+|---|---|---|
+| 18+ age gate UI and wording (3.1) | 2 | 3 (server enforcement), 10 (age assurance) |
+| Homepage, branding, cards (3.1) | 2 | — |
+| Live online counter and development placeholder (3.1) | 5 | 1 (production guard), 2 (UI) |
+| Registration, login, logout, email validation, hashing (3.2) | 3 | 2 (forms) |
+| Password reset (3.2): **disabled in the initial release** (AD-25); recovery method open (OD-34) | 3 (disabled state and notice) | 2 (notice UI), 10 (OD-34 launch review) |
+| Guest access and usernames, no repeated prompts, carry-over (3.2) | 3 | 4 |
+| ARIL allocation, uniqueness, non-reuse, internal-only (3.3) | 3 | 9 (leak scan) |
+| Keywords, gender, language, geography preferences UI (3.4) | 2 | 6 |
+| Weighted mutual scoring, keyword priority (3.4) | 6 | — |
+| Gender distribution targets (soft) (3.4) | 6 | — |
+| Language and geographic priority and fallback (3.4) | 6 | — |
+| 45-second relaxation; hard constraints never relaxed (3.4) | 6 | — |
+| Queue, cancellation, atomic reservation, duplicate prevention, workers (3.4) | 6 | — |
+| WebRTC, STUN/TURN, separate signaling (3.5) | 7 | 10 (TURN fleet) |
+| Call controls incl. Next, End Call, fullscreen, switch camera (3.5) | 7 | 2 (UI) |
+| Media permissions; no recording (3.5) | 7 | — |
+| Media connection recovery (ICE restart, grace period) (3.5) | 7 | 5 (grace period) |
+| Video layouts, responsive (3.6) | 2 | 7 (live media) |
+| Camera enhancements and fallbacks (3.7) | 7 | 4 (preferences) |
+| Live chat and temporary message lifecycle (3.8) | 7 | 2 (UI), 8 (report snapshot) |
+| Saved users (3.9) | 4 | 5 (notifications) |
+| Recent users (3.9) | 7 | 2 (UI) |
+| Connection requests (3.9) | 6 | 5 (delivery) |
+| Online and Invisible modes (3.10) | 5 | 4 (storage) |
+| Reporting (3.11) | 8 | 7 (references, chat buffer) |
+| Blocking and blocked-user management (3.11) | 4 | 6, 7 (enforcement) |
+| Moderation and sanctions (3.11) | 8 | 4 (registry) |
+| Account deletion and 30-day recovery (3.12) | 4 | 5–7 (consumers), 9 (lifecycle audit) |
+| Admin roles, permissions, 11 modules, audit logs (3.13) | 8 | 10 (founder provisioning) |
+| Data retention and privacy | 9 | 4, 7, 8 |
+| Monitoring and operational recovery | 9 | 1 (baseline), 10 (production) |
+| HTTP API gateway (EdgeFlow, AD-26): deployment, registry database and credentials, registration and draining, health checks, routing | 1 (local, task 1.11) | 9 (integration, load and failure tests, 9.11), 10 (production, deploy pipeline, monitoring) |
+| WebSocket edge path bypassing EdgeFlow | 5 (task 5.9) | 9 (staging edge), 10 (production) |
+| ARIL Workspace | Future scope (not scheduled) | 8 (RBAC extensibility only) |
+
+---
+
+## 9. Roadmap verification record
+
+Checks run when this roadmap was created (2026-12-10):
+
+| Check | Result |
+|---|---|
+| No more than 10 phases | Pass: exactly 10 |
+| Every major product feature assigned to a phase | Pass: see section 8 |
+| Dependencies respect the module layers (AD-02) and the implementation order | Pass: each phase depends only on earlier phases |
+| Duplicated responsibilities | None: blocks are built in Phase 4, reports in Phase 8; the reservation primitive is built once in Phase 6 and reused by connection requests |
+| Soft preferences kept soft; safety never relaxed | Pass: Phase 6 acceptance criteria |
+| Testing and acceptance criteria present in every phase | Pass |
+| Unresolved decisions identified per phase | Pass: all 33 OD items are assigned to at least one phase or gate |
+| Links to existing documentation | Pass: verified when the roadmap was written |
+| No implementation, dependency installation, schema, deployment or commit performed | Confirmed |
+
+**Missing documentation identified:** `PRD.md` (gate G1), `techstack.md` (gate G2), `database.md` (gate G3; later replaced by five G3 documents); `summary.md`, `memory.md` and `CHANGELOG.md` (created in Phase 1).
+
+**Update (2026-12-10):** `techstack.md` now exists as a proposal awaiting owner approval. Gate G2 is not yet met.
+
+**Update (2026-12-11):** `techstack.md` was replaced by a revised proposal, which awaits owner approval; G2 is not met. The owner's email decision was applied as AD-25: email is unverified, no email is sent, and email-based reset and recovery are disabled. OD-34 (account recovery) was added, and OD-21, OD-28, OD-30 and OD-31 were updated. Re-checked: still exactly 10 phases; all 34 OD items are assigned to a phase or gate; gates G0–G3 are all unmet; Phase 1 remains **Blocked**.
+
+**Update (2026-12-11, EdgeFlow):**
+- The owner decided to adopt EdgeFlow from launch as the HTTP API gateway (AD-26): one instance, HTTP API only; WebSocket, STUN, TURN and media bypass it; Workers are not registered.
+- Added tasks 1.11, 5.9 and 9.11, and EdgeFlow work inside 10.1–10.4, with matching tests, acceptance criteria and checklist items.
+- Added OD-35 … OD-38.
+- Re-checked:
+  - still exactly 10 phases;
+  - all 38 OD items are assigned to a phase or gate;
+  - gates G0–G3 are all unmet; the EdgeFlow direction does not approve G2;
+  - Phase 1 remains **Blocked**.
+
+**Update (2026-12-11, G2 reconciliation):**
+- [techstack.md](techstack.md) was reconciled section by section against AD-01 … AD-26, OD-01 … OD-38 and this roadmap. Its Appendix B maps each component to the phase task that first builds it. No task was added or removed.
+- Re-checked: still exactly 10 phases; gates unchanged (G0 Pending, G1 Pending, G2 revised proposal, G3 not started).
+
+**Update (2026-12-11, G2 approval and G3 design):**
+- The owner approved G2. OD-31 (stack) and OD-35 (entry proxy: Caddy) are decided. Valkey is used together with PostgreSQL, with PostgreSQL authoritative.
+- The G3 database design was produced as five documents (see section 1.1). G3 awaits final owner approval; OD-28 stays open until then and until the Phase 6 tests.
+- Added OD-39 (profile pictures), OD-40 (connection pooling), OD-41 (hosting providers under the ₹0 target) and OD-42 (backups). Assigned: OD-40 to Phase 1; OD-39 noted in Phase 4 (non-blocking); OD-42 to Phases 9 and 10; OD-41 to Phase 10 (non-blocking in Phase 1).
+- References to `database.md` now point to the G3 documents. No task was added or removed.
+- Re-checked: still exactly 10 phases; gates G0 Pending, G1 Pending, G2 Approved, G3 proposal pending approval; Phase 1 remains **Blocked**.
+
+**Update (2026-12-11, G3 approval and gate check):**
+- The owner approved G3, subject to mandatory review corrections. The corrections are incorporated in the five G3 documents ([database-decisions.md §4.1](database-decisions.md#41-mandatory-g3-review-corrections)): exactly-two-participant invariant, logged matching tables with deadline recovery, stale call and chat key removal, outbox payload restriction and consumer rules, presence TTL exceptions, ARIL high-water-mark ledger, guest-session and promotion invariants, session replacement references, moderation parent relationships, and fail-closed rate limiting while Valkey is unavailable.
+- OD-02 was decided by the owner (same ARIL on promotion). OD-28's design is approved; the Phase 6 tests close it. OD-42 now also covers the ARIL ledger location and the backup exclusion of live matching data.
+- Gate check from the repository: G0 **not approved**, G1 **not approved** (`PRD.md` does not exist), G2 approved, G3 approved. Under the owner's instruction, Phase 1 stays **Blocked** until G0 and G1 are approved. The smallest approval package is [gate-approval-package.md](gate-approval-package.md).
+- Phase 1 task details are reconciled with the G3 corrections (ARIL ceiling and development ledger, outbox dispatcher rules) when Phase 1 starts. Still exactly 10 phases; no task was added or removed.
+
+**Update (2026-12-11, G0 and G1 approval; Phase 1 started):**
+- The owner approved G0 (architecture baseline, subject to the recorded open decisions) and G1 (the requirements baseline in [architecture.md](architecture.md) is the official product requirements; no separate `PRD.md`). Requirement 3.2 now states the approved email policy. All four gates are approved.
+- The owner authorized Phase 1. Git initialization was authorized separately (init only: no commit, no push). The owner agreed an interim development setting for OD-40 and required GitHub Codespaces for all container work.
+- Phase 1 is **In Progress** at 45% (5 of 11 tasks). Its implementation record is section I of Phase 1. Still exactly 10 phases; no task was added or removed.
+
+**Update (2026-12-11, reserved ARIL IDs):**
+- The owner reserved `ARIL00000001` (Founder: Aniket Raj), `ARIL00000002` (Co-Founder: Lakshya Singh), `ARIL00000003` (Co-Founder: Rishi Raj), `ARIL00000004` (Platform identity: Jingle Mingle) and `ARIL00000005` … `ARIL00000010` (future owner-authorized use). Ordinary allocation begins at `ARIL00000011` (DBD-68).
+- Realized in Phase 1 task 1.4 (migration 0003, the ceiling worker and the development ledger) and planned for Phase 3 (trigger `trg_users_reserved_ids`). Added OD-43 (accounts and privileged roles on reserved IDs), assigned to Phase 3 as non-blocking. The G3 design now has 28 tables. Still exactly 10 phases; no task was added or removed.

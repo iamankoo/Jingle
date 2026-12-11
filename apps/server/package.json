@@ -1,0 +1,32 @@
+{
+  "name": "@jingle/server",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "One backend codebase, three runtime roles: HTTP API, Realtime Gateway, Background Workers (AD-01).",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start:http-api": "node dist/roles/http-api/main.js",
+    "start:realtime-gateway": "node dist/roles/realtime-gateway/main.js",
+    "start:workers": "node dist/roles/workers/main.js",
+    "dev:http-api": "tsx watch src/roles/http-api/main.ts",
+    "dev:realtime-gateway": "tsx watch src/roles/realtime-gateway/main.ts",
+    "dev:workers": "tsx watch src/roles/workers/main.ts",
+    "migrate": "tsx src/infra/durable/migrate-cli.ts"
+  },
+  "dependencies": {
+    "@jingle/contracts": "0.0.0",
+    "@prometheus-io/client": "^0.16.1",
+    "fastify": "^5.12.9",
+    "iovalkey": "^0.4.0",
+    "pg": "^8.23.1",
+    "pino": "^10.0.0",
+    "ws": "^8.23.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1",
+    "@types/ws": "^8.18.2"
+  }
+}

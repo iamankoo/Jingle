@@ -1,0 +1,230 @@
+# Jingle Mingle — Work Summary
+
+Append-only log of completed work. Newest entries go at the bottom. See [Phases.md](Phases.md) §5 for how this file is maintained.
+
+---
+
+## 2026-12-10 — Planning session 1 (no implementation)
+
+**Starting point:** the local `Jingle/` folder was empty and not a git repository. The GitHub repository `iamankoo/Jingle` existed with no commits.
+
+### 1. Architecture design and documentation
+- Created [architecture.md](architecture.md), containing:
+  - the requirements baseline (product requirements 3.1–3.13);
+  - 24 finalized architectural decisions (AD-01 … AD-24);
+  - 25 review findings (F-01 … F-25).
+- Created 22 component documents in [system-design/](system-design/README.md). Each has the 14 required sections and is marked *Not implemented*.
+- Created [system-design/open-decisions.md](system-design/open-decisions.md) with 33 open decisions (OD-01 … OD-33). None is resolved.
+- Main decisions:
+  - Modular monolith, run as three runtime roles: HTTP API, Realtime Gateway and Background Workers.
+  - Layered modules with no circular dependencies.
+  - Three-tier state: durable store, ephemeral store and client memory.
+  - Transactional outbox for consistency between the two stores.
+  - Every call is created through one atomic dual reservation.
+  - ARIL IDs are internal only; clients get opaque references.
+  - Call-scoped routing for signaling and chat.
+  - No recording; media never touches the servers.
+  - Invisible users are indistinguishable from offline users.
+- Verification: all files present; section structure correct; internal links resolve; AD and OD references consistent; 32 Mermaid diagrams linted and reviewed by eye; no technology names in the architecture documents.
+
+### 2. Development roadmap
+- Created [Phases.md](Phases.md), a 10-phase roadmap. Every phase has an overview, prerequisites, tasks, tests, acceptance criteria, deliverables, a checklist and risks.
+- Also includes: planning gates G0–G4, the 12-rule execution policy, a progress-tracking table, documentation maintenance rules, cross-phase rules X-1 … X-8, and a feature-to-phase coverage matrix.
+- Status: Phase 1 is **Blocked** by gates G0–G3. Phases 2–10 are Not Started.
+
+### 3. Technology stack (proposal)
+- Created [techstack.md](techstack.md), with 22 sections, 12 weighted decision matrices and cost drivers (no prices quoted).
+- It also records technology decisions TD-01 … TD-12 and reviews all 33 open decisions.
+- Proposed stack:
+  - **Language and runtime:** TypeScript on Node.js LTS.
+  - **Frontend:** React + Vite.
+  - **Backend:** Fastify; ws for WebSockets.
+  - **Data:** PostgreSQL with Kysely; Valkey (single shard, Multi-AZ).
+  - **Jobs:** pg-boss.
+  - **Media relay:** coturn.
+  - **Hosting:** AWS (ECS Fargate, RDS, ElastiCache, ALB, CloudFront, WAF, SES, S3).
+  - **Monitoring:** OpenTelemetry with Grafana, and Sentry.
+  - **Testing:** Playwright and k6.
+- OD-28 (atomic reservation) and OD-31 (stack) are marked **proposed**, not closed.
+- Updated [Phases.md](Phases.md): gate G2 is marked as proposed.
+
+### Not done in this session (by design)
+- No application code, packages, schemas, migrations, Docker or deployment configuration.
+- No git repository was initialized, and nothing was committed or pushed.
+
+---
+
+## 2026-12-11 — Planning session 2: revised technology stack and email policy (documentation only)
+
+### 1. Technology stack (revised proposal)
+- The owner supplied `techstack_revised.md`. It was copied into the project root, and its content replaced [techstack.md](techstack.md) verbatim.
+- Status: **revised proposal, pending owner approval**. G2 is not met, and OD-31 is still open.
+- Main changes from the 2026-12-10 proposal:
+  - AWS managed services are replaced by local Docker Compose plus one VPS for the initial deployment.
+  - Valkey becomes optional.
+  - The job framework is deferred until it is needed.
+  - Grafana, Sentry and the full observability stack are deferred; the start is structured logs, health endpoints and host metrics.
+  - A maintained authentication library must be compared with a custom session module before implementation.
+  - No email provider is used.
+- The single-shard Valkey reservation proposal for OD-28 is **withdrawn**. OD-28 is fully open again and needs a Valkey-versus-PostgreSQL comparison in G3.
+
+### 2. Owner decision on email (AD-25)
+- Email is syntax-checked, unique and stored as **unverified**. No verification or notification email is sent, and no email provider is used.
+- Email-based password reset and account recovery are **disabled** while email is unverified. This means the 3.2 recovery item is not delivered in the initial release.
+- Added OD-34 (account recovery while email is unverified). No alternative recovery method was invented.
+- Updated OD-15, OD-19, OD-20, OD-21, OD-28, OD-30 and OD-31.
+
+### 3. Consistency updates
+- [architecture.md](architecture.md): status line, component table, diagram, AD-25, an owner-decision note under the requirements baseline, and F-11.
+- [system-design/](system-design/README.md):
+  - authentication (reset disabled; new §6.3 email policy);
+  - backend architecture, overview (J4);
+  - data lifecycle (restoration), user profile, security, observability;
+  - frontend, admin dashboard;
+  - deployment and scalability (the single-VPS gap is recorded and the requirements kept);
+  - README;
+  - open decisions.
+- [Phases.md](Phases.md):
+  - still exactly 10 phases;
+  - gate rows G2 and G3 updated;
+  - Phase 1: no email adapter;
+  - Phase 2: recovery notice instead of reset forms;
+  - Phase 3: task 3.7 is now "password recovery disabled";
+  - Phase 4: restoration constraint;
+  - Phase 9: email outage removed;
+  - Phase 10: OD-34 and the single-VPS availability decision added before launch;
+  - the coverage matrix and the verification record.
+- [memory.md](memory.md) was rewritten for the new state.
+
+### Not done in this session (by design)
+- No gate was approved (G0, G1, G2 and G3 are all unmet), and Phase 1 is still **Blocked**.
+- No application code, packages, schemas, migrations, Docker or deployment configuration.
+- No git repository was initialized, and nothing was committed or pushed.
+
+## 2026-12-11 — Planning session 3: EdgeFlow assessment and owner decision (documentation only)
+
+### 1. Assessment
+- Created [edgeflow-integration-assessment.md](edgeflow-integration-assessment.md). It assesses EdgeFlow (the owner's C++20 gateway, commit `169b4c8`) as Jingle's HTTP API gateway and load balancer, and recommends Option C. The EdgeFlow repository was not modified.
+
+### 2. Owner decision: adopt EdgeFlow from the initial launch
+- One EdgeFlow instance carries HTTP API traffic only, even with one API instance.
+- WebSocket, STUN, TURN and media bypass it, and Background Workers are not registered.
+- The owner called this "Option B". The described topology is the assessment's **Option C**, and the docs record that mismatch.
+- Mandatory settings:
+  - round robin;
+  - connection counting off;
+  - cache off;
+  - per-IP rate limiting off;
+  - admin token mandatory;
+  - metrics internal only;
+  - `/services`, `/metrics`, `/health` and `/echo` blocked publicly;
+  - no Redis for EdgeFlow.
+- Recorded as owner-approved **direction**. G2 is still pending.
+
+### 3. Documentation updates
+- [architecture.md](architecture.md): AD-26 (a two-layer Edge Gateway: entry proxy plus HTTP API gateway); Edge Gateway row; counts.
+- [techstack.md](techstack.md): new §5A; §2, §3, §5, §9, §12, §13, §15 and §16 updated.
+- [system-design/open-decisions.md](system-design/open-decisions.md): new OD-35 (Caddy or Nginx), OD-36 (trusted proxy), OD-37 (WebSocket in EdgeFlow) and OD-38 (EdgeFlow maintenance); OD-30 and OD-31 notes.
+- [system-design/](system-design/README.md): deployment and scalability, backend architecture, security and README updated.
+- [Phases.md](Phases.md):
+  - still exactly 10 phases;
+  - new tasks 1.11 (local EdgeFlow integration), 5.9 (WebSocket edge path bypassing EdgeFlow) and 9.11 (EdgeFlow integration, load and failure tests);
+  - EdgeFlow work in 10.1–10.4;
+  - the coverage matrix and the verification record.
+
+### Not done in this session (by design)
+- No gate was approved (G0, G1, G2 and G3 are all unmet), and Phase 1 is still **Blocked**.
+- Still open: OD-35, OD-36, OD-37, OD-38, OD-27 and OD-30.
+- No code, packages, configuration files or database design. No git repository was initialized, and nothing was committed or pushed.
+- **Owner approval (2026-12-11):** the owner approved these documentation changes and confirmed that "Option B" means the single-instance topology (the assessment's Option C). No gate was approved by this.
+
+## 2026-12-11 — Planning session 4: full G2 technology-stack reconciliation (documentation only)
+
+- [techstack.md](techstack.md) was reviewed section by section against the current architecture, system design, roadmap and EdgeFlow assessment.
+- **Starting point:** the file was already the revised VPS proposal, not the AWS design. The AWS design survives only as a historical note here and in the deferred list.
+- **Added:**
+  - a topology diagram and a resource budget;
+  - PostgreSQL-only versus Valkey, including the Event Bus consequences (OD-28 stays open);
+  - secrets, WAL-archiving point-in-time recovery, and monitoring and alerts;
+  - a cost model with a TURN bandwidth example;
+  - per-component evaluations (Appendix A);
+  - an AD, OD and phase cross-reference (Appendix B).
+- **Corrected:**
+  - "approved architecture" became pending G0;
+  - third-party static hosting became entry-proxy serving;
+  - the restoration rule (current password only) is explicit;
+  - the G2 review list grew from five to ten items.
+- **Cross-references updated:**
+  - [system-design/deployment-and-scalability.md](system-design/deployment-and-scalability.md) §11.3;
+  - [system-design/open-decisions.md](system-design/open-decisions.md) OD-31;
+  - [Phases.md](Phases.md): G2 row, Phase 1 gate wording, verification note;
+  - [memory.md](memory.md).
+- No gate approved; still 10 phases; `database.md` not started; no code, packages or configuration; no git.
+
+## 2026-12-11 — Planning session 5: G2 approval recorded; G3 database design produced (documentation only)
+
+- **Owner input:** G2 approved (stack, PostgreSQL + Valkey, in-house auth, Caddy, zero-cost-first hosting, EdgeFlow limits) and the G3 database-design review decisions.
+- **Created (G3 proposal, pending final owner approval):** `database-design.md`, `postgresql-schema.md`, `valkey-design.md`, `database-decisions.md`; rewrote `system-design/data-lifecycle.md`. These replace the planned single `database.md`.
+- **Design:** one database; six owner schemas plus a proposed `platform` schema; 23 owner tables + 3 proposed = 26; 42 foreign keys; nine Valkey key groups; PostgreSQL authoritative for reservations (participation lock on `identity.users`, unique reservation per user, deferred mutual-peer key); transient matching tables deleted at call end and proposed `UNLOGGED`; no communication schema, chat history or evidence.
+- **Decisions register:** DBD-01 … DBD-54 (owner G2, owner G3, derived, and 20 proposals needing approval).
+- **Open decisions:** added OD-39 (profile pictures), OD-40 (connection pooling), OD-41 (hosting providers under ₹0), OD-42 (backups). OD-31 and OD-35 marked decided by G2; OD-09, OD-21, OD-28, OD-30 annotated. None closed by G3.
+- **Updated:** `architecture.md` (status, Edge Gateway row, OD count), `techstack.md` (G2 approval record, superseded sections, §16), `Phases.md` (gates, document table, blocking lists, `database.md` references, §9 note), `system-design/README.md`, `system-design/authentication.md`, `memory.md`.
+- **Not changed:** component documents that still describe the earlier store split (listed as conflicts C-3 … C-9 in `database-decisions.md`), the body of `techstack.md`, `deployment-and-scalability.md`, the EdgeFlow assessment, `techstack_revised.md`, the EdgeFlow repository.
+- **Validation:** links and anchors pass; 42 foreign keys and 51 named indexes consistent; ER diagrams match all 26 tables and 42 foreign keys; no call or chat tables; ARIL rollover unresolved; no email verification or reset; OD-01 … OD-42 and AD-01 … AD-26 consistent; 10 phases; no non-Markdown files; no git.
+- **Gates:** G0 pending; G1 pending; **G2 approved**; G3 proposal pending final owner approval. Phase 1 blocked.
+
+## 2026-12-11 — Planning session 6: G3 approved with mandatory corrections; gate check (documentation only)
+
+- **Owner input:** G2 approval restated; G3 approved subject to mandatory technical corrections; guest promotion keeps the same ARIL ID; outbox plus Valkey Pub/Sub confirmed; instruction to start Phase 1 only if G0–G3 are all formally approved.
+- **Corrections incorporated (DBD-56 … DBD-67):** exactly-two-participant invariant (ordered pair on `matches`, composite and deferred mutual keys); matching tables logged instead of `UNLOGGED`, with deadline-based crash recovery and `matching` data excluded from logical backups; stale call and chat keys bounded by TTL plus a reconciliation sweep; outbox limited to 15 durable domain event types with payload allow-lists; outbox consumer idempotency, retries, per-aggregate ordering, dead events and crash recovery; presence and set-member TTL exceptions with cleanup jobs; ARIL high-water-mark ceiling with an external hash-chained ledger and an audited restore procedure (new table `identity.aril_allocation_ceiling`); guest-session invariants; single guest-promotion path; same-user session replacement chains; moderation-event parent relationships; fail-closed rate limiting while Valkey is unavailable.
+- **Register restructured:** owner decisions, derived decisions, corrections, approved proposals, rejected or replaced proposals (DBD-12, DBD-31, DBD-44), open decisions. OD-02 decided by the owner; OD-28 design approved (closes after Phase 6 tests); OD-21 narrowed; OD-42 now covers the ARIL ledger location and snapshot exclusion of matching data.
+- **Updated:** the five G3 documents, `Phases.md` (G3 status, Phase 1 gate text, update note), `architecture.md`, `techstack.md` (status lines), `system-design/open-decisions.md`, `system-design/README.md`, `system-design/identity-and-aril-id.md`, `memory.md`. **Created:** `gate-approval-package.md`.
+- **Gate check (from the repository):** G0 not approved; G1 not approved (`PRD.md` missing); G2 approved; G3 approved. **Phase 1 not authorized and not started.**
+- **Validation:** see `database-decisions.md` §9.
+
+## 2026-12-11 — Session 7: G0 and G1 approved; Phase 1 started
+
+- **Owner input:**
+  - G0 approved (architecture baseline, subject to the recorded open decisions).
+  - G1 approved: the requirements baseline in `architecture.md` is the official product requirements; no `PRD.md`.
+  - Requirement 3.2 must state the email policy.
+  - Phase 1 authorized.
+  - Git init authorized (no commit, no push).
+  - Interim development setting for OD-40.
+  - All container work only in GitHub Codespaces.
+- **Approvals recorded:**
+  - `architecture.md` (status line, owner approval record, requirement 3.2 rewritten with the owner's email-policy wording);
+  - `Phases.md` (G0 and G1 rows, `PRD.md` row, Phase 1 gates);
+  - `gate-approval-package.md` (resolved);
+  - `database-design.md`, `database-decisions.md`, `techstack.md` (status lines).
+- **Gates re-verified from the repository:** G0, G1, G2 and G3 approved.
+- **Phase 1 implemented locally:**
+  - npm workspaces (server, web, admin, contracts);
+  - 13 module shells and an automated boundary check;
+  - three runtime roles with ops endpoints and graceful shutdown;
+  - PostgreSQL, Valkey and event-bus adapters with typed errors;
+  - migrations 0001–0003;
+  - transactional outbox and dispatcher;
+  - ARIL ceiling extension with a development file ledger;
+  - layered configuration with production guards;
+  - logging with redaction, correlation IDs, metrics;
+  - EdgeFlow configuration, Compose stack and registry tooling;
+  - CI workflow; dev container;
+  - README, CONTRIBUTING, CHANGELOG.
+- **Executed (passing):**
+  - format check, lint, type checks, boundary check;
+  - 158 unit tests;
+  - build of all four packages;
+  - `npm audit` (0 vulnerabilities);
+  - a no-store smoke test of the three roles.
+- **Not executed:** integration suites, EdgeFlow tests, gitleaks, the CI workflow and SIGTERM shutdown. They need Codespaces or CI, and a Codespace needs the code pushed to GitHub, which is not authorized.
+- **Status:** Phase 1 **In Progress**, 45% (5 of 11 tasks), Not Verified. Exactly 10 phases.
+
+## 2026-12-11 — Session 7 (continued): reserved ARIL IDs
+
+- **Owner input:** `ARIL00000001` … `ARIL00000004` reserved for the founder, the two co-founders and the platform identity; `ARIL00000005` … `ARIL00000010` reserved for future owner-authorized use; ordinary allocation from `ARIL00000011`. No account is created by reserving.
+- **Changed:**
+  - migration 0003 (never applied anywhere): sequence start and minimum 11, new register `identity.aril_reserved_ids` with permanence triggers, ceiling created at 10;
+  - ledger entries carry `reserved_through`; the ceiling worker checks the reservations; a restore helper never sets the counter below 11;
+  - documents: `architecture.md` (3.3), `identity-and-aril-id.md`, `open-decisions.md` (OD-01 note, OD-42 note, new OD-43), `postgresql-schema.md` (§2.1, §2.2 trigger, §2.6, new §2.7, summaries), `database-design.md` (28 tables, ER diagram), `database-decisions.md` (DBD-68), `data-lifecycle.md` (§6.7 restore), `Phases.md`, `CHANGELOG.md`.
+- **Executed (passing):** full local CI (format, lint, types, boundaries, 172 unit tests, build); document checks (28 tables, 45 foreign keys, 43 ODs, 10 phases). The new integration tests for the reservations are written but not run (Codespaces).
