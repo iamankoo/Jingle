@@ -79,6 +79,8 @@ jobs:
         env:
           APP_ENV: development
       - run: npm run test:integration
+      - name: reset local data and re-apply migrations (dev:reset, task 1.10)
+        run: npm run dev:reset
       - name: container logs on failure
         if: failure()
         run: docker compose -f infra/local/docker-compose.yml logs --no-color
