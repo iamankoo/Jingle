@@ -103,14 +103,35 @@ describe('migrations (static G3 checks)', () => {
     expect(schemas).toEqual(['identity', 'profiles', 'social', 'matching', 'moderation', 'administration', 'platform']);
   });
 
-  it('create only the Phase 1 tables (no product tables before their phase)', () => {
+  it('create only the tables of the phases implemented so far (no product table before its phase)', () => {
     const tables = [...all.matchAll(/CREATE TABLE (\w+\.\w+)/g)].map((m) => m[1]);
     expect(tables).toEqual([
+      // Phase 1
       'platform.outbox_events',
       'platform.consumed_events',
       'identity.aril_reserved_ids',
       'identity.aril_allocation_ceiling',
+      // Phase 3
+      'identity.users',
+      'identity.credentials',
+      'identity.sessions',
+      'identity.guest_sessions',
+      'profiles.user_profiles',
     ]);
+  });
+
+  it('give users, credentials, sessions and profiles the constraint names of postgresql-schema.md (Phase 3)', () => {
+    const doc = readFileSync(join(repoRoot, 'postgresql-schema.md'), 'utf8');
+    const section = (from: string, to: string) => doc.slice(doc.indexOf(from), doc.indexOf(to));
+    const sections = [section('### 2.2 ', '### 2.6 '), section('### 3.1 ', '### 3.2 ')].join('\n');
+    const names = new Set([...sections.matchAll(/`((?:pk|fk|uq|ck|ix|trg)_[a-z_]+)`/g)].map((m) => m[1] as string));
+    expect(names.size).toBeGreaterThan(30);
+    for (const name of names) expect(all, name).toContain(name);
+  });
+
+  it('give no application role DELETE on identity.users, and no read-only access to credentials or sessions', () => {
+    expect(all).not.toMatch(/GRANT[^;]*DELETE[^;]*ON identity\.users\b/);
+    expect(all).not.toMatch(/GRANT[^;]*ON[^;]*identity\.(credentials|sessions|guest_sessions)[^;]*TO jingle_readonly/);
   });
 
   it('reserve ARIL00000001 ... ARIL00000010 and start ordinary allocation at 11 (DBD-68)', () => {
@@ -138,8 +159,9 @@ describe('migrations (static G3 checks)', () => {
     for (const name of names) expect(all, name).toContain(name);
   });
 
-  it('never grant DELETE on identity tables in Phase 1', () => {
-    expect(all).not.toMatch(/GRANT[^;]*DELETE[^;]*ON identity\./);
+  it('never grant DELETE on the tombstone and reservation tables (users, ARIL register and ceiling)', () => {
+    // Sessions, guest sessions and credentials ARE deleted by design (expiry, purge); the identity rows never are.
+    expect(all).not.toMatch(/GRANT[^;]*DELETE[^;]*ON identity\.(users|aril_reserved_ids|aril_allocation_ceiling)\b/);
   });
 });
 

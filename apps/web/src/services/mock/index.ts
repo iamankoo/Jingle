@@ -88,6 +88,10 @@ export function createMockServices(options: MockOptions = {}): Services {
       session = { ...session, ageConfirmed: true };
       return session;
     },
+    async declareUnderage() {
+      await latency();
+      return { ...session, ageBlocked: true };
+    },
     async createGuestIdentity(username) {
       await latency();
       return setIdentity({ kind: 'guest', username: normalizeUsername(username) });

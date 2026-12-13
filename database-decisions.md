@@ -14,7 +14,7 @@
 > | **Rejected or replaced** | A proposal the owner's corrections rejected, and what replaced it (section 6) |
 > | **Open** | An OD item that stays open (section 7) |
 >
-> Decision IDs `DBD-01` … `DBD-68` are local to the G3 documents. Each links to the AD and OD numbers it depends on.
+> Decision IDs `DBD-01` … `DBD-72` are local to the G3 documents. Each links to the AD and OD numbers it depends on.
 
 ## Contents
 
@@ -77,6 +77,10 @@ Approved by the owner in the G3 database-design review and the G3 approval (2026
 | DBD-26 | Owner (G3) | Valkey requirements: explicit TTLs; atomic operations where necessary; safe cleanup and expiry; recovery after restart or data loss; reservation correctness never depends only on volatile state; session chat and call keys deleted at session termination; key ownership, format, expiry and recovery defined. Valkey stays temporary and recoverable. | OD-28 | [valkey-design.md](valkey-design.md) |
 | DBD-55 | Owner (G3 approval) | **Guest identity promotion uses the same ARIL ID** when a guest registers. This decides OD-02's central question (option a). | AD-05; OD-02, OD-03 | [data-lifecycle.md §6.2](system-design/data-lifecycle.md#62-guest-to-registered-lifecycle); DBD-64 |
 | DBD-68 | Owner (2026-12-11, after G3) | **Permanently reserved ARIL IDs.** `ARIL00000001` Founder: Aniket Raj; `ARIL00000002` Co-Founder: Lakshya Singh; `ARIL00000003` Co-Founder: Rishi Raj; `ARIL00000004` Platform identity: Jingle Mingle; `ARIL00000005` … `ARIL00000010` reserved for future owner-authorized use. Ordinary allocation begins at `ARIL00000011`. Reserved IDs are never assigned to ordinary registrations, reused, or issued after a restore. Realized by: the sequence's start and minimum of 11; the register `identity.aril_reserved_ids` (permanent rows); the ceiling's floor of 10; `reserved_through` in every ARIL ledger entry; the restore check; and the Phase 3 trigger `trg_users_reserved_ids`. Reserving creates no account and grants no role (OD-43). The format and all other ARIL rules are unchanged. Adds a 28th table. | AD-05; OD-01, OD-43 | [postgresql-schema.md §2.1, §2.7](postgresql-schema.md#27-identityaril_reserved_ids-owner-decision-dbd-68), [data-lifecycle.md §6.7](system-design/data-lifecycle.md#67-backup-and-restoration) |
+| DBD-69 | Owner (2026-12-13) | **Usernames (OD-03).** Unique among **registered** accounts, case-insensitive; guest usernames may repeat and are not reserved. 3 to 20 characters; Unicode letters, numbers, space, `_`, `-`, `.`; NFC-normalized for storage. A guest whose name is taken at registration must choose another. Profanity filtering deferred. **Confirmed by the owner (2026-12-13):** the comparison key `username_normalized` is computed in the application as the NFKC-normalized, locale-independent Unicode case-folded name (PostgreSQL `lower()` alone is not used), while the stored and displayed name stays NFC. Unicode letters, combining marks and numbers are allowed, with the approved space and punctuation. A database `UNIQUE` index on `profiles.user_profiles.username_normalized` is the final guard. Leading and trailing whitespace is trimmed and internal runs collapsed before validation and normalization. | OD-03 | [postgresql-schema.md §3.1](postgresql-schema.md), [authentication.md](system-design/authentication.md) |
+| DBD-70 | Owner (2026-12-13) | **Password and authentication policy (OD-21).** Password 10 to 128 characters, no composition rules, checked against a locally bundled common-password list. Progressive backoff per account and per source, no hard lockout. Generic "email unavailable" message for duplicates. Squatting risk accepted and recorded. Email verification and delivery stay disabled. Passwords are measured in Unicode code points and are never normalized or trimmed. Email normalization remains DBD-35 (now approved, no longer provisional). | OD-21; AD-25; DBD-35, DBD-67 | [authentication.md §9](system-design/authentication.md) |
+| DBD-71 | Owner (2026-12-13) | **Under-18 retry (OD-12), Phase 3 scope.** A persistent, browser-scoped cookie with a **24-hour lifetime** blocks retry after an under-18 declaration. It is a retry deterrent, not age verification. No IP or fingerprinting. The wording is self-declaration. Stronger assurance and report escalation deferred. | OD-12; AD-19 | [authentication.md](system-design/authentication.md) |
+| DBD-72 | Owner (2026-12-13) | **Authentication implementation.** A custom Session Manager on Fastify cookie handling; Better Auth is not used. Primitives unchanged from G2: Argon2id, random tokens stored only as hashes, Secure HttpOnly SameSite cookies, CSRF protection, rotation and revocation. Dependencies are verified before installing. | AD-25; G2 | [techstack.md §6](techstack.md) |
 
 ## 4. Derived technical decisions
 
@@ -155,14 +159,14 @@ All existing OD numbers are preserved. **No OD item was closed by inference.** T
 |---|---|---|---|
 | OD-01 | ARIL continuation alphabet and rollover sequence | Sequence maximum 99,999,999, `ck_users_aril_numeric` and the ceiling range cover the numeric range only; allocation refuses beyond it. **The rollover is not defined.** | Open |
 | OD-02 | Guest ARIL allocation and promotion | Same sequence; promotion keeps the same ARIL ID | **Decided by the owner (DBD-55).** Username carry-over follows OD-03. |
-| OD-03 | Username format and uniqueness | Username columns have no format rule and no unique index yet | Open |
+| OD-03 | Username format and uniqueness | `username_normalized` gets a UNIQUE index; format enforced in the application and by check constraints | **Decided by the owner (DBD-69)**, including the comparison-key rule. |
 | OD-04 | Source and options of own gender | `profiles.user_attributes` unused for gender until decided; gender windows treat unknown as neutral | Open |
 | OD-05 | Source of own languages and location | `profiles.user_attributes` unused until decided; `source` has no allowed values | Open |
 | OD-06 | Matching weights, relaxation stages, gender window, cooldown, queue timeout | Stage check allows two stages; cooldown and window in Valkey; no weights stored | Open |
 | OD-09 | Chat limits and any abuse-prevention buffer | **Partly constrained by the owner:** no automatic evidence snapshots (DBD-23). Message length and rate limits are still open. | Open (narrowed) |
 | OD-10 | Visual evidence for reports | No evidence table or column | Open |
 | OD-11 | Guest sanctions and ban evasion | `user_sanctions` accepts guest identities; signals not designed | Open |
-| OD-12 | Age assurance and underage handling | No age-assurance data stored beyond `age_confirmed_at`; `issued_by_kind = 'system'` allows an interim restriction if adopted | Open |
+| OD-12 | Age assurance and underage handling | No age-assurance data stored beyond `age_confirmed_at`; `issued_by_kind = 'system'` allows an interim restriction if adopted | Open (narrowed: Phase 3 retry rule decided, DBD-71) |
 | OD-13 | Online counter semantics | `presence:anon` exists only if anonymous sessions are counted | Open |
 | OD-14 | Presence eligibility, default visibility, unblock behaviour | No default visibility in the schema; saved relationships reappear after unblock unless decided otherwise | Open |
 | OD-15 | Notification channels and opt-in granularity | Global and per-entry opt-in columns exist | Open |
@@ -170,7 +174,7 @@ All existing OD numbers are preserved. **No OD item was closed by inference.** T
 | OD-18 | Staff identity, MFA, permissions, PII access | Staff accounts separate; no MFA columns yet; permission catalogue open | Open |
 | OD-19 | Account deletion details | Email freed at purge; blocks deleted at purge (provisional); reports by or about purged users undecided | Open |
 | OD-20 | Retention periods per data class | Every period provisional ([data-lifecycle.md §3.3](system-design/data-lifecycle.md#33-retention-schedule)) | Open |
-| OD-21 | Password policy, lockout, email normalization | Normalization rule approved with G3 (DBD-35); password policy and lockout open | Open (narrowed) |
+| OD-21 | Password policy, lockout, email normalization | Normalization (DBD-35) approved; password policy, backoff and duplicate-email message decided (DBD-70) | Open only for future email verification |
 | OD-22 | Public profile contents | Only the username is projected | Open |
 | OD-23 | Camera enhancement settings | `enhancement_preferences` is an unconstrained object | Open |
 | OD-25 | Geography reference data | Continent and country codes unconstrained | Open |

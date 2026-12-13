@@ -79,6 +79,7 @@ The register below.
 - **Why it matters:** allocation must be deterministic and never reuse IDs, so the encoding function must be fully defined before the first lettered ID is issued. The numeric range holds 99,999,999 IDs, and each lettered block holds 999,999.
 - **Impact:** the allocator (AD-05) separates a monotonic counter from an encoding function `encode(n) → suffix`. Only the encoding function waits on this decision. The numeric range can be used safely before it is resolved.
 - **Interim assumption:** the numeric range starts at `ARIL00000001`, and `ARIL00000000` is never issued.
+- **Reconfirmed deferred (owner, 2026-12-13):** the allocator must refuse every ID beyond `ARIL99999999`. Requirement 3.3's `ARIL0A…`, `ARIL0B…` blocks are therefore **not produced** until this is decided; it is a known, accepted gap between requirement 3.3 and the built allocator.
 - **Owner decision (2026-12-11, DBD-68), outside this question:** `ARIL00000001` … `ARIL00000010` are permanently reserved and ordinary allocation begins at `ARIL00000011`. The reservation does not change the format or the continuation question.
 - **Affects:** [identity-and-aril-id.md](identity-and-aril-id.md).
 
@@ -97,6 +98,7 @@ The register below.
 #### OD-03 — Username uniqueness and format
 
 - **Question:** Must usernames be globally unique, unique among active identities, or non-unique display names? What length, character set, case sensitivity and profanity rules apply? What happens when a guest carries a username into registration and that name is already taken by a registered account?
+- **Decided by the owner (2026-12-13, DBD-69):** usernames are **unique among registered accounts**, compared case-insensitively; **guests may use duplicate usernames and guest usernames are not reserved**. Length 3 to 20 characters. Allowed: Unicode letters, numbers, spaces, underscores, hyphens and periods. Stored names are NFC-normalized. A guest whose name is taken at registration is asked to choose another. Profanity filtering is deferred. The comparison key is NFKC-normalized and locale-independently case-folded in the application (confirmed 2026-12-13, DBD-69).
 - **Impact:** registration validation, guest carry-over and impersonation risk (a report category).
 - **Affects:** [authentication.md](authentication.md), [user-profile.md](user-profile.md).
 
@@ -208,6 +210,7 @@ The register below.
 #### OD-12 — Age assurance and underage handling
 
 - **Question:** Which age-assurance safeguards are evaluated and adopted before public launch? After someone declares they are under 18, is retrying blocked for the session or device? What escalation applies to "suspected underage user" reports (for example immediate matchmaking restriction pending review)?
+- **Decided by the owner (2026-12-13, DBD-71), Phase 3 scope only:** after an under-18 declaration, a **persistent browser-scoped cookie (24 hours)** blocks retry. It is a deterrent, not verification. No IP address, device fingerprint or other identifier is used. The wording stays "self-declaration", never "verification". **Still open:** stronger age assurance before public launch, and escalation of "suspected underage user" reports (Phase 8 and the pre-launch legal review, OD-26).
 - **Impact:** legal exposure. Self-declaration is never described as verified (AD-19).
 - **Affects:** [authentication.md](authentication.md), [reporting-and-moderation.md](reporting-and-moderation.md), [security.md](security.md).
 
@@ -306,6 +309,12 @@ The register below.
   - Uniqueness plus no verification means a person can register with someone else's address, and the real owner then cannot register with it. How is that handled? And how does the duplicate-email message avoid account enumeration as far as practical?
   - When, if ever, is email verification introduced? It would need an owner-approved provider, a privacy review and deliverability setup.
 - **Only if email-based reset is enabled later:** the reset-link lifetime, and whether reset emails include a "this wasn't me" path.
+- **Decided by the owner (2026-12-13, DBD-70), closing the open items except future verification:**
+  - Password length 10 to 128 characters; no composition rules; a **locally bundled common-password list** is checked (no external breach service).
+  - **Progressive backoff per account and per source; no hard account lockout.**
+  - A duplicate email at registration gets a **generic "email unavailable" message**. This reduces, but does not eliminate, account enumeration (response timing and the success path differ).
+  - The unverified-email squatting risk (F-11) is **accepted and recorded**: a squatted address blocks its real owner from registering, and there is no remedy while verification is disabled.
+  - Email verification and email delivery stay disabled (AD-25). Introducing them later remains open.
 - **Affects:** [authentication.md](authentication.md), [security.md](security.md).
 
 #### OD-34 — Account recovery while email ownership is unverified
@@ -314,6 +323,7 @@ The register below.
 - **Status:** open. **No recovery method is approved, and the architecture defines none.** Until the owner decides, a forgotten password means the account cannot be accessed, restored or deleted by its user. An unverified email address, or a claim to control one, is not accepted as proof of ownership by the system or by staff (AD-25).
 - **Impact:** user support load, account abandonment, and the product requirement 3.2 recovery item, which is not delivered in the initial release. Any method proposed later needs a security review and owner approval before design.
 - **Before launch:** the owner either approves a recovery method or explicitly accepts launching without account recovery.
+- **Reconfirmed deferred (owner, 2026-12-13):** password recovery stays disabled throughout Phase 3.
 - **Affects:** [authentication.md](authentication.md), [data-lifecycle.md](data-lifecycle.md), [admin-dashboard.md](admin-dashboard.md), [security.md](security.md).
 
 #### OD-26 — Legal jurisdiction, data residency and compliance
@@ -443,6 +453,7 @@ The register below.
   - Whether a reserved identity is a normal user account, a staff account (OD-18), or both, and whether the platform identity (`ARIL00000004`) is ever a login at all;
   - Whether a designation of `ARIL00000005` … `ARIL00000010` may be assigned later, and how.
 - **Interim rule:** no account exists on a reserved ID. The database refuses every `identity.users` row numbered 1–10 (Phase 3 trigger), and the reservation register can be changed only by a reviewed migration.
+- **Reconfirmed deferred (owner, 2026-12-13):** reserved IDs 1 to 10 are never used for ordinary registrations and no account is provisioned on them in Phase 3.
 - **Depends on:** OD-18 (staff identity and MFA), OD-34 (account recovery).
 - **Status:** open. Needed before any account is created on a reserved ID. It does **not** block ordinary registration or Phase 3.
 - **Affects:** [identity-and-aril-id.md](identity-and-aril-id.md), [admin-dashboard.md](admin-dashboard.md), [../postgresql-schema.md](../postgresql-schema.md).

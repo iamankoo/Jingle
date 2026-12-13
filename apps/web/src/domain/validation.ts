@@ -45,6 +45,9 @@ export const removeKeyword = (current: readonly string[], keyword: string): read
 export function validateUsername(raw: string): string | undefined {
   const name = raw.normalize('NFC').replace(/\s+/g, ' ').trim();
   if (name === '') return 'Enter a username.';
+  if ([...name].length < LIMITS.usernameMin) return `Usernames need at least ${LIMITS.usernameMin} characters.`;
+  if (!/^[\p{L}\p{M}\p{N} _.-]+$/u.test(name) || !/[\p{L}\p{N}]/u.test(name))
+    return 'Use letters, numbers, spaces, underscores, hyphens or periods.';
   if ([...name].length > LIMITS.usernameMax) return `Usernames can be up to ${LIMITS.usernameMax} characters.`;
   return undefined;
 }
@@ -71,8 +74,11 @@ export function validateRegistration(input: RegistrationInput): FieldErrors<keyo
   if (usernameError) errors.username = usernameError;
   if (input.email.trim() === '') errors.email = 'Enter your email address.';
   else if (!isEmailFormat(input.email)) errors.email = 'Enter an email address in the form name@example.com.';
-  // The password policy is undecided (OD-21): only "not empty" is mirrored here.
+  // Mirrors the server (DBD-70): 10 to 128 characters counted as code points, never trimmed. The server also rejects common passwords.
+  const length = [...input.password].length;
   if (input.password === '') errors.password = 'Enter a password.';
+  else if (length < LIMITS.passwordMin) errors.password = `Use at least ${LIMITS.passwordMin} characters.`;
+  else if (length > LIMITS.passwordMax) errors.password = `Use at most ${LIMITS.passwordMax} characters.`;
   if (input.confirmPassword === '') errors.confirmPassword = 'Confirm your password.';
   else if (input.password !== input.confirmPassword) errors.confirmPassword = 'The passwords do not match.';
   return errors;

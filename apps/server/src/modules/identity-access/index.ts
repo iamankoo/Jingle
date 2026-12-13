@@ -31,3 +31,33 @@ export {
   type RestoreSources,
   type ExtensionOutcome,
 } from './aril-ceiling.js';
+
+// ---- Phase 3: identity, sessions, references (authentication.md, identity-and-aril-id.md)
+export { encodeAril, remainingNumericCapacity } from './aril.js';
+export { ArilRangeExhaustedError, IdentityError, type IdentityErrorCode } from './errors.js';
+export { normalizeEmail, validateEmail } from './email.js';
+export { checkPassword, PASSWORD_MAX, PASSWORD_MIN, withinPasswordLimit } from './password-policy.js';
+export { createArgon2Hasher, type Argon2Settings, type PasswordHasher } from './passwords.js';
+export { policyFromConfig, type IdentityPolicy } from './policy.js';
+export {
+  createReferenceService,
+  newDurableReference,
+  REFERENCE_SCOPES,
+  type ReferenceScope,
+  type ReferenceService,
+} from './references.js';
+export { type ResolvedSession } from './session-store.js';
+export {
+  createIdentityService,
+  type ConfirmAgeResult,
+  type IdentityDeps,
+  type IdentityService,
+  type Issued,
+  type RegisterInput,
+  type RegistrationHook,
+  type RegistrationHookContext,
+} from './identity-service.js';
+export { sweepEndedSessions, sweepExpiredGuests } from './guests.js';
+export { backoffDelayS, type SourceId } from './throttle.js';
+export { csrfMatches, createKeyedHash, parseSessionToken, type KeyedHash, type SessionKind } from './tokens.js';
+export { normalizeUsernameDisplay, USERNAME_MAX, USERNAME_MIN, usernameKey, validateUsername } from './username.js';

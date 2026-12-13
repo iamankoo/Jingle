@@ -4,11 +4,14 @@ import { Button } from '../../components/ui/Button';
 import { TextField } from '../../components/ui/Field';
 import { StatePanel } from '../../components/ui/StatePanel';
 import { validateLogin, validateRegistration } from '../../domain/validation';
+import { USES_REAL_ACCOUNTS } from '../../config';
 import { useServices } from '../../services/context';
+import { ApiError } from '../../services/types';
 import { useAppState } from '../../state/appState';
 
-const PROTOTYPE_NOTE =
-  'Prototype: no account is created or saved anywhere yet. Real registration arrives in a later phase.';
+const PROTOTYPE_NOTE = USES_REAL_ACCOUNTS
+  ? 'Password recovery is not available yet, so keep your password safe.'
+  : 'Prototype: no account is created or saved anywhere yet. Real registration arrives in a later phase.';
 
 export function RegisterPage() {
   const { api } = useServices();
@@ -33,8 +36,25 @@ export function RegisterPage() {
     try {
       setIdentity((await api.register(form)).identity);
       navigate('/');
-    } catch {
-      setFailed(true);
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 'username_taken') {
+        setErrors((er) => ({ ...er, username: 'That username is taken. Choose another.' }));
+      } else if (error instanceof ApiError && error.code === 'email_unavailable') {
+        setErrors((er) => ({ ...er, email: 'That email address cannot be used.' }));
+      } else if (error instanceof ApiError && error.code === 'invalid' && error.fields) {
+        const f = error.fields;
+        setErrors((er) => ({
+          ...er,
+          ...(f['username']
+            ? { username: 'That username is not allowed (3 to 20 letters, numbers, space, _ - .).' }
+            : {}),
+          ...(f['email'] ? { email: 'Enter a valid email address.' } : {}),
+          ...(f['password'] ? { password: 'Use 10 to 128 characters, and not a commonly used password.' } : {}),
+          ...(f['confirmPassword'] ? { confirmPassword: 'The passwords do not match.' } : {}),
+        }));
+      } else {
+        setFailed(true);
+      }
     } finally {
       setBusy(false);
     }
@@ -119,8 +139,14 @@ export function LoginPage() {
     try {
       setIdentity((await api.login(form)).identity);
       navigate('/');
-    } catch {
-      setFailed(true);
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 'invalid_credentials') {
+        setErrors({ password: 'The email or password is not correct.' });
+      } else if (error instanceof ApiError && error.code === 'throttled') {
+        setErrors({ password: 'Too many attempts. Wait a moment and try again.' });
+      } else {
+        setFailed(true);
+      }
     } finally {
       setBusy(false);
     }
@@ -129,9 +155,11 @@ export function LoginPage() {
   return (
     <div className="mx-auto max-w-md px-4 py-10">
       <h1 className="text-3xl font-extrabold text-ink">Log in</h1>
-      <p className="mt-2 text-sm text-muted">
-        Prototype: any well-formed email and password signs you in to a mock account.
-      </p>
+      {USES_REAL_ACCOUNTS ? null : (
+        <p className="mt-2 text-sm text-muted">
+          Prototype: any well-formed email and password signs you in to a mock account.
+        </p>
+      )}
       <form onSubmit={(e) => void submit(e)} noValidate className="mt-6 flex flex-col gap-4">
         <TextField
           label="Email"

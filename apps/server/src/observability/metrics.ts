@@ -15,6 +15,9 @@ export interface Metrics {
   readonly outboxPending: Gauge;
   readonly outboxOldestPendingSeconds: Gauge;
   readonly arilHeadroom: Gauge;
+  readonly arilRemaining: Gauge<'range'>;
+  readonly arilAllocations: Counter<'kind'>;
+  readonly authOperations: Counter<'operation' | 'outcome'>;
   readonly wsConnections: Gauge;
 }
 
@@ -62,6 +65,24 @@ export function createMetrics(role: string): Metrics {
     arilHeadroom: new Gauge({
       name: 'jingle_aril_ceiling_headroom',
       help: 'committed_ceiling minus the last allocated ARIL counter value',
+      registers: [registry],
+    }),
+    arilRemaining: new Gauge({
+      name: 'jingle_aril_remaining_capacity',
+      help: 'ARIL counter values left before the end of a defined range (OD-01: only the numeric range exists)',
+      labelNames: ['range'],
+      registers: [registry],
+    }),
+    arilAllocations: new Counter({
+      name: 'jingle_aril_allocations_total',
+      help: 'ARIL IDs allocated',
+      labelNames: ['kind'],
+      registers: [registry],
+    }),
+    authOperations: new Counter({
+      name: 'jingle_auth_operations_total',
+      help: 'Identity operations by outcome (never labelled with a user, address or e-mail)',
+      labelNames: ['operation', 'outcome'],
       registers: [registry],
     }),
     wsConnections: new Gauge({

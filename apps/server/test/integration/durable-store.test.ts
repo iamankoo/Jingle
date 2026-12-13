@@ -14,7 +14,7 @@ describe('migrations', () => {
     try {
       const again = await migrate(owner, readMigrations(migrationsDir));
       expect(again.applied).toEqual([]);
-      expect(again.alreadyApplied).toEqual([1, 2, 3]);
+      expect(again.alreadyApplied).toEqual([1, 2, 3, 4, 5, 6]);
     } finally {
       await owner.close();
     }

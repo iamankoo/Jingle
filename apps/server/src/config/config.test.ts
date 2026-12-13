@@ -7,12 +7,14 @@ const devEnv = (extra: Record<string, string> = {}): NodeJS.ProcessEnv => ({
   APP_ENV: 'development',
   DATABASE_PASSWORD: SECRET_VALUE,
   VALKEY_PASSWORD: SECRET_VALUE,
+  KEYED_HASH_SECRET: SECRET_VALUE,
   ...extra,
 });
 
 const files: Record<string, string> = {
   '/run/secrets/db': `${SECRET_VALUE}\n`,
   '/run/secrets/valkey': SECRET_VALUE,
+  '/run/secrets/keyed': SECRET_VALUE,
   '/run/secrets/empty': '',
 };
 const readFile = (path: string): string => {
@@ -32,6 +34,7 @@ const prodEnv = (extra: Record<string, string> = {}): NodeJS.ProcessEnv => ({
   ARIL_LEDGER_PATH: '/var/lib/jingle/ledger',
   DATABASE_PASSWORD_FILE: '/run/secrets/db',
   VALKEY_PASSWORD_FILE: '/run/secrets/valkey',
+  KEYED_HASH_SECRET_FILE: '/run/secrets/keyed',
   ...extra,
 });
 

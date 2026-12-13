@@ -181,7 +181,7 @@ Each journey names the components involved and links to the document with the de
 
 1. The visitor opens the homepage. The Web Client shows the age gate before any platform content ([frontend-architecture.md](frontend-architecture.md)).
 2. **Confirms 18+:** `ConfirmAge` creates an anonymous session with the age-gate flag set, held in a secure, HTTP-only cookie ([authentication.md](authentication.md)). The homepage then shows the headline "Connect with World...", the live online counter, and the Find People and About Jingle Mingle cards.
-3. **Declares under 18:** access is denied. No session with the flag is created. Whether retrying is limited is OD-12.
+3. **Declares under 18:** access is denied. No session with the flag is created. Retry is blocked by a browser-scoped cookie (DBD-71); stronger assurance remains OD-12.
 4. The online counter subscribes to `presence.count` over the real-time connection ([presence-and-notifications.md](presence-and-notifications.md)).
 
 ### J2 — Guest finds a match and calls

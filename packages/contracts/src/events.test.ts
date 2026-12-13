@@ -37,8 +37,12 @@ describe('durable event catalogue', () => {
     }
   });
 
-  it('defines no payload schema in Phase 1 (fields are not guessed)', () => {
-    expect(Object.keys(EVENT_PAYLOAD_SCHEMAS)).toEqual([]);
+  it('defines payload schemas only for the events a finished phase publishes (Phase 3: identity.*, session.revoked)', () => {
+    expect(Object.keys(EVENT_PAYLOAD_SCHEMAS).sort()).toEqual([
+      'identity.created',
+      'identity.promoted',
+      'session.revoked',
+    ]);
   });
 });
 

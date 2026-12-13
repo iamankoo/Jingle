@@ -5,12 +5,12 @@
  * The list must stay identical to the database constraint ck_outbox_events_type
  * (a unit test compares them).
  *
- * The payload field allow-list of each type is NOT defined in Phase 1: no G3 or
- * system-design document fixes the fields, and guessing them is not allowed.
- * Each type's schema is added by the phase that implements its owning module.
- * Until then the outbox writer refuses the type.
+ * The payload field allow-list of each type is defined by the phase that implements
+ * its owning module (no G3 or system-design document fixes the fields, so a phase adds
+ * them with its module). Until then the outbox writer refuses the type. Phase 3 defines
+ * the three identity events below.
  */
-import type { z } from 'zod';
+import { z } from 'zod';
 
 export const DURABLE_EVENT_TYPES = [
   'identity.created',
@@ -94,8 +94,24 @@ export function findForbiddenFields(value: unknown, path = ''): string[] {
 /** A strict object schema per event type; `undefined` means "not yet defined". */
 export type EventPayloadSchemas = Partial<Record<DurableEventType, z.ZodType<Record<string, unknown>>>>;
 
+/** The counter value of the identity, as a decimal string. Never the ARIL ID text; never a client-visible value. */
+const userIdSchema = z.string().regex(/^[1-9][0-9]{0,17}$/);
+
 /**
- * Production payload schemas. Empty in Phase 1 by design (see the header).
- * Phases 3, 4, 8 add the schemas for the events their modules publish.
+ * Production payload schemas. Phase 3 (Identity & Access) defines the identity events;
+ * Phases 4 and 8 add the schemas for the events their modules publish.
+ * Internal Event Bus only: the bus is never exposed to clients (identity-and-aril-id.md §7).
  */
-export const EVENT_PAYLOAD_SCHEMAS: EventPayloadSchemas = {};
+export const EVENT_PAYLOAD_SCHEMAS: EventPayloadSchemas = {
+  // A new identity: a guest, or a registered account created without a guest.
+  'identity.created': z.strictObject({ user_id: userIdSchema, identity_kind: z.enum(['guest', 'registered']) }),
+  // A guest became registered and kept the same identity (DBD-55).
+  'identity.promoted': z.strictObject({ user_id: userIdSchema }),
+  // A guest or registered session ended. `session_id` is the internal row id (never the token).
+  'session.revoked': z.strictObject({
+    user_id: userIdSchema,
+    session_kind: z.enum(['guest', 'registered']),
+    session_id: z.uuid(),
+    reason: z.enum(['logout', 'expired', 'replaced_by_login', 'rotated', 'sanction', 'deletion_requested', 'admin']),
+  }),
+};

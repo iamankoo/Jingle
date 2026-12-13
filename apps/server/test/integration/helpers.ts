@@ -9,6 +9,7 @@ import { createEventBus, type EventBus } from '../../src/infra/bus/event-bus.js'
 import { createDurableStore, type DurableStore } from '../../src/infra/durable/durable-store.js';
 import { migrate, readMigrations } from '../../src/infra/durable/migrate.js';
 import { createEphemeralStore, type EphemeralStore } from '../../src/infra/ephemeral/ephemeral-store.js';
+import { createMemoryEphemeral } from '../support/memory-ephemeral.js';
 
 export const repoRoot = join(import.meta.dirname, '..', '..', '..', '..');
 export const migrationsDir = join(repoRoot, 'apps', 'server', 'migrations');
@@ -84,6 +85,20 @@ export function valkey(name = 'integration'): EphemeralStore {
     tls: false,
     connectionName: name,
   });
+}
+
+/**
+ * The ephemeral store for tests of the identity module: real Valkey, always, in CI.
+ * JINGLE_TEST_EPHEMERAL=memory selects an in-memory double and exists ONLY so a developer without a
+ * Valkey server can run the identity tests locally. It refuses to run when CI is set, so the CI
+ * job can never pass against the double.
+ */
+export function ephemeralForTests(name = 'identity'): EphemeralStore {
+  if (process.env.JINGLE_TEST_EPHEMERAL === 'memory') {
+    if (process.env.CI) throw new Error('JINGLE_TEST_EPHEMERAL=memory is for local runs only; CI must use Valkey');
+    return createMemoryEphemeral();
+  }
+  return valkey(name);
 }
 
 export function bus(store: EphemeralStore): EventBus {

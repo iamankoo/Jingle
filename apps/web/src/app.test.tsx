@@ -76,7 +76,7 @@ describe('Find People flow (2.4)', () => {
     await u.click(input);
     await u.paste('x'.repeat(5000));
     await u.click(screen.getByRole('button', { name: 'Continue' }));
-    expect(await screen.findByText(/up to 30 characters/, { selector: 'p[role=alert]' })).toBeInTheDocument();
+    expect(await screen.findByText(/up to 20 characters/, { selector: 'p[role=alert]' })).toBeInTheDocument();
   });
 
   it('enforces three continents, flags an empty continent, and states preferences are not guarantees', async () => {

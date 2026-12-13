@@ -23,8 +23,19 @@ import type { Observable } from './observable';
 export class ApiError extends Error {
   override readonly name = 'ApiError';
   constructor(
-    readonly code: 'unavailable' | 'forbidden' | 'invalid' | 'wrong_password',
+    readonly code:
+      | 'unavailable'
+      | 'forbidden'
+      | 'invalid'
+      | 'wrong_password'
+      | 'username_taken'
+      | 'email_unavailable'
+      | 'invalid_credentials'
+      | 'throttled'
+      | 'age_blocked',
     message: string,
+    /** Per-field reasons from the server (for example `{ username: 'taken' }`). */
+    readonly fields?: Readonly<Record<string, string>>,
   ) {
     super(message);
   }
@@ -39,6 +50,8 @@ export interface ApiClient {
   getSession(): Promise<SessionInfo>;
   /** ConfirmAge: the user's self-declaration of being 18 or older. It is never verification. */
   confirmAge(): Promise<SessionInfo>;
+  /** The self-declaration of being under 18: the server sets a 24-hour retry deterrent and creates no session. */
+  declareUnderage(): Promise<SessionInfo>;
   createGuestIdentity(username: string): Promise<SessionInfo>;
   register(input: RegistrationInput): Promise<SessionInfo>;
   login(input: LoginInput): Promise<SessionInfo>;

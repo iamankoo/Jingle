@@ -4,6 +4,19 @@ All notable changes to Jingle Mingle. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+### Phase 3: Authentication, Guest Sessions and ARIL Identity (implemented; verified in a Codespace; GitHub Actions run outstanding)
+
+#### Added
+
+- Identity and sessions: server-enforced 18+ declaration, anonymous (Valkey only), guest (PostgreSQL plus cache) and registered sessions with rotation, revocation, CSRF and Origin checks; ARIL allocation with database triggers; registration with guest promotion (same ARIL ID), login with progressive backoff, logout; password recovery stays disabled.
+- Migrations 0004 to 0006; `/v1/session` and `/v1/account` routes; guest-expiry and session-cleanup sweeps; web `HttpApiClient`.
+- Dependencies: `argon2`, `@fastify/cookie`. New secret `KEYED_HASH_SECRET`.
+- Tests: identity unit tests, 57 PostgreSQL and Valkey identity integration tests, a benchmark, and 7 real-backend Playwright tests (`npm run test:e2e:real`); a CI step for them.
+
+#### Fixed
+
+- Dev container: the image tag did not exist (Codespaces fell back to a recovery container); added the `sshd` feature.
+
 ### Phase 2: Frontend Foundation and User Interface (completed and verified in CI, 2026-12-12)
 
 #### Added

@@ -18,7 +18,7 @@ The owner approved G2 with the following decisions. They are the approved techno
 
 1. **Application:** TypeScript; React + Vite; Tailwind CSS, Radix UI and selected shadcn/ui components; HTTP API on Node.js + Fastify; Realtime Gateway on Node.js + `ws`; Background Workers in the same codebase as a separate runtime role; EdgeFlow as the API gateway and HTTP load balancer, within its documented limitations.
 2. **Data:** **PostgreSQL** is the permanent, authoritative system of record. **Valkey is used** for temporary, performance-oriented state (presence, matchmaking queues, temporary connection state, rate limits, session-scoped data) and must never become the permanent source of truth.
-3. **Authentication:** in-house, with vetted primitives: Argon2id; cryptographically secure random session tokens, stored only as hashes; Secure, HttpOnly, appropriately configured SameSite cookies; revocation and rotation; registered sessions persisted in PostgreSQL with temporary caching; guest sessions in temporary storage with expiry. Email policy unchanged (AD-25): no verification or delivery, unique syntactically valid addresses stored as unverified, no email-based reset, no invented alternative recovery.
+3. **Authentication:** in-house, with vetted primitives: Argon2id; cryptographically secure random session tokens, stored only as hashes; Secure, HttpOnly, appropriately configured SameSite cookies; revocation and rotation; registered sessions persisted in PostgreSQL with temporary caching; guest sessions in PostgreSQL with expiry, cached in Valkey (G3, DBD-63). Email policy unchanged (AD-25): no verification or delivery, unique syntactically valid addresses stored as unverified, no email-based reset, no invented alternative recovery.
 4. **Hosting:** **zero-cost-first.** Initial hosting budget target ₹0. Initial capacity target **1,000 total unique users** (registered, guest, active and video-call users together), **not** 1,000 concurrent users. Prefer free tiers and usage-based services; Cloudflare preferred for frontend, DNS and edge services; Render or another compatible free provider may be evaluated for backend services; no mandatory paid VPS; do not assume every component runs on Cloudflare Workers; keep portability. The domain will be bought from Hostinger at deployment time and may use Cloudflare DNS.
 5. **EdgeFlow:** retained. HTTP API gateway only; no WebSocket proxying; no native TLS. Caddy handles TLS and entry routing. HTTP API requests pass through EdgeFlow; WebSocket traffic goes from Caddy straight to the Realtime Gateway; STUN, TURN and media bypass EdgeFlow. Per-IP rate limiting and consistent hashing stay off behind the proxy until trusted-proxy behaviour exists and is verified. EdgeFlow is neither the message bus nor a security boundary.
 6. **WebRTC:** native browser WebRTC; direct peer-to-peer first; STUN; TURN fallback; short-lived, call-scoped TURN credentials; no recording by default; users are clearly told that direct P2P may expose their IP address to the peer; TURN and media stay separate from EdgeFlow.
@@ -431,6 +431,8 @@ Do not assume asynchronous replication can never lose a recent reservation. Keep
 ## 7. Authentication and account email policy
 
 ### 7.1 Authentication implementation review (G2 item)
+
+**Decided by the owner (2026-12-13, DBD-72): a custom Session Manager built on Fastify cookie handling (`@fastify/cookie`). Better Auth is not used.** Dependencies are verified (maintenance, licence, install scripts, `npm audit`) before they are installed. The comparison text below is kept as the record of the G2 requirement.
 Before implementation, compare a maintained authentication library with a small custom session module built on Fastify's cookie handling. Candidates to evaluate include Better Auth, and Fastify session plugins with a custom credential module [verify; Lucia is no longer maintained as a library and is excluded]. The selected option must support:
 - anonymous age-gate sessions (AD-19);
 - guest sessions with a temporary ARIL ID (OD-02);
@@ -444,13 +446,13 @@ Before implementation, compare a maintained authentication library with a small 
 Do not build custom authentication merely because it appears smaller. Use established cryptographic primitives and obtain a security review.
 
 ### 7.2 Passwords and sessions
-- Argon2id password hashing through a maintained Node binding (candidates `argon2`, `@node-rs/argon2` [verify]). Parameters are reviewed periodically. The password policy is OD-21.
+- Argon2id password hashing through a maintained Node binding (candidates `argon2`, `@node-rs/argon2` [verify]). Parameters are reviewed periodically. Password policy (DBD-70): 10 to 128 Unicode code points, no composition rules, a locally bundled common-password list, progressive backoff without hard lockout. Package choice for Phase 3 (verified 2026-12-13): `argon2` (node-argon2, prebuilt binaries) and `@fastify/cookie`; `@node-rs/argon2` is the fallback.
 - Cryptographically random session tokens, with only token hashes stored.
 - CSRF protection and strict `Origin` validation.
 - Login throttling at the HTTP API (per session and per operation) and per source at the entry proxy.
 
 ### 7.3 Email policy (owner decision, AD-25)
-- Registration validates **email syntax** and enforces **uniqueness**. The normalization rule is part of OD-21, recorded at G3.
+- Registration validates **email syntax** and enforces **uniqueness**. The normalization rule (DBD-35) was approved at G3.
 - The address is stored as **unverified**. The system never claims that the user owns or controls it.
 - **No email of any kind is sent:** no verification, reset or notification email. There is no email provider, email adapter or paid email API.
 - **Password recovery by email is unavailable.** Reset operations are not exposed, and no reset tokens are stored.

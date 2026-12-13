@@ -67,6 +67,8 @@ export function checkBoundaries(srcRoot, catalogPath = join(srcRoot, 'modules', 
   const layerOf = new Map(catalog.modules.map((m) => [m.name, m.layer]));
   const tablesOf = new Map(catalog.modules.map((m) => [m.name, new Set(m.tables)]));
   const infraTables = new Set(catalog.infrastructureTables);
+  // Event-type names share the `identity.` spelling of the schema (identity.created); they are not tables.
+  const eventTypes = new Set(catalog.eventTypeNames ?? []);
   const tableRe = new RegExp(`\\b(${catalog.schemas.join('|')})\\.([a-z_][a-z0-9_]*)\\b`, 'g');
   const violations = [];
 
@@ -112,6 +114,7 @@ export function checkBoundaries(srcRoot, catalogPath = join(srcRoot, 'modules', 
     if (from.kind === 'module' || from.kind === 'layer0') {
       for (const m of source.matchAll(tableRe)) {
         const table = `${m[1]}.${m[2]}`;
+        if (eventTypes.has(table)) continue;
         const allowed = from.kind === 'module' ? tablesOf.get(from.module).has(table) : infraTables.has(table);
         if (!allowed) {
           const owner = from.kind === 'module' ? `module "${from.module}"` : 'layer 0';

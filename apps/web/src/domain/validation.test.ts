@@ -24,7 +24,12 @@ describe('email format (UX mirror)', () => {
 });
 
 describe('registration and login validation', () => {
-  const ok = { username: 'sam', email: 'sam@example.com', password: 'secret', confirmPassword: 'secret' };
+  const ok = {
+    username: 'sam',
+    email: 'sam@example.com',
+    password: 'a long enough one',
+    confirmPassword: 'a long enough one',
+  };
   it('accepts a complete form', () => expect(validateRegistration(ok)).toEqual({}));
   it('requires the password confirmation to match', () => {
     expect(validateRegistration({ ...ok, confirmPassword: 'other' }).confirmPassword).toMatch(/do not match/);
@@ -54,8 +59,24 @@ describe('username (limits provisional, OD-03)', () => {
     expect(validateUsername('x'.repeat(LIMITS.usernameMax + 1))).toMatch(/up to/);
     expect(validateUsername('x'.repeat(100_000))).toMatch(/up to/);
   });
-  it('counts characters, not UTF-16 units (emoji)', () => {
-    expect(validateUsername('😀'.repeat(LIMITS.usernameMax))).toBeUndefined();
+  it('counts code points, not UTF-16 units (astral letters)', () => {
+    expect(validateUsername('\u{1D504}'.repeat(LIMITS.usernameMax))).toBeUndefined();
+    expect(validateUsername('\u{1D504}'.repeat(LIMITS.usernameMax + 1))).toMatch(/up to/);
+  });
+  it('mirrors the server: 3 or more characters, letters/numbers/space/_-. only', () => {
+    expect(validateUsername('ab')).toMatch(/at least 3/);
+    expect(validateUsername('bad@name')).toMatch(/Use letters/);
+    expect(validateUsername('emoji😀')).toMatch(/Use letters/);
+    expect(validateUsername('...')).toMatch(/Use letters/);
+    expect(validateUsername('Zoë_Lee-1.0')).toBeUndefined();
+  });
+  it('mirrors the password length rule (10 to 128 code points)', () => {
+    const base = { username: 'sam', email: 'sam@example.com' };
+    const check = (p: string) => validateRegistration({ ...base, password: p, confirmPassword: p }).password;
+    expect(check('123456789')).toMatch(/at least 10/);
+    expect(check('1234567890')).toBeUndefined();
+    expect(check('😀'.repeat(128))).toBeUndefined();
+    expect(check('😀'.repeat(129))).toMatch(/at most 128/);
   });
 });
 

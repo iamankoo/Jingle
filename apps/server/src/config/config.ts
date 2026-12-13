@@ -27,7 +27,7 @@ export class ConfigError extends Error {
 }
 
 /** Secret names. Values never appear in logs, errors or the example file. */
-export const SECRET_NAMES = ['DATABASE_PASSWORD', 'VALKEY_PASSWORD'] as const;
+export const SECRET_NAMES = ['DATABASE_PASSWORD', 'VALKEY_PASSWORD', 'KEYED_HASH_SECRET'] as const;
 export type SecretName = (typeof SECRET_NAMES)[number];
 
 /** The development-only online-count placeholder value (AD-22). */
@@ -36,6 +36,7 @@ export const DEV_ONLINE_COUNT_PLACEHOLDER_VALUE = 100;
 const bool = z.enum(['true', 'false']).transform((v) => v === 'true');
 const port = z.coerce.number().int().min(1).max(65535);
 const ms = (min: number, max: number) => z.coerce.number().int().min(min).max(max);
+const int = (min: number, max: number) => z.coerce.number().int().min(min).max(max);
 
 const EnvSchema = z.object({
   APP_ENV: z.enum(APP_ENVS),
@@ -96,6 +97,38 @@ const EnvSchema = z.object({
 
   ARIL_LEDGER_PATH: z.string().min(1),
 
+  /**
+   * Identity and sessions (Phase 3). Lifetimes are configuration (DBD-37); every
+   * value below is PROVISIONAL until the owner sets it. Cookie "Secure" may be
+   * false only in development and test (plain-HTTP localhost).
+   */
+  SESSION_COOKIE_SECURE: bool,
+  SESSION_ANON_TTL_S: int(60, 31_536_000),
+  SESSION_GUEST_TTL_S: int(60, 31_536_000),
+  SESSION_REGISTERED_IDLE_TTL_S: int(60, 31_536_000),
+  SESSION_REGISTERED_ABSOLUTE_TTL_S: int(60, 31_536_000),
+  SESSION_CACHE_TTL_S: int(1, 3_600),
+  SESSION_TOUCH_INTERVAL_S: int(1, 86_400),
+  SESSION_RETENTION_S: int(0, 31_536_000),
+  /** Retry deterrent after an under-18 declaration (DBD-71): 24 hours. Not age verification. */
+  UNDER18_COOKIE_TTL_S: int(60, 31_536_000),
+
+  /** Argon2id parameters [provisional, reviewed periodically]. Defaults are the OWASP minimum profile. */
+  ARGON2_MEMORY_KIB: int(8, 4_194_304),
+  ARGON2_TIME_COST: int(1, 20),
+  ARGON2_PARALLELISM: int(1, 16),
+  ARGON2_MAX_CONCURRENCY: int(1, 64),
+
+  /** Progressive backoff without hard lockout (DBD-70) and per-source limits [provisional]. */
+  THROTTLE_LOGIN_ACCOUNT_FREE: int(1, 100),
+  THROTTLE_LOGIN_SOURCE_FREE: int(1, 1_000),
+  THROTTLE_BASE_DELAY_S: int(1, 3_600),
+  THROTTLE_MAX_DELAY_S: int(1, 86_400),
+  THROTTLE_FAILURE_WINDOW_S: int(60, 86_400),
+  LIMIT_AGE_PER_SOURCE_10MIN: int(1, 10_000),
+  LIMIT_GUEST_PER_SOURCE_HOUR: int(1, 10_000),
+  LIMIT_REGISTER_PER_SOURCE_HOUR: int(1, 10_000),
+
   DEV_ONLINE_COUNT_PLACEHOLDER: bool,
 });
 
@@ -134,6 +167,30 @@ const CODE_DEFAULTS: Record<string, string> = {
   OUTBOX_MAX_ATTEMPTS: '10',
   DEV_ONLINE_COUNT_PLACEHOLDER: 'false',
   CLIENT_IP_XFF_POSITION: '1',
+  // [provisional, DBD-37] session lifetimes
+  SESSION_COOKIE_SECURE: 'true',
+  SESSION_ANON_TTL_S: '86400',
+  SESSION_GUEST_TTL_S: '86400',
+  SESSION_REGISTERED_IDLE_TTL_S: '604800',
+  SESSION_REGISTERED_ABSOLUTE_TTL_S: '2592000',
+  SESSION_CACHE_TTL_S: '300',
+  SESSION_TOUCH_INTERVAL_S: '300',
+  SESSION_RETENTION_S: '86400',
+  UNDER18_COOKIE_TTL_S: '86400',
+  // [provisional] OWASP minimum Argon2id profile; benchmark before launch
+  ARGON2_MEMORY_KIB: '19456',
+  ARGON2_TIME_COST: '2',
+  ARGON2_PARALLELISM: '1',
+  ARGON2_MAX_CONCURRENCY: '4',
+  // [provisional] DBD-70
+  THROTTLE_LOGIN_ACCOUNT_FREE: '5',
+  THROTTLE_LOGIN_SOURCE_FREE: '20',
+  THROTTLE_BASE_DELAY_S: '2',
+  THROTTLE_MAX_DELAY_S: '900',
+  THROTTLE_FAILURE_WINDOW_S: '900',
+  LIMIT_AGE_PER_SOURCE_10MIN: '30',
+  LIMIT_GUEST_PER_SOURCE_HOUR: '20',
+  LIMIT_REGISTER_PER_SOURCE_HOUR: '10',
 };
 
 const PROFILE_DEFAULTS: Record<AppEnv, Record<string, string>> = {
@@ -147,8 +204,9 @@ const PROFILE_DEFAULTS: Record<AppEnv, Record<string, string>> = {
     DATABASE_SSL: 'disable',
     VALKEY_TLS: 'false',
     CLIENT_IP_XFF_POSITION: '0',
-    PUBLIC_ORIGINS: 'http://localhost:5173',
+    PUBLIC_ORIGINS: 'http://localhost:5173,http://127.0.0.1:5173',
     ARIL_LEDGER_PATH: '.data/aril-ledger.jsonl',
+    SESSION_COOKIE_SECURE: 'false',
   },
   test: {
     DATABASE_HOST: '127.0.0.1',
@@ -162,6 +220,7 @@ const PROFILE_DEFAULTS: Record<AppEnv, Record<string, string>> = {
     CLIENT_IP_XFF_POSITION: '0',
     PUBLIC_ORIGINS: 'http://localhost:5173',
     ARIL_LEDGER_PATH: '.data/aril-ledger.test.jsonl',
+    SESSION_COOKIE_SECURE: 'false',
   },
   staging: {},
   production: {},
@@ -254,9 +313,19 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, options: LoadOp
 /** Rules that depend on the profile (the AD-22 placeholder guard runs earlier, in loadConfig). */
 function profileGuards(c: EnvValues): string[] {
   const problems: string[] = [];
+  if (c.SESSION_REGISTERED_IDLE_TTL_S > c.SESSION_REGISTERED_ABSOLUTE_TTL_S) {
+    problems.push('SESSION_REGISTERED_IDLE_TTL_S: must not exceed SESSION_REGISTERED_ABSOLUTE_TTL_S');
+  }
+  if (c.THROTTLE_BASE_DELAY_S > c.THROTTLE_MAX_DELAY_S) {
+    problems.push('THROTTLE_BASE_DELAY_S: must not exceed THROTTLE_MAX_DELAY_S');
+  }
   if (c.APP_ENV === 'staging' || c.APP_ENV === 'production') {
     if (c.DATABASE_SSL === 'disable') problems.push(`DATABASE_SSL: must not be "disable" in ${c.APP_ENV}`);
     if (!c.VALKEY_TLS) problems.push(`VALKEY_TLS: must be true in ${c.APP_ENV}`);
+    if (!c.SESSION_COOKIE_SECURE) problems.push(`SESSION_COOKIE_SECURE: must be true in ${c.APP_ENV}`);
+    if (c.ARGON2_MEMORY_KIB < 19_456 || c.ARGON2_TIME_COST < 2) {
+      problems.push(`ARGON2_MEMORY_KIB/ARGON2_TIME_COST: below the minimum Argon2id profile in ${c.APP_ENV}`);
+    }
     if (c.PUBLIC_ORIGINS.length === 0) problems.push('PUBLIC_ORIGINS: required');
     for (const origin of c.PUBLIC_ORIGINS) {
       if (!origin.startsWith('https://')) problems.push(`PUBLIC_ORIGINS: every origin must use https in ${c.APP_ENV}`);

@@ -87,6 +87,7 @@ Owner: Identity & Access.
 | `session:page:<pageSessionId>:recent` | Hash | Field = recent-entry reference (random), value = peer `user_id` | Same as its page session | As above |
 | `session:pages:<userId>` | Set | The user's live page-session IDs | Longest page-session TTL | Logout cannot find stale page sessions; they expire by TTL |
 
+- **Phase 3 implementation notes:** session values are stored as JSON strings (not Valkey hashes); keys use `<tokenHash>` = lowercase hex SHA-256 and the kinds `anon`, `guest`, `reg`. Viewer-bound opaque references use `session:ref:<scope>:<sha256hex>`. Abuse limits use `rate_limit:*` keys named by HMAC-keyed hashes (DBD-54), never by raw addresses or e-mails. The page-session keys above are not implemented yet (Phase 5).
 - **Revocation:** a revoked or rotated session's cache key is deleted after the PostgreSQL commit and `session.revoked` is published. If the delete fails, the cache TTL bounds the window, and the outbox event retries it. Sensitive operations (deletion, staff actions) always re-read PostgreSQL.
 - **Recent-entry references (AD-15):** issued only for calls that reached `active`, bound to `(viewer, page session)`. Logout or account switch deletes every `session:page:*` key listed in `session:pages:<userId>`.
 - Guests' preferences live only here, never in PostgreSQL ([postgresql-schema.md §2.5](postgresql-schema.md#25-identityguest_sessions)).

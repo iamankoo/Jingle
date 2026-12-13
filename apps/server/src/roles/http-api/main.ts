@@ -4,12 +4,45 @@
  * also sets the instance to `draining`), then in-flight requests finish.
  */
 import { buildHttpApi } from '../../http/app.js';
+import { wakeDispatchers } from '../../infra/outbox/outbox-writer.js';
+import {
+  createArgon2Hasher,
+  createIdentityService,
+  createKeyedHash,
+  policyFromConfig,
+} from '../../modules/identity-access/index.js';
 import { closeServer, Readiness, runRole, startOpsServer } from '../runtime.js';
 
 await runRole('http-api', async (deps) => {
-  const { config, logger, metrics } = deps;
+  const { config, logger, metrics, durable, ephemeral, bus } = deps;
   const readiness = new Readiness('http-api', deps);
-  const app = await buildHttpApi({ config, logger, metrics, readiness });
+  const service = createIdentityService({
+    durable,
+    ephemeral,
+    policy: policyFromConfig(config),
+    hasher: createArgon2Hasher({
+      memoryKiB: config.ARGON2_MEMORY_KIB,
+      timeCost: config.ARGON2_TIME_COST,
+      parallelism: config.ARGON2_PARALLELISM,
+      maxConcurrency: config.ARGON2_MAX_CONCURRENCY,
+    }),
+    keyedHash: createKeyedHash(config.secrets.KEYED_HASH_SECRET),
+    logger,
+    metrics,
+    wakeOutbox: () => wakeDispatchers(bus),
+  });
+  const app = await buildHttpApi({
+    config,
+    logger,
+    metrics,
+    readiness,
+    identity: {
+      service,
+      durable,
+      cookieSecure: config.SESSION_COOKIE_SECURE,
+      under18CookieTtlS: config.UNDER18_COOKIE_TTL_S,
+    },
+  });
   await app.listen({ host: config.HTTP_API_HOST, port: config.HTTP_API_PORT });
   const ops = await startOpsServer(config.OPS_HOST, config.HTTP_API_OPS_PORT, readiness, metrics);
   return {

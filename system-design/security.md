@@ -57,9 +57,9 @@ The peer is **untrusted**: it is a stranger. Anything that reaches the peer (med
 
 | Threat | Control | Detail |
 |---|---|---|
-| Underage access | Server-enforced age-gate flag (AD-19); age assurance evaluated before launch (OD-12); underage reports prioritized | [authentication.md](authentication.md) |
-| Account takeover (credential stuffing, brute force) | Memory-hard password hashing, per-account and per-source throttling, breached-password checks (OD-21), session rotation | [authentication.md](authentication.md) |
-| Email squatting through no verification | Emails stored as unverified and never treated as proof of ownership. No email is sent, and email-based reset and recovery are disabled (AD-25), so a squatted address cannot be used to reach an account. Remaining effects (the real owner cannot register; no recovery) are OD-21 and OD-34. | [authentication.md](authentication.md) |
+| Underage access | Server-enforced age-gate flag (AD-19); a 24-hour browser-scoped cookie deters retry after an under-18 declaration (DBD-71); stronger age assurance is evaluated before launch (OD-12); underage reports prioritized | [authentication.md](authentication.md) |
+| Account takeover (credential stuffing, brute force) | Memory-hard password hashing, per-account and per-source progressive backoff without hard lockout, a local common-password list (DBD-70), session rotation | [authentication.md](authentication.md) |
+| Email squatting through no verification | Emails stored as unverified and never treated as proof of ownership. No email is sent, and email-based reset and recovery are disabled (AD-25), so a squatted address cannot be used to reach an account. Remaining effects (the real owner cannot register; no recovery) are accepted for the initial release (DBD-70) and OD-34. | [authentication.md](authentication.md) |
 | Account takeover through account recovery | No recovery path exists in the initial release (AD-25). Any future method needs a security review and owner approval (OD-34). | [authentication.md](authentication.md) |
 | Session hijacking or fixation | Secure, HTTP-only, same-site cookies; rotation on privilege change; revocation propagated to all connections | [authentication.md](authentication.md) |
 | Cross-site request forgery | Same-site cookies plus CSRF tokens on state-changing HTTP; WebSocket origin check | [realtime-communication.md](realtime-communication.md) |
@@ -156,7 +156,7 @@ AD-04, AD-08, AD-09, AD-10, AD-11, AD-12, AD-14, AD-17, AD-18, AD-19, AD-20, AD-
 
 ## 13. Open Questions
 
-OD-08, OD-11, OD-12, OD-14, OD-18, OD-21, OD-26, OD-31, OD-34, OD-35, OD-36, OD-38.
+OD-08, OD-11, OD-12, OD-14, OD-18, OD-21 (future email verification only), OD-26, OD-31, OD-34, OD-35, OD-36, OD-38.
 
 ## 14. Implementation Status
 

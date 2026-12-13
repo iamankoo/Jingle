@@ -47,8 +47,8 @@ stateDiagram-v2
 
 | Kind | Has age flag | Has username | Has ARIL ID | Storage of the session record |
 |---|---|---|---|---|
-| Anonymous | Yes | No | No | Ephemeral State Store |
-| Guest | Yes | Yes | Yes, temporary | Ephemeral State Store, plus the durable ARIL allocation (OD-02) |
+| Anonymous | Yes | No | No | Ephemeral State Store only (`session:anon:*`); no PostgreSQL row |
+| Guest | Yes | Yes | Yes, temporary | **PostgreSQL `identity.guest_sessions` (authoritative, with `expires_at`), cached in Valkey `session:guest:*`**; the identity is an `identity.users` row (G3, DBD-63, C-6) |
 | Registered | Yes | Yes | Yes, permanent | Durable Store, with a cache in the Ephemeral State Store |
 
 A logout returns the browser to an anonymous session that keeps the age-gate flag, so the age gate is not repeated within the same browser session. Whether the guest username is kept after logout is part of OD-03.
@@ -131,11 +131,13 @@ The steps below are the **reserved design**. They may be enabled only after the 
 
 ## 9. Security and Privacy Considerations
 
-- **Age gate:** described in UI, documentation and legal text as a **self-declaration**, never as verification. Age-assurance safeguards are evaluated before public launch (OD-12).
+- **Age gate:** described in UI, documentation and legal text as a **self-declaration**, never as verification. After an under-18 declaration, a browser-scoped cookie blocks retry (owner decision, DBD-71); no IP address or fingerprint is used. Stronger age-assurance safeguards are evaluated before public launch (OD-12).
 - **Passwords:** hashed with a modern, memory-hard, salted password-hashing function, with parameters reviewed periodically. Never logged, never returned.
 - **Account enumeration:** registration and login give responses that do not reveal whether an email exists, as far as practical. Because emails are unique, a duplicate email at registration needs a careful message (OD-21).
 - **Unverified email (F-11, AD-25):** a person could register with someone else's address. No email is ever sent to that address, and the address never authorizes recovery, so it cannot be used to reach the account. Remaining effects: the real owner cannot register with that address (uniqueness), and nobody can recover a forgotten password (OD-21, OD-34).
-- **Brute force:** progressive backoff per account and per source. The lockout policy is OD-21.
+- **Brute force:** progressive backoff per account and per source, with no hard account lockout (owner decision, DBD-70).
+- **Passwords:** 10 to 128 characters, no composition rules, checked against a locally bundled common-password list (DBD-70).
+- **Usernames:** unique among registered accounts, case-insensitive; guests may repeat (DBD-69).
 - **Cookies:** secure, HTTP-only, same-site, scoped to the user-facing origin. CSRF protection applies to state-changing requests.
 - The session record stores the ARIL ID server-side only. `GetSession` never returns it (AD-04).
 
@@ -145,7 +147,7 @@ The steps below are the **reserved design**. They may be enabled only after the 
 |---|---|
 | ARIL allocation fails | Registration or guest creation fails cleanly. No partial account (one transaction). |
 | Email delivery down | Not applicable in the initial release: no email is sent (AD-25). |
-| Ephemeral store loss | Anonymous and guest sessions are lost. Users repeat the age gate and the username prompt. Registered sessions are rebuilt from the durable record. |
+| Ephemeral store loss | Anonymous sessions are lost, and those users repeat the age gate. Guest and registered sessions are rebuilt from their durable records; guest preferences, which live only in Valkey, are lost. |
 | Concurrent registration with the same email or username | Durable uniqueness constraints decide. The loser gets a validation error. |
 | Reset token replay | Not applicable while reset is disabled. In the reserved design, it is rejected by the used flag, and consuming a token and setting the password is atomic. |
 
@@ -165,7 +167,7 @@ AD-04, AD-19, AD-25. In addition:
 
 ## 13. Open Questions
 
-OD-02 (guest identity promotion), OD-03 (username uniqueness and carry-over collisions), OD-12 (age assurance, retry after denial), OD-19 (restoration authentication), OD-21 (password policy, lockout, email normalization, squatting effects, future verification), OD-34 (account recovery while email is unverified).
+Decided: OD-02 (DBD-55), OD-03 (DBD-69), OD-21 (DBD-70), and the Phase 3 retry rule of OD-12 (DBD-71). Still open: OD-12 (stronger age assurance), OD-19 (restoration authentication), OD-21 (future email verification only), OD-34 (account recovery while email is unverified).
 
 ## 14. Implementation Status
 

@@ -42,7 +42,7 @@ This file is the single roadmap for building Jingle Mingle. It splits the work i
 
 - **Finalized:** the product requirements baseline (sections 3.1–3.13 in [architecture.md](architecture.md)) and the architectural decisions AD-01 … AD-26. AD-26 (2026-12-11, owner decision) makes the Edge Gateway two layers: an entry proxy, and the HTTP API gateway EdgeFlow, one instance from launch, for HTTP API traffic only. AD-25 (2026-12-11, owner decision) means the 3.2 recovery item, "password recovery by a time-limited, single-use reset link", is **not delivered in the initial release**: email is unverified, and email-based reset and recovery are disabled.
 - **Pending:** the formal owner approval of the architecture baseline (gate G0), the database design (gate G3; the technology stack was approved at G2 on 2026-12-11), and the open decisions listed per phase below (including OD-34, account recovery, and OD-35 … OD-38 on the entry proxy and EdgeFlow).
-- **Implementation progress:** Phase 1 completed and verified in CI (2026-12-11); the code is on `main` of `github.com/iamankoo/Jingle`. Phase 2 completed and verified in CI (2026-12-12). Phase 3 has not started.
+- **Implementation progress:** Phase 1 completed and verified in CI (2026-12-11); the code is on `main` of `github.com/iamankoo/Jingle`. Phase 2 completed and verified in CI (2026-12-12). Phase 3 is implemented but not yet verified (see its record).
 
 ### 1.3 Naming rules used in this roadmap
 
@@ -584,8 +584,22 @@ All nine tasks (2.1 to 2.9) are implemented, in order, with mock data only. Evid
 
 ## Phase 3 — Authentication, Guest Sessions and ARIL Identity
 
-**Status:** Not Started · **Started:** — · **Completed:** —
+**Status:** Implemented and verified in a GitHub Codespace (2026-12-13); the GitHub Actions run on the pushed commit is still outstanding, so it is NOT marked complete · **Started:** 2026-12-13 · **Completed:** —
 
+> **Implementation and verification record (2026-12-13, uncommitted work, run in Codespace `jingle-phase3b` on 4 cores).**
+>
+> **Built:** migrations 0004 to 0006; the identity-access module (ARIL encoding that refuses past `ARIL99999999`, Argon2id, session store, throttle, guests, registration with guest promotion through a `RegistrationHook`, login, logout, sweeps); HTTP routes `GET /v1/session`, `POST /v1/session/age|guest`, `POST /v1/account/register|login|logout`; worker sweeps and ARIL metrics; web `HttpApiClient` (`JINGLE_PUBLIC_API_MODE=real`, Vite proxy `/v1` to EdgeFlow `/proxy/api`); client validation mirrors the server.
+>
+> **Evidence (actual results):** clean-database migrations 1 to 6 applied; `npm run ci` (format, lint, typecheck, boundaries, 323 unit tests, build) passed; `npm audit` 0 vulnerabilities; PostgreSQL and Valkey integration project 113 of 113 passed (8 files, including 57 identity tests and the benchmark); Phase 2 Playwright 23 of 23 passed; real-backend Playwright 7 of 7 passed (browser, EdgeFlow, HTTP API, PostgreSQL, Valkey); `dev:reset` and the one-command `npm run dev` start and clean stop through EdgeFlow passed.
+>
+> **Benchmarks (Codespace, 4 cores; indicative only):** Argon2id m=19456 KiB, t=2, p=1: hash p50 20 ms (p95 31 ms), verify p50 20 ms (p95 32 ms), about 125 verifications per second at concurrency 4. ARIL allocation (nextval, insert, triggers) with 20 writers: about 1,480 identities per second, p50 12 ms, p95 21 ms, p99 32 ms. Results are written to `.data/perf-baseline-identity.json`. The Argon2 profile and all session and throttle values stay PROVISIONAL until measured on production hardware.
+>
+> **Defects found by running it for real, and fixed:** `.devcontainer/devcontainer.json` pinned a non-existent image tag (`javascript-node:1-24-bookworm`), so a Codespace fell back to a bare Alpine recovery container; it now uses `5-24-bookworm`, and the `sshd` feature was added so `gh codespace ssh` and `gh codespace cp` work. Integration test fixes: parameter typing, cache-versus-database expiry, per-run source addresses.
+>
+> **Not verified (honest gaps):** the GitHub Actions workflow has not run (nothing is pushed); the new CI step for the real-backend browser tests is therefore untested in Actions; no load test beyond the numbers above; no production-hardware benchmark.
+>
+> **For the owner (decisions and risks):** a username must contain a letter or number (added rule); trigger `trg_users_transitions` (added); default visibility `invisible` is provisional (OD-14); new secret `KEYED_HASH_SECRET`; `GetSession` reads the username from PostgreSQL; per-account backoff lets an attacker delay a victim's logins (the accepted price of no hard lockout); **ARIL ceiling headroom is 1,000 per block and the worker checks every 5 s, so a burst of more than about 500 new identities within 5 s is refused with 503 until the ceiling is extended: tune block size and check interval before launch**; startup race: EdgeFlow can exit if PostgreSQL restarts during first initialisation (rerun `npm run dev:deps`).
+>
 ### A. Phase overview
 
 - **Purpose:** implement the Identity & Access module: the server-enforced age gate, anonymous, guest and registered sessions, registration, login, logout, the email policy of AD-25 (password reset disabled), the ARIL allocator and the opaque reference service.
@@ -599,15 +613,15 @@ All nine tasks (2.1 to 2.9) are implemented, in order, with mock data only. Evid
 - **Architecture:** AD-04, AD-05, AD-19, AD-21 (tombstones), AD-25 (unverified email; reset disabled).
 - **Technology:** in-house authentication with vetted primitives (Argon2id, random session tokens stored as hashes), approved at G2 on 2026-12-11 ([techstack.md](techstack.md)).
 - **External:** none. No email delivery in the initial release (AD-25).
-- **Blocking decisions:** OD-02 (guest ARIL allocation and promotion), OD-03 (username rules), OD-21 (the parts still open: password policy, lockout, email normalization, duplicate-email message). **Non-blocking:** OD-43 (accounts and privileged roles on the reserved ARIL IDs `ARIL00000001` … `ARIL00000010`); until it is decided, Phase 3 creates no account on a reserved ID and its trigger `trg_users_reserved_ids` refuses them.
-- **Non-blocking:** OD-01 (only blocks allocation beyond the numeric range; the allocator must refuse rather than guess); OD-12 (retry after an under-18 declaration); OD-34 (account recovery; reset stays disabled until it is decided).
+- **Blocking decisions: all resolved by the owner.** OD-02 (DBD-55), OD-03 (DBD-69), OD-21 (DBD-70). **Non-blocking:** OD-43 (accounts and privileged roles on the reserved ARIL IDs `ARIL00000001` … `ARIL00000010`), deferred again on 2026-12-13; Phase 3 creates no account on a reserved ID and its trigger `trg_users_reserved_ids` refuses them.
+- **Non-blocking:** OD-01 (only blocks allocation beyond the numeric range; the allocator must refuse rather than guess); OD-12 (Phase 3 retry rule decided, DBD-71; stronger assurance deferred); OD-34 (account recovery; reset stays disabled).
 
 ### C. Detailed implementation tasks
 
 **3.1 Server-enforced age gate (`ConfirmAge`)**
 - **What:** create an anonymous session with the age-gate flag after an 18+ declaration. Make every other operation (and, in Phase 5, the WebSocket handshake) require the flag.
 - **Why:** AD-19 and product requirement 3.1.
-- **Behavior:** without the flag, every protected operation is refused. An under-18 declaration creates no flagged session. Retry handling follows OD-12 once decided.
+- **Behavior:** without the flag, every protected operation is refused. An under-18 declaration creates no flagged session. After an under-18 declaration a persistent browser-scoped cookie (24 hours) blocks retry (DBD-71); no IP or fingerprinting.
 - **Interactions:** `ConfirmAge`, `GetSession`.
 - **Security:** the only stored data is the declaration and its timestamp. The wording is self-declaration everywhere.
 
@@ -634,7 +648,7 @@ All nine tasks (2.1 to 2.9) are implemented, in order, with mock data only. Evid
 - **Behavior:** the username is reused for the session without prompting again. Validation follows OD-03.
 
 **3.6 Registration, login and logout**
-- **What:** `Register` (username, email, password, confirmation; email syntax validation; email uniqueness per the rule in `database.md`; email stored as unverified per AD-25; password policy per OD-21), with the guest username carried over and guest-to-registered migration per OD-02; `Login` with email and password; `Logout`; memory-hard password hashing; per-account and per-source throttling.
+- **What:** `Register` (username, email, password, confirmation; email syntax validation; email uniqueness per the normalization rule DBD-35 in `database-decisions.md`; email stored as unverified per AD-25; password policy per OD-21), with the guest username carried over and guest-to-registered migration per OD-02; `Login` with email and password; `Logout`; memory-hard password hashing; per-account and per-source throttling.
 - **Why:** product requirement 3.2.
 - **Behavior:** session rotation on login and registration; account-switch signal to the client so Recent Users are cleared (AD-15); responses that do not reveal whether an email exists, as far as practical.
 - **Security:** passwords are never logged or returned; brute-force protection; the email is never treated as proof of ownership (AD-25).
@@ -693,8 +707,8 @@ The Identity & Access module (age gate, sessions, guest identities, registration
 
 ### H. Risks and unresolved decisions
 
-- **Blocking:** OD-02, OD-03, OD-21.
-- **Open:** OD-01 (continuation), OD-12 (retry policy), OD-19 (restoration authentication, used in Phase 4), OD-34 (account recovery).
+- **Blocking:** none remaining (OD-02, OD-03, OD-21 decided; see DBD-55, DBD-69, DBD-70).
+- **Open:** OD-01 (continuation), OD-12 (stronger age assurance), OD-19 (restoration authentication, used in Phase 4), OD-34 (account recovery).
 - **Risk:** email squatting without verification (F-11). Account access is protected by AD-25, but a squatted address blocks its real owner from registering (OD-21, before launch).
 - **Risk:** users who forget their password cannot recover their account (OD-34). The owner must review this before launch.
 - **Risk:** guest traffic consumes IDs permanently (OD-02). Monitor capacity.

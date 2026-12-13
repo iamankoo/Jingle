@@ -37,6 +37,8 @@ export type Identity =
 
 export interface SessionInfo {
   readonly ageConfirmed: boolean;
+  /** True while the browser's under-18 retry deterrent is active (DBD-71). */
+  readonly ageBlocked?: boolean;
   readonly identity: Identity;
 }
 

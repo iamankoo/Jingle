@@ -99,6 +99,28 @@ jobs:
       - run: npm run test:integration
       - name: reset local data and re-apply migrations (dev:reset, task 1.10)
         run: npm run dev:reset
+      - name: real-backend browser tests (Phase 3, web through EdgeFlow to the API, PostgreSQL and Valkey)
+        env:
+          APP_ENV: development
+          PUBLIC_ORIGINS: http://127.0.0.1:4173
+          LIMIT_REGISTER_PER_SOURCE_HOUR: '500'
+          LIMIT_GUEST_PER_SOURCE_HOUR: '500'
+          LIMIT_AGE_PER_SOURCE_10MIN: '500'
+        run: |
+          npx playwright install --with-deps chromium
+          npm run dev > dev-real.log 2>&1 &
+          dev_pid=$!
+          ok=0
+          for i in $(seq 1 120); do
+            if curl -fsS http://127.0.0.1:8080/proxy/api/v1/session 2>/dev/null | grep -q ageConfirmed; then ok=1; break; fi
+            sleep 2
+          done
+          if [ "$ok" != 1 ]; then echo "API never became reachable through EdgeFlow"; tail -n 80 dev-real.log; kill -TERM "$dev_pid" || true; exit 1; fi
+          status=0
+          npm run test:e2e:real || status=$?
+          kill -INT "$dev_pid" || true
+          timeout 40 tail --pid="$dev_pid" -f /dev/null || true
+          exit $status
       - name: one-command start (npm run dev) serves the API through EdgeFlow, then stops cleanly (task 1.10)
         env:
           APP_ENV: development

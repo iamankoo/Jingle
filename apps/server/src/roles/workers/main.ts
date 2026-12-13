@@ -4,17 +4,29 @@
  *  - the outbox dispatcher (AD-16), with no handlers yet: modules register theirs
  *    in their phases, and events of types without handlers are marked dispatched;
  *  - the ARIL ceiling extension (DBD-62), with the development file ledger;
- *  - the Valkey store-epoch reset detector (valkey-design.md §9).
+ *  - the Valkey store-epoch reset detector (valkey-design.md §9);
+ *  - guest-session expiry and ended-session cleanup (Phase 3; postgresql-schema.md §2.4, §2.5).
  * Correctness never depends on worker exclusivity (AD-23): every loop is safe to
  * run on several instances at once.
  */
-import { checkReservedIds, extendCeilingIfNeeded, readCeilingState } from '../../modules/identity-access/index.js';
+import {
+  checkReservedIds,
+  createArgon2Hasher,
+  createIdentityService,
+  createKeyedHash,
+  extendCeilingIfNeeded,
+  policyFromConfig,
+  readCeilingState,
+  remainingNumericCapacity,
+} from '../../modules/identity-access/index.js';
 import { createFileLedger } from '../../infra/aril-ledger/file-ledger.js';
 import { errorClass, OutboxDispatcher } from '../../infra/outbox/outbox-dispatcher.js';
 import { closeServer, Readiness, runRole, startOpsServer } from '../runtime.js';
 
 const ARIL_CHECK_INTERVAL_MS = 5_000;
 const EPOCH_CHECK_INTERVAL_MS = 10_000;
+const GUEST_SWEEP_INTERVAL_MS = 30_000;
+const SESSION_SWEEP_INTERVAL_MS = 600_000;
 
 function every(intervalMs: number, task: () => Promise<void>): { stop(): Promise<void> } {
   let running = true;
@@ -70,9 +82,36 @@ await runRole('workers', async (deps) => {
       if (outcome.kind === 'exhausted') logger.error('ARIL counter range exhausted (OD-01)');
       const state = await readCeilingState(durable);
       metrics.arilHeadroom.set(state.committedCeiling - state.lastAllocated);
+      metrics.arilRemaining.set({ range: 'numeric' }, remainingNumericCapacity(state.lastAllocated));
     } catch (error) {
       // Alert condition: allocation continues inside the headroom, then refuses (fail closed).
       logger.error({ error: errorClass(error) }, 'ARIL ceiling extension failed');
+    }
+  });
+
+  // Identity sweeps: idempotent, safe on several instances at once (AD-23). The hasher is never used here.
+  const identity = createIdentityService({
+    durable,
+    ephemeral,
+    policy: policyFromConfig(config),
+    hasher: createArgon2Hasher({ memoryKiB: 8, timeCost: 1, parallelism: 1, maxConcurrency: 1 }),
+    keyedHash: createKeyedHash(config.secrets.KEYED_HASH_SECRET),
+    logger,
+    metrics,
+  });
+  const guests = every(GUEST_SWEEP_INTERVAL_MS, async () => {
+    try {
+      const result = await identity.sweepGuests();
+      if (result.retired > 0) logger.info({ retired: result.retired }, 'expired guest identities retired');
+    } catch (error) {
+      logger.error({ error: errorClass(error) }, 'guest expiry sweep failed');
+    }
+  });
+  const endedSessions = every(SESSION_SWEEP_INTERVAL_MS, async () => {
+    try {
+      await identity.sweepSessions();
+    } catch (error) {
+      logger.error({ error: errorClass(error) }, 'ended-session cleanup failed');
     }
   });
 
@@ -93,7 +132,7 @@ await runRole('workers', async (deps) => {
   return {
     async stop() {
       readiness.startDraining();
-      await Promise.all([dispatcher.stop(), aril.stop(), epoch.stop()]);
+      await Promise.all([dispatcher.stop(), aril.stop(), epoch.stop(), guests.stop(), endedSessions.stop()]);
       await closeServer(ops);
     },
   };

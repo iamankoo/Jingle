@@ -13,7 +13,7 @@ export function useSessionActions() {
     try {
       const session = await api.getSession();
       setIdentity(session.identity);
-      setPhase(session.ageConfirmed ? 'ready' : 'needs-age');
+      setPhase(session.ageBlocked ? 'underage' : session.ageConfirmed ? 'ready' : 'needs-age');
       if (session.ageConfirmed) realtime.connect();
     } catch {
       setPhase('error');
@@ -33,7 +33,11 @@ export function useSessionActions() {
   }, [api, realtime, setIdentity, setPhase]);
 
   /** Declaring under 18 shows the denial message and no platform content. Nothing is requested or stored. */
-  const declareUnderage = useCallback(() => setPhase('underage'), [setPhase]);
+  const declareUnderage = useCallback(() => {
+    setPhase('underage');
+    // The server records the deterrent; a failure must not change what the user sees.
+    api.declareUnderage().catch(() => undefined);
+  }, [api, setPhase]);
 
   const logout = useCallback(async () => {
     const session = await api.logout();

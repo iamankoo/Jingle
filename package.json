@@ -30,7 +30,8 @@
     "db:migrate": "node tools/run-with-env.mjs npm run migrate --workspace @jingle/server",
     "edgeflow:registry": "node tools/edgeflow-registry.mjs",
     "dev:secrets": "node tools/dev-secrets.mjs",
-    "test:e2e": "npm run test:e2e -w @jingle/web"
+    "test:e2e": "npm run test:e2e -w @jingle/web",
+    "test:e2e:real": "npm run test:e2e:real -w @jingle/web"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",

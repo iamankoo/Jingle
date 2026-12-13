@@ -52,7 +52,7 @@ The **Profile & Preferences** module owns what a user says about themselves and 
 ## 6. Data Flow
 
 1. A guest gives a username on the first Find People. It is stored in the guest session and reused until the session ends.
-2. On registration the username is carried over (OD-03 decides how collisions are handled). Guest enhancement and matchmaking preferences may be carried over in the same step.
+2. On registration the username is carried over (a name already taken by a registered account must be changed by the user, DBD-69). Guest enhancement and matchmaking preferences may be carried over in the same step.
 3. A visibility change writes durably plus an outbox event. Presence reacts within seconds (AD-16).
 
 ## 7. API / Event Boundaries
@@ -69,7 +69,7 @@ The **Profile & Preferences** module owns what a user says about themselves and 
 
 - Self-declared gender, languages and location are sensitive and **unverified**. They are used only for matching, never displayed as facts, and are subject to the retention rules in [data-lifecycle.md](data-lifecycle.md).
 - The public projection is allow-listed. New fields are hidden unless explicitly added.
-- Usernames can be used for impersonation, a report category. Username rules are OD-03.
+- Usernames can be used for impersonation, a report category. Username rules are decided (DBD-69): unique among registered accounts, case-insensitive, 3 to 20 characters. Profanity filtering is deferred.
 
 ## 10. Failure Handling
 
@@ -89,7 +89,7 @@ AD-04, AD-16. In addition:
 
 ## 13. Open Questions
 
-OD-03, OD-04, OD-05, OD-14 (default visibility and eligibility), OD-15, OD-22.
+OD-04, OD-05, OD-14 (default visibility and eligibility), OD-15, OD-22. (OD-03 is decided, DBD-69; profanity filtering is deferred.)
 
 ## 14. Implementation Status
 

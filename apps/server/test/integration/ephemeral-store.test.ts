@@ -32,6 +32,28 @@ describe('TTL keys', () => {
   });
 });
 
+describe('atomic counter with a TTL (incr)', () => {
+  it('counts atomically, sets the TTL only when it creates the counter, and expires', async () => {
+    const key = `${run}:incr`;
+    expect(await store.incr(key, 700)).toBe(1);
+    const firstTtl = await store.pttl(key);
+    expect(firstTtl).toBeGreaterThan(0);
+    await sleep(200);
+    expect(await store.incr(key, 60_000)).toBe(2); // a later increment must NOT extend the window
+    expect(await store.pttl(key)).toBeLessThanOrEqual(firstTtl);
+    await sleep(700);
+    expect(await store.get(key)).toBeNull();
+    expect(await store.incr(key, 700)).toBe(1); // a new window starts at 1
+  });
+
+  it('never loses an increment under contention', async () => {
+    const key = `${run}:incr-race`;
+    const results = await Promise.all(Array.from({ length: 50 }, () => store.incr(key, 30_000)));
+    expect([...results].sort((a, b) => a - b)).toEqual(Array.from({ length: 50 }, (_, i) => i + 1));
+    await expect(store.incr(key, 0)).rejects.toThrow(RangeError);
+  });
+});
+
 describe('atomic conditional multi-key update', () => {
   it('applies all writes only when every expectation holds', async () => {
     const a = `${run}:cas:a`;

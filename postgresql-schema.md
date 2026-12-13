@@ -118,7 +118,7 @@ Owner: Identity & Access. Account-state columns of `users` are written by Accoun
 | `user_id` | `bigint` | NO | — | Primary key |
 | `identity_kind` | `text` | NO | `'registered'` | Constant, for the composite foreign key |
 | `email_address` | `text` | NO | — | As entered, after trimming surrounding whitespace. Shown only to the account owner and authorized staff (OD-18). |
-| `email_normalized` | `text` | NO | — | Uniqueness key. Rule **[provisional, OD-21; proposal DBD-35]**: `lower(btrim(email_address))`. No removal of dots or `+` tags. |
+| `email_normalized` | `text` | NO | — | Uniqueness key. Rule **[approved, DBD-35]**: `lower(btrim(email_address))`. No removal of dots or `+` tags. |
 | `email_status` | `text` | NO | `'unverified'` | AD-25. The only allowed value is `unverified`. |
 | `password_hash` | `text` | NO | — | Argon2id encoded hash string, including its parameters and salt (G2). Never logged or returned. |
 | `password_changed_at` | `timestamptz` | NO | `now()` | |
@@ -135,7 +135,7 @@ Owner: Identity & Access. Account-state columns of `users` are written by Accoun
 | `ck_credentials_email_status` | `email_status = 'unverified'`. Any future verification state requires an owner decision and a constraint change (AD-25). |
 | `ck_credentials_email_length` | `char_length(email_address) BETWEEN 3 AND 254` |
 | `ck_credentials_email_shape` | `email_address LIKE '%_@_%'` (basic shape only; full syntax validation is in the application) |
-| `ck_credentials_email_normalized` **[provisional, OD-21]** | `email_normalized = lower(btrim(email_address))` |
+| `ck_credentials_email_normalized` **[approved, DBD-35]** | `email_normalized = lower(btrim(email_address))` |
 | `ck_credentials_password_hash` | `password_hash LIKE '$argon2id$%'` |
 
 **Indexes:** none beyond the primary key and `uq_credentials_email_normalized`. **Not stored:** no verification token, no reset token, no email-sent timestamp. AD-25 disables all of them, and no column exists for them. **Deletion:** the row is deleted at purge, which frees the email address. Whether an address may be reused during `deletion_pending` or after purge is OD-19. With this design it is blocked while the row exists (during `deletion_pending`) and free after purge.
@@ -192,7 +192,7 @@ Owner: Identity & Access. Account-state columns of `users` are written by Accoun
 | `identity_kind` | `text` | NO | `'guest'` | Constant, for the composite foreign key |
 | `user_status` | `text` | NO | `'active'` | Constant, for the composite foreign key [correction, DBD-63] |
 | `token_hash` | `bytea` | NO | — | SHA-256 of a 32-byte random token |
-| `username` | `text` | NO | — | The guest username. Format and uniqueness are OD-03. |
+| `username` | `text` | NO | — | The guest username. Format per DBD-69 (3 to 20 characters). **Not unique and not reserved** (owner decision, DBD-69). |
 | `age_confirmed_at` | `timestamptz` | NO | — | AD-19 |
 | `created_at` | `timestamptz` | NO | `now()` | |
 | `last_used_at` | `timestamptz` | NO | `now()` | Throttled updates |
@@ -207,7 +207,7 @@ Owner: Identity & Access. Account-state columns of `users` are written by Accoun
 | `ck_guest_sessions_kind` | `identity_kind = 'guest'` |
 | `ck_guest_sessions_user_status` | `user_status = 'active'` |
 | `ck_guest_sessions_token_hash_length` | `octet_length(token_hash) = 32` |
-| `ck_guest_sessions_username` | `char_length(username) > 0` (format rules are OD-03) |
+| `ck_guest_sessions_username` | `char_length(username) BETWEEN 3 AND 20` (character set is validated in the application, DBD-69) |
 | `ck_guest_sessions_expiry` | `expires_at > created_at` |
 
 | Index | Definition | Justification |
@@ -297,8 +297,8 @@ Owner: Profile & Preferences. **Registered identities only.** Guest profile data
 |---|---|---|---|---|
 | `user_id` | `bigint` | NO | — | Primary key |
 | `identity_kind` | `text` | NO | `'registered'` | Constant |
-| `username` | `text` | NO | — | Display username. Rules: OD-03. |
-| `username_normalized` | `text` | NO | — | Comparison key. Normalization rule: OD-03 [provisional]. |
+| `username` | `text` | NO | — | Display username, NFC-normalized, 3 to 20 characters (DBD-69). |
+| `username_normalized` | `text` | NO | — | Comparison key. Unique key (DBD-69): NFKC-normalized, locale-independent Unicode case-folded name, computed in the application [owner-confirmed 2026-12-13]. |
 | `visibility_mode` | `text` | NO | — (no database default) | `online` or `invisible`. The default for new accounts is OD-14, so the application supplies it from configuration. |
 | `saved_user_notifications_enabled` | `boolean` | NO | `false` | Global opt-in for saved-user online notifications. Notifications are opt-in by requirement 3.10. Granularity: OD-15. |
 | `enhancement_preferences` | `jsonb` | NO | `'{}'` | Camera-enhancement settings. Contents: OD-23 [provisional]. |
@@ -311,13 +311,13 @@ Owner: Profile & Preferences. **Registered identities only.** Guest profile data
 | `pk_user_profiles` | `PRIMARY KEY (user_id)` |
 | `fk_user_profiles_user` | `(user_id, identity_kind) → identity.users(user_id, identity_kind)` |
 | `ck_user_profiles_kind` | `identity_kind = 'registered'` |
-| `ck_user_profiles_username` | `char_length(username) > 0 AND char_length(username_normalized) > 0` |
+| `ck_user_profiles_username` | `char_length(username) BETWEEN 3 AND 20 AND char_length(username_normalized) > 0` |
 | `ck_user_profiles_visibility` | `visibility_mode IN ('online', 'invisible')` |
 | `ck_user_profiles_enhancement_object` | `jsonb_typeof(enhancement_preferences) = 'object'` |
 
 | Index | Definition | Justification |
 |---|---|---|
-| `ix_user_profiles_username_normalized` **[provisional, OD-03]** | `(username_normalized)` | Staff user search by username ([admin-dashboard.md](system-design/admin-dashboard.md) §3.1) and the registration collision check. **Becomes `UNIQUE` only if OD-03 requires unique usernames.** |
+| `uq_user_profiles_username_normalized` **[owner decision, DBD-69]** | `UNIQUE (username_normalized)` | Staff user search by username ([admin-dashboard.md](system-design/admin-dashboard.md) §3.1) and the registration collision check. Unique among registered accounts only; guests are not in this table. |
 
 **No profile-picture column exists.** Profile pictures are not part of the current requirements, and their policy is open (OD-39). **Deletion:** deleted at purge. Hidden from others while `deletion_pending` (enforced by queries joining `identity.users`).
 
