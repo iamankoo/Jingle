@@ -19,7 +19,7 @@ All notable changes to Jingle Mingle. The format follows [Keep a Changelog](http
 - ARIL ceiling grows 1,000 per block and is checked every 5 seconds: a burst above about 500 new identities in 5 seconds is refused (503) until extended. Tune before launch.
 - EdgeFlow can exit if PostgreSQL restarts during its first initialisation (rerun `npm run dev:deps`).
 - Per-account login backoff lets an attacker delay a victim's logins (no hard lockout).
-- Added by the implementation: a username must contain a letter or number; trigger `trg_users_transitions` (forbidden transitions not tested directly); metrics not asserted by tests.
+- Owner-confirmed (DBD-73): a username must contain a letter or number. Trigger `trg_users_transitions` was added by the implementation (purpose and permitted/forbidden transitions in postgresql-schema.md §2.2): its owner confirmation is still requested and **direct integration tests of its forbidden transitions are outstanding**. Metric values are not asserted by tests (item 3.9 stays partial).
 
 #### Fixed
 
