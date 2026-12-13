@@ -42,7 +42,7 @@ This file is the single roadmap for building Jingle Mingle. It splits the work i
 
 - **Finalized:** the product requirements baseline (sections 3.1–3.13 in [architecture.md](architecture.md)) and the architectural decisions AD-01 … AD-26. AD-26 (2026-12-11, owner decision) makes the Edge Gateway two layers: an entry proxy, and the HTTP API gateway EdgeFlow, one instance from launch, for HTTP API traffic only. AD-25 (2026-12-11, owner decision) means the 3.2 recovery item, "password recovery by a time-limited, single-use reset link", is **not delivered in the initial release**: email is unverified, and email-based reset and recovery are disabled.
 - **Pending:** the formal owner approval of the architecture baseline (gate G0), the database design (gate G3; the technology stack was approved at G2 on 2026-12-11), and the open decisions listed per phase below (including OD-34, account recovery, and OD-35 … OD-38 on the entry proxy and EdgeFlow).
-- **Implementation progress:** Phase 1 completed and verified in CI (2026-12-11); the code is on `main` of `github.com/iamankoo/Jingle`. Phase 2 completed and verified in CI (2026-12-12). Phase 3 is implemented but not yet verified (see its record).
+- **Implementation progress:** Phase 1 completed and verified in CI (2026-12-11); the code is on `main` of `github.com/iamankoo/Jingle`. Phase 2 completed and verified in CI (2026-12-12). Phase 3 completed and verified (2026-12-13; Actions run `49135138151`).
 
 ### 1.3 Naming rules used in this roadmap
 
@@ -584,9 +584,11 @@ All nine tasks (2.1 to 2.9) are implemented, in order, with mock data only. Evid
 
 ## Phase 3 — Authentication, Guest Sessions and ARIL Identity
 
-**Status:** Implemented and verified in a GitHub Codespace (2026-12-13); the GitHub Actions run on the pushed commit is still outstanding, so it is NOT marked complete · **Started:** 2026-12-13 · **Completed:** —
+**Status:** Complete and verified (Codespaces and GitHub Actions, 2026-12-13); production settings and launch dependencies remain provisional, see the record and section H · **Started:** 2026-12-13 · **Completed:** 2026-12-13
 
-> **Implementation and verification record (2026-12-13, uncommitted work, run in Codespace `jingle-phase3b` on 4 cores).**
+> **Implementation and verification record (2026-12-13; implemented in commit `beb8184`; Codespace `jingle-phase3b`, 4 cores).
+>
+> **GitHub Actions:** run `49135138151` on commit `beb8184` passed all four jobs: secret scan (gitleaks); format, lint, types, boundaries, unit tests, build and dependency audit; UI tests (Playwright, axe, responsive); integration tests (PostgreSQL, Valkey, EdgeFlow), including the real-backend browser step and the one-command start step.**
 >
 > **Built:** migrations 0004 to 0006; the identity-access module (ARIL encoding that refuses past `ARIL99999999`, Argon2id, session store, throttle, guests, registration with guest promotion through a `RegistrationHook`, login, logout, sweeps); HTTP routes `GET /v1/session`, `POST /v1/session/age|guest`, `POST /v1/account/register|login|logout`; worker sweeps and ARIL metrics; web `HttpApiClient` (`JINGLE_PUBLIC_API_MODE=real`, Vite proxy `/v1` to EdgeFlow `/proxy/api`); client validation mirrors the server.
 >
@@ -596,7 +598,7 @@ All nine tasks (2.1 to 2.9) are implemented, in order, with mock data only. Evid
 >
 > **Defects found by running it for real, and fixed:** `.devcontainer/devcontainer.json` pinned a non-existent image tag (`javascript-node:1-24-bookworm`), so a Codespace fell back to a bare Alpine recovery container; it now uses `5-24-bookworm`, and the `sshd` feature was added so `gh codespace ssh` and `gh codespace cp` work. Integration test fixes: parameter typing, cache-versus-database expiry, per-run source addresses.
 >
-> **Not verified (honest gaps):** the GitHub Actions workflow has not run (nothing is pushed); the new CI step for the real-backend browser tests is therefore untested in Actions; no load test beyond the numbers above; no production-hardware benchmark.
+> **Remaining gaps (honest):** no load test beyond the numbers above; no production-hardware benchmark; the Prometheus metrics added in task 3.9 (`arilRemaining`, `arilAllocations`, `authOperations`) are defined and updated by the code but no test asserts their values; the user-visible rule "a username must contain a letter or number" is covered by unit tests (`username.test.ts`, web `validation.test.ts`) (`___` and `...` rejected) and by the integration suite (`...` rejected on guest creation); trigger `trg_users_transitions` (aril_id and user_id immutable, a registered identity never returns to guest, an expired or purged identity never returns to active) is exercised only through the legal transitions of the integration suite (promotion, retirement), and **no test attempts the forbidden transitions directly**.
 >
 > **For the owner (decisions and risks):** a username must contain a letter or number (added rule); trigger `trg_users_transitions` (added); default visibility `invisible` is provisional (OD-14); new secret `KEYED_HASH_SECRET`; `GetSession` reads the username from PostgreSQL; per-account backoff lets an attacker delay a victim's logins (the accepted price of no hard lockout); **ARIL ceiling headroom is 1,000 per block and the worker checks every 5 s, so a burst of more than about 500 new identities within 5 s is refused with 503 until the ceiling is extended: tune block size and check interval before launch**; startup race: EdgeFlow can exit if PostgreSQL restarts during first initialisation (rerun `npm run dev:deps`).
 >
@@ -690,20 +692,22 @@ The Identity & Access module (age gate, sessions, guest identities, registration
 
 ### G. Completion checklist
 
-- [ ] 3.1 Server-enforced age gate
-- [ ] 3.2 Session Manager with rotation, revocation and CSRF
-- [ ] 3.3 ARIL allocator, registry, tombstones
-- [ ] 3.4 Reference Service
-- [ ] 3.5 Guest identities
-- [ ] 3.6 Registration, login, logout
-- [ ] 3.7 Password recovery disabled per AD-25 (no reset operation, token or email)
-- [ ] 3.8 Frontend wired
-- [ ] 3.9 Events and metrics
-- [ ] AC: age flag enforced everywhere
-- [ ] AC: allocation unique and never reused, refuses past the numeric range
-- [ ] AC: no ARIL exposure
-- [ ] AC: requirement 3.2 satisfied as amended by AD-25
-- [ ] AC: guest username carry-over
+Evidence: identity integration suite 57 of 57 and full integration project 113 of 113 (Codespace and Actions); real-backend Playwright 7 of 7; unit tests 323; Actions run `49135138151`.
+
+- [x] 3.1 Server-enforced age gate (integration: age gate, under-18 deterrent; real e2e)
+- [x] 3.2 Session Manager with rotation, revocation and CSRF (integration: rotation, logout revocation, cache rebuild, CSRF and Origin)
+- [x] 3.3 ARIL allocator, registry, tombstones (integration: concurrency, reserved IDs, ceiling, past-range refusal, expiry never reuses an ID)
+- [x] 3.4 Reference Service (unit tests only: viewer binding, scope, expiry, no raw reference stored; no integration test against real Valkey)
+- [x] 3.5 Guest identities (integration and real e2e)
+- [x] 3.6 Registration, login, logout (integration and real e2e)
+- [x] 3.7 Password recovery disabled per AD-25 (no reset operation, token or email) (integration: all recovery paths 404, no table or column; real e2e)
+- [x] 3.8 Frontend wired (real-backend Playwright through EdgeFlow)
+- [~] 3.9 Events and metrics: events verified (outbox payloads allow-listed); metrics implemented but not asserted by any test
+- [x] AC: age flag enforced everywhere
+- [x] AC: allocation unique and never reused, refuses past the numeric range
+- [x] AC: no ARIL exposure (integration scan of every response and of the logs; real e2e scan)
+- [x] AC: requirement 3.2 satisfied as amended by AD-25
+- [x] AC: guest username carry-over (same identity and ARIL ID on promotion)
 
 ### H. Risks and unresolved decisions
 
@@ -712,6 +716,11 @@ The Identity & Access module (age gate, sessions, guest identities, registration
 - **Risk:** email squatting without verification (F-11). Account access is protected by AD-25, but a squatted address blocks its real owner from registering (OD-21, before launch).
 - **Risk:** users who forget their password cannot recover their account (OD-34). The owner must review this before launch.
 - **Risk:** guest traffic consumes IDs permanently (OD-02). Monitor capacity.
+- **Launch dependency, ARIL ceiling under bursts:** the ceiling grows 1,000 at a time and the worker checks every 5 seconds, so more than about 500 new identities within 5 seconds are refused with 503 until it extends. Tune block size and check interval before launch. Not finalized.
+- **Launch dependency, EdgeFlow startup race:** EdgeFlow can exit if PostgreSQL restarts during its first initialisation; rerun `npm run dev:deps`. Production orchestration must start it after PostgreSQL is stable. Not resolved.
+- **Provisional, not finalized:** Argon2 profile (m=19456 KiB, t=2, p=1), all session lifetimes, throttle and rate-limit values, the guest and session retention, and the default visibility `invisible` (OD-14). The numbers come from a 4-core Codespace; they must be re-measured on production hardware.
+- **Accepted trade-off, per-account backoff:** with no hard lockout, anyone who knows an e-mail address can keep that account's logins delayed (up to the maximum delay) by sending wrong passwords. Reconsider with OD-34 and abuse monitoring.
+- **Added by the implementation, needs owner confirmation:** the username rule "at least one letter or number", and trigger `trg_users_transitions`.
 
 ---
 

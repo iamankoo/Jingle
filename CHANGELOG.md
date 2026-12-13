@@ -4,7 +4,7 @@ All notable changes to Jingle Mingle. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
-### Phase 3: Authentication, Guest Sessions and ARIL Identity (implemented; verified in a Codespace; GitHub Actions run outstanding)
+### Phase 3: Authentication, Guest Sessions and ARIL Identity (completed and verified in CI, 2026-12-13; commit `beb8184`, Actions run `49135138151`)
 
 #### Added
 
@@ -12,6 +12,14 @@ All notable changes to Jingle Mingle. The format follows [Keep a Changelog](http
 - Migrations 0004 to 0006; `/v1/session` and `/v1/account` routes; guest-expiry and session-cleanup sweeps; web `HttpApiClient`.
 - Dependencies: `argon2`, `@fastify/cookie`. New secret `KEYED_HASH_SECRET`.
 - Tests: identity unit tests, 57 PostgreSQL and Valkey identity integration tests, a benchmark, and 7 real-backend Playwright tests (`npm run test:e2e:real`); a CI step for them.
+
+#### Known limits and launch dependencies
+
+- Provisional and not finalized: Argon2 profile, session, throttle and retention values, default visibility `invisible` (OD-14); measured only on a 4-core Codespace.
+- ARIL ceiling grows 1,000 per block and is checked every 5 seconds: a burst above about 500 new identities in 5 seconds is refused (503) until extended. Tune before launch.
+- EdgeFlow can exit if PostgreSQL restarts during its first initialisation (rerun `npm run dev:deps`).
+- Per-account login backoff lets an attacker delay a victim's logins (no hard lockout).
+- Added by the implementation: a username must contain a letter or number; trigger `trg_users_transitions` (forbidden transitions not tested directly); metrics not asserted by tests.
 
 #### Fixed
 
