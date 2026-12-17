@@ -27,7 +27,14 @@ export class ConfigError extends Error {
 }
 
 /** Secret names. Values never appear in logs, errors or the example file. */
-export const SECRET_NAMES = ['DATABASE_PASSWORD', 'VALKEY_PASSWORD', 'KEYED_HASH_SECRET'] as const;
+export const SECRET_NAMES = [
+  'DATABASE_PASSWORD',
+  'VALKEY_PASSWORD',
+  'KEYED_HASH_SECRET',
+  'TURN_SHARED_SECRET',
+] as const;
+/** Secrets that may be absent: without TURN_SHARED_SECRET no TURN credential is issued (STUN-only ICE, Phase 7). */
+export const OPTIONAL_SECRET_NAMES: readonly (typeof SECRET_NAMES)[number][] = ['TURN_SHARED_SECRET'];
 export type SecretName = (typeof SECRET_NAMES)[number];
 
 /** The development-only online-count placeholder value (AD-22). */
@@ -102,6 +109,15 @@ const EnvSchema = z.object({
    * value below is PROVISIONAL until the owner sets it. Cookie "Secure" may be
    * false only in development and test (plain-HTTP localhost).
    */
+  /**
+   * Phase 7 (webrtc-and-media.md section 8; AD-11), all PROVISIONAL. Comma-separated URL lists; empty = none.
+   * The TURN credentials are derived from the optional secret TURN_SHARED_SECRET (shared only with the TURN service).
+   */
+  STUN_URLS: z.string(),
+  TURN_URLS: z.string(),
+  TURN_CREDENTIAL_TTL_S: int(60, 86_400),
+  /** The per-call relay-only capability (OD-08 undecided): off unless the owner decides otherwise. */
+  ICE_RELAY_ONLY: bool,
   SESSION_COOKIE_SECURE: bool,
   SESSION_ANON_TTL_S: int(60, 31_536_000),
   SESSION_GUEST_TTL_S: int(60, 31_536_000),
@@ -140,6 +156,10 @@ export interface AppConfig extends EnvValues {
 
 const CODE_DEFAULTS: Record<string, string> = {
   LOG_LEVEL: 'info',
+  STUN_URLS: '',
+  TURN_URLS: '',
+  TURN_CREDENTIAL_TTL_S: '3600',
+  ICE_RELAY_ONLY: 'false',
   HTTP_API_HOST: '127.0.0.1',
   HTTP_API_PORT: '3000',
   REALTIME_GATEWAY_HOST: '127.0.0.1',
@@ -300,9 +320,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, options: LoadOp
       problems.push(`${issue.path.join('.')}: ${issue.message}`);
     }
   }
-  const required = new Set(options.requiredSecrets ?? SECRET_NAMES);
+  const required = new Set(options.requiredSecrets ?? SECRET_NAMES.filter((n) => !OPTIONAL_SECRET_NAMES.includes(n)));
+  const present = (name: SecretName) => (env[name] ?? '') !== '' || (env[`${name}_FILE`] ?? '') !== '';
   const secrets = Object.fromEntries(
-    SECRET_NAMES.map((name) => [name, required.has(name) ? readSecret(name, env, appEnv, problems, readFile) : '']),
+    SECRET_NAMES.map((name) => [
+      name,
+      required.has(name) || (OPTIONAL_SECRET_NAMES.includes(name) && present(name))
+        ? readSecret(name, env, appEnv, problems, readFile)
+        : '',
+    ]),
   ) as Record<SecretName, string>;
 
   if (parsed.success) problems.push(...profileGuards(parsed.data));

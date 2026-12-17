@@ -4,6 +4,24 @@ All notable changes to Jingle Mingle. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+### Phase 7: WebRTC, Camera Enhancements, Live Chat and Recent Users (implemented and Codespace verified 2026-12-17; Implementation Complete, closure pending; provisional parameters; on branch `phase7-implemented`; GitHub Actions pending)
+
+#### Added
+
+- Server: signaling relay with participant and role authorization; per-call per-participant short-lived TURN credentials and STUN list in `match.found`, refresh over `call.ice_refresh`, relay-only capability (off); `call.connected` to `call.active`; `call.next`; `call.media_state`; `call.quality` (anonymous metrics); Recent Users references in `call.ended`; `modules/chat` (no storage); block from inside a call with the call-participant reference; Reference Service `revokeAll` on logout, login and register; metrics for signals, chat, call path and relay share, connect time, RTT, loss and enhancement tier; optional `STUN_URLS`, `TURN_URLS`, `TURN_CREDENTIAL_TTL_S`, `ICE_RELAY_ONLY`, `TURN_SHARED_SECRET`.
+- Infrastructure: a pinned coturn in the local Compose stack with private ranges denied as relay peers.
+- Web (real mode): media pipeline, peer connection manager, chat, call controller; on-device enhancement pipeline (lighting, white balance, skin smoothing, adaptive tiers, passthrough); peer camera and microphone state; device-lost notice; real Block in the chat panel.
+- Tests: `phase7.test.ts` (20 integration tests), unit tests for credentials, chat validation, references, the enhancement pixels and controller (skin-tone preservation on seven reference tones), the peer manager, chat, call controller and media pipeline (25), and 7 real-browser tests (`phase7.spec.ts`).
+
+#### Verification (Codespace, real PostgreSQL and Valkey, two real Chromium contexts)
+
+- Integration 278/278 (`npx vitest run --project integration`); `npm run ci` exit 0 (format, lint, typecheck, boundaries, unit 445/445 in 35 files, build); `npm audit` 0 vulnerabilities; real-backend Playwright 29/29 with direct media (22 earlier tests plus 7 new), run four times in the final sessions, all passing; forced relay (`ICE_RELAY_ONLY=true`, coturn): the 6 relevant Phase 7 tests passed and 1 is skipped by design, with the selected candidate pair asserted to be `relay`; mock Playwright 23/23.
+- One earlier full integration run showed one failure in `identity.test.ts` (a Phase 3 transcript scan); it passed alone (57/57) and in the next full run. Cause unconfirmed.
+
+#### Not done or not verified
+
+- Enhancement frame budgets on real devices and the cross-device and cross-browser matrix; ICE restart after a real network change and canvas-context loss in a browser; TURN throughput and a separate TURN host; reconnect resume of a call after a reload; server-side Recent Users references are bound to the user, not a page-session id. See Phases.md Phase 7 section I. The Phase 5 toast test issue stays open, root cause unconfirmed.
+
 ### Phase 6: Matchmaking, Call Reservation and Connection Requests (completed, Codespace verified 2026-12-17; interim parameters provisional; not committed; GitHub Actions pending)
 
 #### Added

@@ -410,6 +410,7 @@ beforeAll(async () => {
   await extendCeilingIfNeeded(app, createFileLedger(join(dir, 'ledger')));
   probe = valkey('phase6-probe');
   primary = await startInstance('gw-a');
+  await clearMatchKeys(); // a previous run (or a browser test) may have left queue entries behind
   api = await buildHttpApi({
     config: { PUBLIC_ORIGINS: [ORIGIN], CLIENT_IP_XFF_POSITION: 0 },
     logger,
@@ -543,7 +544,7 @@ describe('6.1 atomic dual reservation', () => {
     expect((low === a.b.userId ? fa : fb).data!['role']).toBe('offerer');
     expect((fa.data!['peer'] as Record<string, unknown>)['username']).toBe(b.b.username);
     expect(Object.keys(fa.data!['peer'] as object).sort()).toEqual(['ref', 'username']);
-    expect(Object.keys(fa.data!).sort()).toEqual(['callId', 'peer', 'role']);
+    expect(Object.keys(fa.data!).sort()).toEqual(['callId', 'ice', 'peer', 'role']);
     const wire = JSON.stringify([fa, fb]);
     expect(wire).not.toMatch(/ARIL|user_id|userId/i);
     expect(wire).not.toContain(String(a.b.userId) + '"');

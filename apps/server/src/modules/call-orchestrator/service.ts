@@ -17,7 +17,8 @@ import type { DurableStore, Queryable } from '../../infra/durable/durable-store.
 import { CHANNELS, type DeliveryMessage, type EventBus } from '../../infra/bus/event-bus.js';
 import type { EphemeralStore } from '../../infra/ephemeral/ephemeral-store.js';
 import type { Logger } from '../../observability/logger.js';
-import { guestUsernames, identityFacts } from '../identity-access/index.js';
+import { guestUsernames, identityFacts, type ReferenceService } from '../identity-access/index.js';
+import { iceConfigFor, NO_ICE, type IceConfig, type IceSettings } from './ice.js';
 import { getUsernames } from '../profile-preferences/index.js';
 import { isMatchmakingRestrictedIn } from '../safety-policy/index.js';
 import { isBlockedEitherWayDurable, lockParticipants } from '../social-graph/index.js';
@@ -25,7 +26,7 @@ import { isBlockedEitherWayDurable, lockParticipants } from '../social-graph/ind
 export type ParticipantState = 'RESERVED' | 'IN_CALL';
 export type CallOrigin = 'matchmaking' | 'connection_request';
 /** Reasons sent to clients are neutral: enforcement (block, sanction, deletion) always reads `ended`. */
-export type CallEndReason = 'connect_timeout' | 'left' | 'peer_left' | 'ended';
+export type CallEndReason = 'connect_timeout' | 'left' | 'next' | 'peer_left' | 'ended';
 
 export type ReservationFailure = 'inactive' | 'blocked' | 'restricted' | 'not_available' | 'conflict';
 export class ReservationError extends Error {
@@ -80,9 +81,17 @@ export interface CallDeps {
   readonly bus: EventBus;
   readonly logger: Logger;
   readonly settings?: CallSettings;
+  /** ICE servers and TURN credentials delivered in `match.found` (Phase 7). */
+  readonly ice?: IceSettings;
+  /** Issues the Recent Users entries at the end of a call that was active (Phase 7). */
+  readonly references?: ReferenceService;
+  /** Called after a call's rows are gone, so call-scoped state of other modules (chat) is destroyed. */
+  readonly onEnded?: (matchId: string) => Promise<void>;
   readonly metrics?: {
     readonly reservation: (outcome: ReservationFailure | 'ok') => void;
     readonly callEnded: (reason: CallEndReason) => void;
+    readonly signal?: (kind: string, outcome: 'relayed' | 'rejected') => void;
+    readonly connectSeconds?: (seconds: number) => void;
   };
 }
 
@@ -92,6 +101,8 @@ export const reservationHintKey = (userId: number) => `match:reservation:user:${
 export function createCallOrchestrator(deps: CallDeps) {
   const { durable, ephemeral, bus, logger } = deps;
   const settings = deps.settings ?? DEFAULT_CALL_SETTINGS;
+  const ice = deps.ice ?? NO_ICE;
+  const RECENT_TTL_MS = 6 * 60 * 60 * 1000; // a page session: the references die with it
 
   const publish = async (userId: number, message: DeliveryMessage): Promise<void> => {
     try {
@@ -135,6 +146,7 @@ export function createCallOrchestrator(deps: CallDeps) {
           // Deterministic roles: the lower id offers (never chosen by the client).
           role: self === r.lowUserId ? 'offerer' : 'answerer',
           peer: { username: names.get(peer) ?? '', ref: r.refs.get(self) ?? '' },
+          ice: iceConfigFor(ice, { callId: r.matchId, participantRef: r.refs.get(self) ?? '', now: Date.now() }),
         },
       });
     }
@@ -247,8 +259,9 @@ export function createCallOrchestrator(deps: CallDeps) {
     async endCall(matchId: string, reason: CallEndReason, actor?: number): Promise<boolean> {
       const ended = await durable.transaction(async (tx) => {
         const row = (
-          await tx.query<{ low: string; high: string }>(
-            'SELECT low_user_id AS low, high_user_id AS high FROM matching.matches WHERE match_id = $1',
+          await tx.query<{ low: string; high: string; was_active: boolean }>(
+            `SELECT low_user_id AS low, high_user_id AS high, activated_at IS NOT NULL AS was_active
+               FROM matching.matches WHERE match_id = $1`,
             [matchId],
           )
         ).rows[0];
@@ -257,7 +270,7 @@ export function createCallOrchestrator(deps: CallDeps) {
         const high = Number(row.high);
         await lockParticipants(tx, low, high);
         const deleted = await tx.query('DELETE FROM matching.matches WHERE match_id = $1', [matchId]);
-        return (deleted.rowCount ?? 0) > 0 ? { low, high } : null;
+        return (deleted.rowCount ?? 0) > 0 ? { low, high, wasActive: row.was_active } : null;
       });
       if (ended === null) return false;
       deps.metrics?.callEnded(reason);
@@ -266,9 +279,37 @@ export function createCallOrchestrator(deps: CallDeps) {
       } catch (error) {
         logger.warn({ error: error instanceof Error ? error.name : 'unknown' }, 'call hints not removed'); // TTL bounds them
       }
-      for (const id of [ended.low, ended.high]) {
-        const own: CallEndReason = actor === undefined ? reason : id === actor ? 'left' : 'peer_left';
-        await publish(id, { t: 'event', name: 'call.ended', data: { callId: matchId, reason: own } });
+      await deps.onEnded?.(matchId).catch((error: unknown) => {
+        logger.warn({ error: error instanceof Error ? error.name : 'unknown' }, 'call-scoped cleanup failed'); // TTLs bound it
+      });
+      // Recent Users (task 7.10): only for a call that reached ACTIVE and ended by a participant (never by enforcement,
+      // which is delivered as the neutral `ended`), so a block cannot be inferred from a missing or present entry.
+      const wantsRecent = ended.wasActive && (reason === 'left' || reason === 'next' || reason === 'peer_left');
+      const names = wantsRecent
+        ? await usernamesOf([ended.low, ended.high]).catch(() => new Map<number, string>())
+        : null;
+      for (const [id, peer] of [
+        [ended.low, ended.high],
+        [ended.high, ended.low],
+      ] as const) {
+        const own: CallEndReason =
+          actor === undefined ? reason : id === actor ? (reason === 'next' ? 'next' : 'left') : 'peer_left';
+        const data: Record<string, unknown> = { callId: matchId, reason: own };
+        const peerName = names?.get(peer);
+        if (deps.references && peerName) {
+          try {
+            const ref = await deps.references.issue({
+              scope: 'recent-entry',
+              viewer: `user:${id}`,
+              target: String(peer),
+              ttlMs: RECENT_TTL_MS,
+            });
+            data['recent'] = { ref, username: peerName };
+          } catch (error) {
+            logger.warn({ error: error instanceof Error ? error.name : 'unknown' }, 'recent entry not issued');
+          }
+        }
+        await publish(id, { t: 'event', name: 'call.ended', data });
       }
       return true;
     },
@@ -332,15 +373,19 @@ export function createCallOrchestrator(deps: CallDeps) {
     },
 
     /** A participant reports that the media connection is established (Phase 7 drives this; idempotent). */
-    async markConnected(userId: number, matchId: string, idempotencyKey?: string): Promise<'ok' | 'unknown'> {
-      return durable.transaction(async (tx) => {
+    async markConnected(
+      userId: number,
+      matchId: string,
+      idempotencyKey?: string,
+    ): Promise<{ readonly result: 'ok' | 'unknown'; readonly activated: boolean }> {
+      const out = await durable.transaction(async (tx) => {
         const res = await tx.query<{ low: string; high: string }>(
           `SELECT m.low_user_id AS low, m.high_user_id AS high FROM matching.matches m
              JOIN matching.match_reservations r USING (match_id) WHERE m.match_id = $1 AND r.user_id = $2`,
           [matchId, userId],
         );
         const row = res.rows[0];
-        if (!row) return 'unknown';
+        if (!row) return { result: 'unknown' as const, activated: false, low: 0, high: 0 };
         await lockParticipants(tx, Number(row.low), Number(row.high));
         await tx.query(
           'UPDATE matching.match_reservations SET connected_at = COALESCE(connected_at, now()) WHERE match_id = $1 AND user_id = $2',
@@ -357,15 +402,93 @@ export function createCallOrchestrator(deps: CallDeps) {
           'SELECT 1 FROM matching.match_reservations WHERE match_id = $1 AND connected_at IS NULL',
           [matchId],
         );
+        let activated = false;
         if ((both.rowCount ?? 0) === 0) {
-          await tx.query(
+          const up = await tx.query(
             `UPDATE matching.matches SET state = 'active', activated_at = COALESCE(activated_at, now()),
                     row_version = row_version + 1 WHERE match_id = $1 AND state = 'connecting'`,
             [matchId],
           );
+          activated = (up.rowCount ?? 0) > 0;
         }
-        return 'ok';
+        return { result: 'ok' as const, activated, low: Number(row.low), high: Number(row.high) };
       });
+      if (out.activated) {
+        for (const id of [out.low, out.high])
+          await publish(id, { t: 'event', name: 'call.active', data: { callId: matchId } });
+      }
+      return { result: out.result, activated: out.activated };
+    },
+
+    // ------------------------------------------------------------------------------ signaling (task 7.1)
+
+    /**
+     * The participant's view of the call named by the client, or null for an unknown, foreign or ended call. The peer
+     * is ALWAYS derived from the call record, never from anything the client sends (AD-09).
+     */
+    async participantOf(userId: number, callId: string): Promise<(LiveCall & { readonly offerer: boolean }) | null> {
+      const call = await service.liveCallOf(durable, userId);
+      if (call === null || call.matchId !== callId) return null;
+      return { ...call, offerer: userId === call.lowUserId };
+    },
+
+    /**
+     * Relays `signal.offer`, `signal.answer` or `signal.ice_candidate` to the other participant. The payload is passed
+     * through untouched (it is validated by the caller) and is never logged. Roles are enforced: only the offerer sends an
+     * offer and only the answerer an answer. Returns false (dropped) for anything else.
+     */
+    async relaySignal(
+      userId: number,
+      kind: 'offer' | 'answer' | 'ice_candidate',
+      callId: string,
+      payload: Record<string, unknown>,
+    ): Promise<boolean> {
+      const me = await service.participantOf(userId, callId);
+      const allowed = me !== null && (kind === 'ice_candidate' || (kind === 'offer' ? me.offerer : !me.offerer));
+      deps.metrics?.signal?.(kind, allowed ? 'relayed' : 'rejected');
+      if (!allowed || me === null) return false;
+      await publish(me.peerUserId, { t: 'event', name: `signal.${kind}`, data: { callId, ...payload } });
+      return true;
+    },
+
+    /** `call.media_state`: camera and microphone switches are told to the peer (never the other way round). */
+    async relayMediaState(
+      userId: number,
+      callId: string,
+      state: { cameraOn: boolean; micOn: boolean },
+    ): Promise<boolean> {
+      const me = await service.participantOf(userId, callId);
+      if (me === null) return false;
+      await publish(me.peerUserId, { t: 'event', name: 'call.peer_media_state', data: { callId, ...state } });
+      return true;
+    },
+
+    /**
+     * The other participant of the caller's CURRENT call, named by the call-participant reference the caller was given in
+     * `match.found` (the block button inside a call). Bound to the caller: another user's reference resolves to nothing.
+     */
+    async peerOfRef(userId: number, ref: string): Promise<number | null> {
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ref)) return null;
+      const row = (
+        await durable.query<{ peer: string }>(
+          'SELECT peer_user_id::text AS peer FROM matching.match_reservations WHERE participant_ref = $1 AND user_id = $2',
+          [ref, userId],
+        )
+      ).rows[0];
+      return row ? Number(row.peer) : null;
+    },
+
+    /** Fresh TURN credentials for a long call, over call-scoped signaling (a participant of that call only). */
+    async refreshIce(userId: number, callId: string): Promise<IceConfig | null> {
+      const me = await service.participantOf(userId, callId);
+      if (me === null) return null;
+      const ref = (
+        await durable.query<{ participant_ref: string }>(
+          'SELECT participant_ref FROM matching.match_reservations WHERE match_id = $1 AND user_id = $2',
+          [callId, userId],
+        )
+      ).rows[0]?.participant_ref;
+      return iceConfigFor(ice, { callId, participantRef: ref ?? '', now: Date.now() });
     },
 
     /**

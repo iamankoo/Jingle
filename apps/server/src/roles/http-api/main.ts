@@ -6,7 +6,7 @@
 import { buildHttpApi } from '../../http/app.js';
 import { wakeDispatchers } from '../../infra/outbox/outbox-writer.js';
 import { createArgon2Hasher, createKeyedHash, policyFromConfig } from '../../modules/identity-access/index.js';
-import { composeServices } from '../compose.js';
+import { composeServices, iceSettingsOf } from '../compose.js';
 import { closeServer, Readiness, runRole, startOpsServer } from '../runtime.js';
 
 await runRole('http-api', async (deps) => {
@@ -24,6 +24,7 @@ await runRole('http-api', async (deps) => {
       maxConcurrency: config.ARGON2_MAX_CONCURRENCY,
     }),
     keyedHash: createKeyedHash(config.secrets.KEYED_HASH_SECRET),
+    ice: iceSettingsOf(config),
     logger,
     metrics,
     wakeOutbox: () => wakeDispatchers(bus),
@@ -43,6 +44,7 @@ await runRole('http-api', async (deps) => {
         presence: services.presence,
         lifecycleHooks: services.lifecycleHooks,
         requests: services.requests,
+        calls: services.orchestrator,
       },
       cookieSecure: config.SESSION_COOKIE_SECURE,
       under18CookieTtlS: config.UNDER18_COOKIE_TTL_S,

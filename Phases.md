@@ -1124,7 +1124,7 @@ Call Orchestrator core; Matchmaking module and workers; Connection Requests modu
 
 ## Phase 7 — WebRTC Video Calling, Camera Enhancements, Live Chat and Recent Users
 
-**Status:** Not Started · **Started:** — · **Completed:** —
+**Status:** Implementation Complete — Closure Pending (items in section I: device matrix, performance budgets, GitHub Actions, owner decisions; committed on branch `phase7-implemented`) · **Started:** 2026-12-17 · **Completed:** —
 
 ### A. Phase overview
 
@@ -1216,23 +1216,23 @@ Signaling relay; TURN credential issuer and development STUN/TURN setup; Peer Co
 
 ### G. Completion checklist
 
-- [ ] 7.1 Signaling relay and authorization
-- [ ] 7.2 TURN credentials and STUN/TURN integration
-- [ ] 7.3 Peer Connection Manager
-- [ ] 7.4 Call lifecycle completion
-- [ ] 7.5 Media capture and permissions
-- [ ] 7.6 Call controls
-- [ ] 7.7 Live layouts
-- [ ] 7.8 Camera enhancement pipeline
-- [ ] 7.9 Live chat
-- [ ] 7.10 Recent Users
-- [ ] 7.11 Enforcement, metrics, reconciliation
-- [ ] AC: direct and relayed calls; no server media
-- [ ] AC: signaling and chat authorization
-- [ ] AC: all controls; uninterrupted layout switches
-- [ ] AC: enhancement requirements and fallbacks
-- [ ] AC: chat lifecycle
-- [ ] AC: Recent Users lifecycle
+- [x] 7.1 Signaling relay and authorization
+- [x] 7.2 TURN credentials and STUN/TURN integration
+- [x] 7.3 Peer Connection Manager
+- [x] 7.4 Call lifecycle completion
+- [x] 7.5 Media capture and permissions
+- [x] 7.6 Call controls
+- [x] 7.7 Live layouts
+- [x] 7.8 Camera enhancement pipeline
+- [x] 7.9 Live chat
+- [x] 7.10 Recent Users
+- [x] 7.11 Enforcement, metrics, reconciliation
+- [x] AC: direct and relayed calls; no server media
+- [x] AC: signaling and chat authorization
+- [x] AC: all controls; uninterrupted layout switches
+- [~] AC: enhancement requirements and fallbacks (implemented and tested; device frame budgets unmeasured, see section I)
+- [x] AC: chat lifecycle
+- [x] AC: Recent Users lifecycle
 
 ### H. Risks and unresolved decisions
 
@@ -1241,6 +1241,17 @@ Signaling relay; TURN credential issuer and development STUN/TURN setup; Peer Co
 - **Related:** OD-17, OD-30 (TURN placement).
 - **Risk:** browser and device fragmentation. Mitigation: the device test matrix and tier fallback.
 - **Risk:** phase size. Mitigation: the recommended internal order and multi-session continuation (rule 3).
+
+### I. Implementation record (2026-12-17)
+
+- **Built (server):** `call-orchestrator/ice.ts` (STUN list, per-call per-participant TURN credentials in the `use-auth-secret` form, relay-only capability), signaling relay with role enforcement (`signal.offer` from the offerer only, `signal.answer` from the answerer only, candidates from either), `call.connected` to `call.active`, `call.next`, `call.media_state` to `call.peer_media_state`, `call.ice_refresh`, `call.quality`, Recent Users entries in `call.ended`, `peerOfRef` (block from inside a call); `modules/chat` (validation, rate and duplicate control, relay, no storage); optional config `STUN_URLS`, `TURN_URLS`, `TURN_CREDENTIAL_TTL_S`, `ICE_RELAY_ONLY` and the optional secret `TURN_SHARED_SECRET`; metrics (signals, chat outcomes, call path and relay share, connect time, RTT, loss, enhancement tier, anonymous); Reference Service `revokeAll` called on logout, login and register; a pinned coturn in the local Compose stack (`dev-secrets` creates its secret).
+- **Built (web):** real Media Pipeline, Peer Connection Manager, chat and call controller for real mode (the mocks stay for mock mode); the enhancement pipeline (`services/enhance`); peer camera and microphone state on the remote tile; device-lost notice; block from inside the call is real; the Phase 2 layouts are unchanged and keep one connection and one capture.
+- **Rules held:** media is peer to peer or through TURN and never through an application server (the gateway carries SDP and candidates only, 16 KiB frames for signaling and 4 KiB for everything else); signaling and chat are accepted only from a participant of that live call and the peer is derived from the call record; no SDP, candidate, credential or chat text in logs, Valkey values or PostgreSQL (tested); no ARIL ID in any call, chat or recent payload; camera and microphone are requested only from the explicit click and stopped on leaving; enforcement still ends calls with the neutral `ended` reason, and a block gives no recent entry.
+- **Provisional (owner decisions still open):** OD-07 (Next: see open-decisions.md), OD-09 limits (1,000 characters, 10 per 10 s, no buffer as decided), OD-23 (classical techniques, four tiers, defaults), the TURN credential lifetime (1 hour), the 6-hour Recent Users reference lifetime. OD-08 (IP exposure) and OD-24 (recording) are launch decisions: the relay-only switch exists and is off; there is no recording path.
+- **Evidence (Codespace `jingle-phase4`, real PostgreSQL and Valkey, two real Chromium contexts with synthetic camera and microphone):** see the verification table in CHANGELOG.md. Direct path: live video and audio both ways, `call.active` for both, chat, Next, Recent Users with save and refresh clearing, block from the call, socket drop and return with media uninterrupted, permission denied. Forced relay (`ICE_RELAY_ONLY=true`, local coturn): the same call and chat and Recent Users tests with the selected candidate pair asserted to be `relay`; the TURN log showed allocations. coturn refused relaying to a 10.x peer until one test address was explicitly allowed (evidence for the private-range rule).
+- **Not verified, or deferred (honest list):** (1) enhancement frame budgets on real low, mid and high devices, and the cross-device manual matrix (phone, tablet, laptop, desktop; browsers other than Chromium; mobile camera switch; fullscreen) were not run, so the performance and device acceptance evidence is missing and the Phase is not closed; (2) ICE restart after a real network change and a browser-level GPU or canvas context loss are covered only by unit tests with fakes; (3) TURN throughput per relayed call, a TURN host separate from the application, and TURN-unavailable behaviour in a browser (the server-side `connect_timeout` is tested) were not tested; (4) reconnect resume of a call after a page reload is not built, the call ends; (5) the Recent Users reference is bound to the user and invalidated on logout, login and register through a per-viewer counter, not bound to a page-session id as the roadmap text says; (6) report is Phase 8; (7) the TURN server in Compose listens on loopback by default and the forced-relay test overrides one address, so the production TURN configuration (public address, TLS, a denied-ranges review) is not exercised; (8) GitHub Actions has not run for Phase 7.
+- **Tracked, unchanged:** the Phase 5 saved-user toast test failure remains OPEN with the root cause UNCONFIRMED (see the Phase 6 record). In addition, `identity.test.ts` "no response echoes a password, and no error reveals a stack, a query or a driver message" failed once in a full integration run and passed on every rerun, including alone (57/57); it scans a transcript containing random tokens with the pattern `pg_`, so a chance match is the likely, but UNCONFIRMED, cause.
+- **Phase 7 does not start Phase 8.** Nothing here was committed or pushed.
 
 ---
 

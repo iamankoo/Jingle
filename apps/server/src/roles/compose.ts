@@ -26,7 +26,14 @@ import {
   type KeyedHash,
   type PasswordHasher,
 } from '../modules/identity-access/index.js';
-import { createCallOrchestrator, purgeCallsOf } from '../modules/call-orchestrator/index.js';
+import {
+  createCallOrchestrator,
+  NO_ICE,
+  purgeCallsOf,
+  splitUrls,
+  type IceSettings,
+} from '../modules/call-orchestrator/index.js';
+import { createChat, type Chat } from '../modules/chat/index.js';
 import { createConnectionRequests, purgeRequestsOf } from '../modules/connection-requests/index.js';
 import { createMatchmaking, purgeSearchOf } from '../modules/matchmaking/index.js';
 import { createNotificationService } from '../modules/notifications/index.js';
@@ -49,6 +56,25 @@ export interface ComposeDeps {
   readonly logger: Logger;
   readonly metrics?: Metrics;
   readonly wakeOutbox?: () => Promise<void>;
+  /** STUN/TURN (Phase 7). Without it no ICE server is delivered. */
+  readonly ice?: IceSettings;
+}
+
+/** The ICE settings of a loaded configuration. */
+export function iceSettingsOf(config: {
+  readonly STUN_URLS: string;
+  readonly TURN_URLS: string;
+  readonly TURN_CREDENTIAL_TTL_S: number;
+  readonly ICE_RELAY_ONLY: boolean;
+  readonly secrets: { readonly TURN_SHARED_SECRET: string };
+}): IceSettings {
+  return {
+    stunUrls: splitUrls(config.STUN_URLS),
+    turnUrls: splitUrls(config.TURN_URLS),
+    turnSecret: config.secrets.TURN_SHARED_SECRET,
+    credentialTtlS: config.TURN_CREDENTIAL_TTL_S,
+    relayOnly: config.ICE_RELAY_ONLY,
+  };
 }
 
 export function composeServices(deps: ComposeDeps) {
@@ -131,19 +157,33 @@ export function composeServices(deps: ComposeDeps) {
   // Phase 6: the reservation primitive, the queue and the connection requests. Every role builds the same objects;
   // correctness never depends on which role runs which loop (AD-23).
   const m = deps.metrics;
+  const references = createReferenceService(ephemeral);
+  // eslint-disable-next-line prefer-const
+  let chat: Chat;
   const orchestrator = createCallOrchestrator({
     durable,
     ephemeral,
     bus: deps.bus,
     logger,
+    ice: deps.ice ?? NO_ICE,
+    references,
+    onEnded: (matchId) => chat.destroy(matchId),
     ...(m
       ? {
           metrics: {
             reservation: (outcome: string) => m.matchReservations.inc({ outcome }),
             callEnded: (reason: string) => m.callsEnded.inc({ reason }),
+            signal: (kind: string, outcome: string) => m.signals.inc({ kind, outcome }),
           },
         }
       : {}),
+  });
+  chat = createChat({
+    ephemeral,
+    bus: deps.bus,
+    logger,
+    peerOf: async (userId, callId) => (await orchestrator.participantOf(userId, callId))?.peerUserId ?? null,
+    ...(m ? { metrics: { message: (outcome: string) => m.chatMessages.inc({ outcome }) } } : {}),
   });
   const matchmaking = createMatchmaking({
     durable,
@@ -188,7 +228,8 @@ export function composeServices(deps: ComposeDeps) {
     social,
     safety,
     lifecycleHooks,
-    references: createReferenceService(ephemeral),
+    references,
+    chat,
   };
 }
 

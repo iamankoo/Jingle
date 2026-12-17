@@ -35,6 +35,13 @@ export interface Metrics {
   readonly matchWait: Histogram<'stage'>;
   readonly matchRelaxed: Counter;
   readonly callsEnded: Counter<'reason'>;
+  readonly signals: Counter<'kind' | 'outcome'>;
+  readonly callPaths: Counter<'path'>;
+  readonly callConnectSeconds: Histogram;
+  readonly callRttSeconds: Histogram;
+  readonly callLossRatio: Histogram;
+  readonly enhancementTiers: Counter<'tier'>;
+  readonly chatMessages: Counter<'outcome'>;
   readonly requestOutcomes: Counter<'outcome'>;
 }
 
@@ -163,6 +170,48 @@ export function createMetrics(role: string): Metrics {
     matchRelaxed: new Counter({
       name: 'jingle_match_relaxed_total',
       help: 'Searches moved to the relaxed stage',
+      registers: [registry],
+    }),
+    callPaths: new Counter({
+      name: 'jingle_call_paths_total',
+      help: 'Calls that connected, by media path (direct or relay): the relay share',
+      labelNames: ['path'],
+      registers: [registry],
+    }),
+    callConnectSeconds: new Histogram({
+      name: 'jingle_call_connect_seconds',
+      help: 'Time from match to media connected, reported by clients (anonymous)',
+      buckets: [0.5, 1, 2, 3, 5, 8, 13, 21, 30],
+      registers: [registry],
+    }),
+    callRttSeconds: new Histogram({
+      name: 'jingle_call_rtt_seconds',
+      help: 'Round-trip time of a call, reported by clients (anonymous)',
+      buckets: [0.02, 0.05, 0.1, 0.2, 0.4, 0.8, 1.6],
+      registers: [registry],
+    }),
+    callLossRatio: new Histogram({
+      name: 'jingle_call_loss_ratio',
+      help: 'Packet loss ratio of a call, reported by clients (anonymous)',
+      buckets: [0.001, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5],
+      registers: [registry],
+    }),
+    enhancementTiers: new Counter({
+      name: 'jingle_enhancement_tier_total',
+      help: 'Calls by the enhancement tier in use when quality was reported (anonymous distribution)',
+      labelNames: ['tier'],
+      registers: [registry],
+    }),
+    signals: new Counter({
+      name: 'jingle_signals_total',
+      help: 'Signaling events by kind and outcome (relayed or rejected); never any payload',
+      labelNames: ['kind', 'outcome'],
+      registers: [registry],
+    }),
+    chatMessages: new Counter({
+      name: 'jingle_chat_messages_total',
+      help: 'Chat messages by outcome; never any content',
+      labelNames: ['outcome'],
       registers: [registry],
     }),
     callsEnded: new Counter({

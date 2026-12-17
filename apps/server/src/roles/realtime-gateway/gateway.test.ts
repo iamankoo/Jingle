@@ -239,7 +239,11 @@ describe('events, heartbeats and limits (tasks 5.2, 5.3)', () => {
     await new Promise((r) => setTimeout(r, 150));
     const errors = c.events.filter((e) => e.event === 'error').map((e) => e.data?.['code']);
     expect(errors).toEqual(['invalid', 'unsupported', 'invalid']);
-    c.ws.send('x'.repeat(10_000)); // beyond the payload limit
+    // Only signaling may carry more than 4 KiB (an SDP); any other event over that size is refused, the socket stays.
+    c.ws.send(JSON.stringify({ event: 'notification.ack', data: { id: 'x'.repeat(5000) } }));
+    await new Promise((r) => setTimeout(r, 100));
+    expect(c.events.filter((e) => e.event === 'error')).toHaveLength(errors.length + 1);
+    c.ws.send('x'.repeat(20_000)); // beyond the payload limit
     expect(await c.closed).toBe(1009);
   });
 

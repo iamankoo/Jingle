@@ -10,7 +10,8 @@ import { createArgon2Hasher, createKeyedHash, policyFromConfig } from '../../mod
 import { readVisibility } from '../../modules/profile-preferences/index.js';
 import { sessionCookieName } from '../../http/identity-routes.js';
 import { JoinError } from '../../modules/matchmaking/index.js';
-import { composeServices } from '../compose.js';
+import { composeServices, iceSettingsOf } from '../compose.js';
+import { callHandlers } from './call-handlers.js';
 import { closeServer, Readiness, runRole, startOpsServer } from '../runtime.js';
 import { DEFAULT_GATEWAY_TIMING, startGateway } from './gateway.js';
 
@@ -24,6 +25,7 @@ await runRole('realtime-gateway', async (deps) => {
     policy: policyFromConfig(config),
     hasher: createArgon2Hasher({ memoryKiB: 8, timeCost: 1, parallelism: 1, maxConcurrency: 1 }), // never used here
     keyedHash: createKeyedHash(config.secrets.KEYED_HASH_SECRET),
+    ice: iceSettingsOf(config),
     logger,
     metrics,
   });
@@ -70,6 +72,15 @@ await runRole('realtime-gateway', async (deps) => {
           return stage ? { state: 'queued', stage } : { state: 'idle' };
         },
       },
+      call: callHandlers(services, durable, {
+        onQuality: (r) => {
+          metrics.callPaths.inc({ path: r.path });
+          metrics.callConnectSeconds.observe(r.connectMs / 1000);
+          if (r.rttMs !== null) metrics.callRttSeconds.observe(r.rttMs / 1000);
+          if (r.lossRatio !== null) metrics.callLossRatio.observe(r.lossRatio);
+          if (r.tier !== null) metrics.enhancementTiers.inc({ tier: String(r.tier) });
+        },
+      }),
       metrics: {
         opened: (outcome) => metrics.wsOpened.inc({ outcome }),
         rejected: (reason) => metrics.wsRejected.inc({ reason }),

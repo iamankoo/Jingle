@@ -28,7 +28,9 @@ export const CLOSE_SERVICE_RESTART = 1012;
 export const CLOSE_SESSION_ENDED = 4401;
 export const CLOSE_IDLE = 4408;
 export const CLOSE_RATE_LIMITED = 1008;
-const MAX_PAYLOAD_BYTES = 4 * 1024;
+/** Signaling carries an SDP (several KiB with audio and video); every other event keeps the 4 KiB limit. */
+const MAX_PAYLOAD_BYTES = 16 * 1024;
+const MAX_PLAIN_BYTES = 4 * 1024;
 const PAGE_SESSION_RE = /^[A-Za-z0-9-]{8,64}$/;
 
 export interface GatewaySettings {
@@ -80,6 +82,7 @@ export interface GatewayDeps {
   metrics?: GatewayMetrics;
   /** Phase 6: matching events. Absent in tests of earlier phases (the events are then `unsupported`). */
   match?: MatchHandlers;
+  call?: CallHandlers;
 }
 
 /** The result of a match event: an error code to send back, or null (the answer arrives as its own event). */
@@ -88,6 +91,33 @@ export interface MatchHandlers {
   cancel(userId: number): Promise<void>;
   endCall(userId: number): Promise<void>;
   state(userId: number): Promise<Record<string, unknown>>;
+}
+
+/** Phase 7: signaling, call controls and chat. Every handler re-derives the peer from the call record. */
+export interface CallHandlers {
+  signal(
+    userId: number,
+    kind: 'offer' | 'answer' | 'ice_candidate',
+    callId: string,
+    payload: Record<string, unknown>,
+  ): Promise<boolean>;
+  connected(userId: number, callId: string, key: string | undefined): Promise<boolean>;
+  quality(userId: number, report: CallQualityReport): Promise<boolean>;
+  mediaState(userId: number, callId: string, state: { cameraOn: boolean; micOn: boolean }): Promise<boolean>;
+  next(userId: number): Promise<void>;
+  refreshIce(userId: number, callId: string): Promise<Record<string, unknown> | null>;
+  chatSend(userId: number, data: Record<string, unknown>): Promise<Record<string, unknown>>;
+  chatTyping(userId: number, callId: unknown): Promise<void>;
+}
+
+/** An anonymous quality sample a client reports once per call: no ids, no addresses. */
+export interface CallQualityReport {
+  readonly callId: string;
+  readonly path: 'direct' | 'relay';
+  readonly connectMs: number;
+  readonly rttMs: number | null;
+  readonly lossRatio: number | null;
+  readonly tier: 0 | 1 | 2 | 3 | null;
 }
 
 export interface Gateway {
@@ -101,6 +131,40 @@ const clientEvent = z.strictObject({
   event: z.string().min(1).max(40),
   data: z.record(z.string(), z.unknown()).optional(),
 });
+const UUID = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
+const callOnly = z.strictObject({ callId: UUID });
+const offerAnswer = z.strictObject({
+  callId: UUID,
+  sdp: z.string().min(1).max(12_000),
+  restart: z.boolean().optional(),
+});
+const iceCandidate = z.strictObject({
+  callId: UUID,
+  candidate: z
+    .strictObject({
+      candidate: z.string().max(1_000),
+      sdpMid: z.string().max(64).nullable().optional(),
+      sdpMLineIndex: z.number().int().min(0).max(32).nullable().optional(),
+      usernameFragment: z.string().max(64).nullable().optional(),
+    })
+    .nullable(),
+});
+const connectedData = z.strictObject({
+  callId: UUID,
+  key: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{8,64}$/)
+    .optional(),
+});
+const qualityData = z.strictObject({
+  callId: UUID,
+  path: z.enum(['direct', 'relay']),
+  connectMs: z.number().min(0).max(300_000),
+  rttMs: z.number().min(0).max(60_000).nullable(),
+  lossRatio: z.number().min(0).max(1).nullable(),
+  tier: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]).nullable(),
+});
+const mediaStateData = z.strictObject({ callId: UUID, cameraOn: z.boolean(), micOn: z.boolean() });
 const ackData = z.strictObject({ id: z.string().min(1).max(64) });
 
 const refuse = (socket: Duplex, status: number, text: string) => {
@@ -136,6 +200,16 @@ const LIMITS: Record<string, { capacity: number; perSecond: number }> = {
   'match.cancel': { capacity: 5, perSecond: 0.5 },
   'call.end': { capacity: 5, perSecond: 0.5 },
   'match.state': { capacity: 5, perSecond: 0.5 },
+  'signal.offer': { capacity: 6, perSecond: 1 },
+  'signal.answer': { capacity: 6, perSecond: 1 },
+  'signal.ice_candidate': { capacity: 80, perSecond: 30 },
+  'call.connected': { capacity: 5, perSecond: 0.5 },
+  'call.media_state': { capacity: 10, perSecond: 2 },
+  'call.next': { capacity: 3, perSecond: 0.2 },
+  'call.quality': { capacity: 3, perSecond: 0.05 },
+  'call.ice_refresh': { capacity: 3, perSecond: 0.1 },
+  'chat.send': { capacity: 15, perSecond: 3 },
+  'chat.typing': { capacity: 5, perSecond: 1 },
   default: { capacity: 5, perSecond: 0.5 },
 };
 
@@ -357,11 +431,113 @@ export async function startGateway(settings: GatewaySettings, deps: GatewayDeps)
         }
         return;
       }
+      case 'signal.offer':
+      case 'signal.answer':
+      case 'signal.ice_candidate':
+      case 'call.connected':
+      case 'call.media_state':
+      case 'call.next':
+      case 'call.quality':
+      case 'call.ice_refresh':
+      case 'chat.send':
+      case 'chat.typing': {
+        const call = deps.call;
+        if (!call || conn.userId === undefined || conn.sessionKind === 'anonymous') {
+          m?.event(name, 'refused');
+          reply(conn, call ? 'forbidden' : 'unsupported');
+          return;
+        }
+        if (name !== 'signal.offer' && name !== 'signal.answer' && raw.length > MAX_PLAIN_BYTES) {
+          m?.event(name, 'rejected');
+          reply(conn, 'invalid');
+          return;
+        }
+        try {
+          await callEvent(conn, conn.userId, call, name, parsed.data ?? {});
+        } catch (error) {
+          // Never the payload: only the event name and the error class.
+          deps.logger.warn(
+            { error: error instanceof Error ? error.name : 'unknown', event: name },
+            'call event failed',
+          );
+          m?.event(name, 'error');
+          reply(conn, 'unavailable');
+        }
+        return;
+      }
       default:
         // Match, signaling and chat events belong to Phases 6 and 7. The reply is generic and reveals nothing.
         m?.event('other', 'unsupported');
         reply(conn, 'unsupported');
     }
+  }
+
+  /** One validated call, signaling or chat event. Anything not provably the caller's own call is dropped generically. */
+  async function callEvent(
+    conn: Conn,
+    userId: number,
+    call: CallHandlers,
+    name: string,
+    data: Record<string, unknown>,
+  ): Promise<void> {
+    const drop = (): void => {
+      m?.event(name, 'rejected');
+      reply(conn, 'invalid');
+    };
+    switch (name) {
+      case 'signal.offer':
+      case 'signal.answer': {
+        const p = offerAnswer.safeParse(data);
+        if (!p.success) return drop();
+        const kind = name === 'signal.offer' ? 'offer' : 'answer';
+        const payload: Record<string, unknown> = { sdp: p.data.sdp };
+        if (p.data.restart) payload.restart = true;
+        if (!(await call.signal(userId, kind, p.data.callId, payload))) return drop();
+        break;
+      }
+      case 'signal.ice_candidate': {
+        const p = iceCandidate.safeParse(data);
+        if (!p.success || !(await call.signal(userId, 'ice_candidate', p.data.callId, { candidate: p.data.candidate })))
+          return drop();
+        break;
+      }
+      case 'call.connected': {
+        const p = connectedData.safeParse(data);
+        if (!p.success || !(await call.connected(userId, p.data.callId, p.data.key))) return drop();
+        break;
+      }
+      case 'call.media_state': {
+        const p = mediaStateData.safeParse(data);
+        if (
+          !p.success ||
+          !(await call.mediaState(userId, p.data.callId, { cameraOn: p.data.cameraOn, micOn: p.data.micOn }))
+        )
+          return drop();
+        break;
+      }
+      case 'call.quality': {
+        const p = qualityData.safeParse(data);
+        if (!p.success || !(await call.quality(userId, p.data))) return drop();
+        break;
+      }
+      case 'call.next':
+        await call.next(userId);
+        break;
+      case 'call.ice_refresh': {
+        const p = callOnly.safeParse(data);
+        const ice = p.success ? await call.refreshIce(userId, p.data.callId) : null;
+        if (!ice) return drop();
+        send(conn.ws, 'call.ice', { callId: (p as { data: { callId: string } }).data.callId, ice });
+        break;
+      }
+      case 'chat.send': {
+        send(conn.ws, 'chat.ack', await call.chatSend(userId, data));
+        break;
+      }
+      default: // chat.typing
+        await call.chatTyping(userId, data.callId);
+    }
+    m?.event(name, 'ok');
   }
 
   // ----------------------------------------------------------------------------- upgrade

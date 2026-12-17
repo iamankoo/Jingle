@@ -8,6 +8,9 @@ import { createHttpApiClient } from './services/http';
 import { createMockServices } from './services/mock';
 import { createRealtimeManager } from './services/realtime';
 import { createRealtimeCallController } from './services/realtime/call';
+import { createRealChat } from './services/realtime/chat';
+import { createRealMediaPipeline } from './services/realtime/media';
+import { createPeerConnectionManager } from './services/realtime/peer';
 import { ServicesProvider } from './services/context';
 import { AppStateProvider } from './state/appState';
 
@@ -19,12 +22,18 @@ const mocks = createMockServices();
 const realServices = () => {
   // Phase 5: the live online count and saved-user notifications come from the Realtime Gateway.
   const realtime = createRealtimeManager({ notifications: mocks.notifications });
+  // Phase 7: camera and microphone, the peer connection, chat and Recent Users are real in real mode.
+  const media = createRealMediaPipeline();
+  const peer = createPeerConnectionManager({ realtime, media });
+  const chat = createRealChat({ realtime });
   return {
     ...mocks,
     api: createHttpApiClient({ fallback: mocks.api, onAccountSwitched: () => mocks.recent.clear() }),
     realtime,
-    // Phase 6: matching and reservation are real; media, signaling and chat stay mocks until Phase 7.
-    call: createRealtimeCallController({ realtime, peer: mocks.peer, chat: mocks.chat, recent: mocks.recent }),
+    media,
+    peer,
+    chat,
+    call: createRealtimeCallController({ realtime, peer, chat, recent: mocks.recent }),
   };
 };
 const services = API_MODE === 'real' ? realServices() : mocks;

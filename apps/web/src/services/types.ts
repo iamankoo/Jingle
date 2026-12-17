@@ -142,6 +142,8 @@ export interface StreamHandle {
   readonly id: string;
   /** The browser MediaStream (an empty one for mocks). Bound to <video> elements, never recreated by layout changes. */
   readonly native: MediaStream;
+  /** True for the placeholder streams of the prototype mocks (the page then labels them as such). */
+  readonly mock?: boolean;
 }
 
 export type MediaPermission = 'unknown' | 'granted' | 'denied';
@@ -153,6 +155,10 @@ export interface MediaPipeline {
   readonly cameraOn: Observable<boolean>;
   readonly micOn: Observable<boolean>;
   readonly facing: Observable<CameraFacing>;
+  /** True after the camera or microphone was unplugged or taken away mid-call. */
+  readonly deviceLost: Observable<boolean>;
+  /** The enhancement tier in use (3 full to 0 passthrough); null while the pipeline is not running. */
+  readonly enhancementTier: Observable<0 | 1 | 2 | 3 | null>;
   /** Asks for camera and microphone permission. Called only after an explicit user action. */
   requestPermissions(): Promise<MediaPermission>;
   setCameraOn(on: boolean): void;
@@ -163,10 +169,30 @@ export interface MediaPipeline {
   stop(): void;
 }
 
+/** What `match.found` tells a participant about its call: the call id, its role and the ICE servers (Phase 7). */
+export interface CallSession {
+  readonly callId: string;
+  readonly role: 'offerer' | 'answerer';
+  readonly ice: IceConfig;
+}
+export interface IceConfig {
+  readonly servers: readonly { urls: readonly string[]; username?: string; credential?: string }[];
+  /** OD-08: when true only relay candidates are used. Off unless the owner decides. */
+  readonly relayOnly: boolean;
+  readonly expiresAt: number | null;
+}
+
+export interface PeerMediaState {
+  readonly cameraOn: boolean;
+  readonly micOn: boolean;
+}
+
 export interface PeerConnectionManager {
   readonly remoteStream: Observable<StreamHandle | null>;
   readonly quality: Observable<NetworkQuality>;
-  connect(peer: UserRef): void;
+  /** What the other person has switched off (told over signaling). */
+  readonly peerMedia: Observable<PeerMediaState>;
+  connect(peer: UserRef, session?: CallSession): void;
   close(): void;
 }
 

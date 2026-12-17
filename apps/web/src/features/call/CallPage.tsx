@@ -89,12 +89,20 @@ export function CallPage() {
   const cameraOn = useObservable(media.cameraOn);
   const micOn = useObservable(media.micOn);
   const quality = useObservable(peer.quality);
+  const peerMedia = useObservable(peer.peerMedia);
+  const deviceLost = useObservable(media.deviceLost);
   const callState = useObservable(call.state);
   const [layout, dispatch] = useReducer(layoutReducer, INITIAL_LAYOUT);
   // Chat starts open beside the video on wide screens, and closed on small ones where it overlays the video.
   const [chatOpen, setChatOpen] = useState(() => window.matchMedia?.('(min-width: 1024px)').matches ?? true);
   const stage = useRef<HTMLDivElement>(null);
   const started = useRef(false);
+
+  // The saved enhancement settings apply as soon as the camera is on (and whenever they change).
+  const enhancements = useAppState((s) => s.enhancements);
+  useEffect(() => {
+    if (permission === 'granted') media.setEnhancements(enhancements);
+  }, [permission, enhancements, media]);
 
   // Start searching once permission is granted (and again after Next).
   useEffect(() => {
@@ -172,6 +180,11 @@ export function CallPage() {
   return (
     <div className="flex h-[calc(100dvh-7rem)] min-h-[22rem] flex-col">
       <h1 className="sr-only">Video chat</h1>
+      {deviceLost ? (
+        <p role="alert" className="bg-danger/10 px-3 py-2 text-center text-sm text-danger">
+          Your camera or microphone stopped working. Check that it is plugged in, then leave and rejoin the call.
+        </p>
+      ) : null}
       <div className="relative flex min-h-0 flex-1 flex-col gap-2 p-2 lg:flex-row">
         <div
           ref={stage}
@@ -192,6 +205,8 @@ export function CallPage() {
             label={peerName || 'Them'}
             stream={remote}
             placement={placementOf(layout, 'remote')}
+            cameraOff={matched && !peerMedia.cameraOn}
+            micOff={matched && !peerMedia.micOn}
           />
           {!matched ? (
             <SearchingPanel

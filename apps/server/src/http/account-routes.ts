@@ -54,6 +54,8 @@ export interface AccountRoutesContext {
   readonly presence?: PresenceService;
   /** Phase 6: connection requests. */
   readonly requests?: ConnectionRequests;
+  /** Phase 7: resolves the call-participant reference a user was given in `match.found` (block from inside a call). */
+  readonly calls?: { peerOfRef(userId: number, ref: string): Promise<number | null> };
   readonly db: Queryable;
   readonly lifecycleHooks: MergedHooks;
   readonly setSession: (reply: FastifyReply, issued: Issued) => void;
@@ -223,7 +225,9 @@ export async function accountRoutes(app: FastifyInstance, ctx: AccountRoutesCont
 
   /** The user behind a recent-entry or saved-entry reference of this viewer, or null (unknown, expired, foreign). */
   async function targetOf(userId: number, ref: string, allowSavedEntry: boolean): Promise<number | null> {
-    if (allowSavedEntry && UUID_RE.test(ref)) return ctx.social.resolveSaved(userId, ref);
+    if (allowSavedEntry && UUID_RE.test(ref)) {
+      return (await ctx.social.resolveSaved(userId, ref)) ?? (await ctx.calls?.peerOfRef(userId, ref)) ?? null;
+    }
     const target = await ctx.references.resolve({ scope: 'recent-entry', viewer: viewerOf(userId), reference: ref });
     return target !== null && /^[1-9][0-9]{0,17}$/.test(target) ? Number(target) : null;
   }

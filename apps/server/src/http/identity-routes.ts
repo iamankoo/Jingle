@@ -58,6 +58,7 @@ export interface IdentityRoutesOptions {
     readonly presence?: PresenceService;
     /** Phase 6: connection requests. */
     readonly requests?: ConnectionRequests;
+    readonly calls?: { peerOfRef(userId: number, ref: string): Promise<number | null> };
     readonly lifecycleHooks: MergedHooks;
   };
 }
@@ -191,9 +192,16 @@ export async function identityRoutes(app: FastifyInstance, options: IdentityRout
     return sessionBody(request, issued.session);
   });
 
+  /** Logout, login and register end the previous identity's page session: its Recent Users references stop working (AD-15). */
+  const revokeRecentOf = async (session: { userId?: number | undefined }): Promise<void> => {
+    if (session.userId !== undefined)
+      await options.account?.references.revokeAll(`user:${session.userId}`).catch(() => undefined);
+  };
+
   app.post('/v1/account/register', async (request, reply) => {
     const body = registerBody.safeParse(request.body);
     if (!body.success || !request.session) return reply.code(400).send({ error: 'invalid' });
+    await revokeRecentOf(request.session);
     const issued = await identity.register(request.session, body.data, request.clientIp, (tx, ctx) =>
       createProfile(tx, { userId: ctx.userId, username: ctx.username, usernameKey: ctx.usernameKey }),
     );
@@ -204,6 +212,7 @@ export async function identityRoutes(app: FastifyInstance, options: IdentityRout
   app.post('/v1/account/login', async (request, reply) => {
     const body = loginBody.safeParse(request.body);
     if (!body.success || !request.session) return reply.code(400).send({ error: 'invalid' });
+    await revokeRecentOf(request.session);
     const issued = await identity.login(request.session, body.data, request.clientIp);
     setSession(reply, issued);
     return sessionBody(request, issued.session, { accountSwitched: true });
@@ -211,6 +220,7 @@ export async function identityRoutes(app: FastifyInstance, options: IdentityRout
 
   app.post('/v1/account/logout', async (request, reply) => {
     if (!request.session) return reply.code(403).send({ error: 'age_required' });
+    await revokeRecentOf(request.session);
     const { issued, accountSwitched } = await identity.logout(request.session);
     if (issued) {
       setSession(reply, issued);
@@ -231,6 +241,7 @@ export async function identityRoutes(app: FastifyInstance, options: IdentityRout
       references: options.account.references,
       ...(options.account.presence ? { presence: options.account.presence } : {}),
       ...(options.account.requests ? { requests: options.account.requests } : {}),
+      ...(options.account.calls ? { calls: options.account.calls } : {}),
       lifecycleHooks: options.account.lifecycleHooks,
       setSession,
       clearSession,

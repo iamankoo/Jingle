@@ -49,7 +49,7 @@ const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(
 function newStream(id: string): StreamHandle {
   // An empty MediaStream: valid for <video>.srcObject, no camera or microphone involved.
   const native = typeof MediaStream === 'undefined' ? ({} as MediaStream) : new MediaStream();
-  return { id, native };
+  return { id, native, mock: true };
 }
 
 export function createMockServices(options: MockOptions = {}): Services {
@@ -222,6 +222,8 @@ export function createMockServices(options: MockOptions = {}): Services {
   const cameraOn = createObservable(true);
   const micOn = createObservable(true);
   const facing = createObservable<CameraFacing>('front');
+  const deviceLost = createObservable(false);
+  const enhancementTier = createObservable<0 | 1 | 2 | 3 | null>(null);
   let localStreamsCreated = 0;
   const media: Services['media'] = {
     permission,
@@ -229,6 +231,8 @@ export function createMockServices(options: MockOptions = {}): Services {
     cameraOn,
     micOn,
     facing,
+    deviceLost,
+    enhancementTier,
     async requestPermissions() {
       await latency();
       if (scenario.get().media === 'deny') {
@@ -255,9 +259,11 @@ export function createMockServices(options: MockOptions = {}): Services {
   // ------------------------------------------------------------ peer, chat, recent, notifications
   const remoteStream = createObservable<StreamHandle | null>(null);
   const quality = createObservable<NetworkQuality>('good');
+  const peerMedia = createObservable<{ cameraOn: boolean; micOn: boolean }>({ cameraOn: true, micOn: true });
   const peer: Services['peer'] = {
     remoteStream,
     quality,
+    peerMedia,
     connect(who) {
       quality.set('good');
       remoteStream.set(newStream(`remote-${who.ref}`));

@@ -12,6 +12,16 @@ export const callOrchestratorModule: ModuleDescriptor = {
 };
 
 export {
+  iceConfigFor,
+  NO_ICE,
+  splitUrls,
+  turnCredential,
+  verifyTurnCredential,
+  type IceConfig,
+  type IceServer,
+  type IceSettings,
+} from './ice.js';
+export {
   callActiveKey,
   createCallOrchestrator,
   DEFAULT_CALL_SETTINGS,

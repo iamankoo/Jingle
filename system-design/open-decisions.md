@@ -145,6 +145,7 @@ The register below.
 ### Calls and media
 
 #### OD-07 — `Next` and connection-termination semantics
+- **Phase 7 provisional implementation (2026-12-17), not a decision:** Next ends the call with reason `next`; the user who pressed it searches again with the same preferences (sent from the client after the server confirms the end); the partner sees "partner left" and is not requeued; no confirmation step, no minimum duration; Next is disabled while still searching but allowed while a call is connecting; End Call and Next differ only in whether this side searches again; the previous partner is excluded only by the OD-06 rematch cooldown. Awaiting the owner.
 
 - **Question:** Required by section 3.5 as an interaction specification.
   - When user A presses Next, does A re-enter the queue automatically with the same preferences?
@@ -167,6 +168,7 @@ The register below.
 - **Affects:** [webrtc-and-media.md](webrtc-and-media.md), [security.md](security.md), [deployment-and-scalability.md](deployment-and-scalability.md).
 
 #### OD-23 — Camera enhancement techniques, device tiers and defaults
+- **Phase 7 provisional implementation (2026-12-17), not a decision:** classical on-device techniques only (no detection model); four tiers 3 to 0 with the budgets in `apps/web/src/services/enhance/adaptive.ts`; defaults are the existing profile settings (on, intensity 50, beauty mode off, beauty mode = stronger smoothing of the same kind); the local preview shows the processed image. Awaiting the owner; device budgets are unmeasured.
 
 - **Question:** Is face-aware smoothing done with an on-device detection model or with classical techniques? What are the device capability tiers and the default intensities? Exactly how does beauty mode differ from Smooth Skin? Does the local preview show the processed image?
 - **Constraint:** any model must run fully on the device. No external AI APIs.
@@ -187,6 +189,7 @@ The register below.
 ### Chat and safety
 
 #### OD-09 — Chat limits and the abuse-prevention buffer
+- **Phase 7 provisional implementation (2026-12-17), not a decision:** at most 1,000 characters per message and 10 messages per 10 seconds per user; no buffer and no snapshot (as decided). Still open: the real limits.
 
 - **Question:**
   - What are the maximum message length and the per-user send rate?

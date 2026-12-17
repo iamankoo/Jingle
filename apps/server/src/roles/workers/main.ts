@@ -21,7 +21,7 @@ import {
 } from '../../modules/identity-access/index.js';
 import { createFileLedger } from '../../infra/aril-ledger/file-ledger.js';
 import { errorClass, OutboxDispatcher } from '../../infra/outbox/outbox-dispatcher.js';
-import { composeServices } from '../compose.js';
+import { composeServices, iceSettingsOf } from '../compose.js';
 import { matchingOutboxHandlers } from '../realtime/matching-handlers.js';
 import { realtimeOutboxHandlers } from '../realtime/outbox-handlers.js';
 import { CHANNELS } from '../../infra/bus/event-bus.js';
@@ -75,6 +75,7 @@ await runRole('workers', async (deps) => {
     policy: policyFromConfig(config),
     hasher: createArgon2Hasher({ memoryKiB: 8, timeCost: 1, parallelism: 1, maxConcurrency: 1 }), // never used here
     keyedHash: createKeyedHash(config.secrets.KEYED_HASH_SECRET),
+    ice: iceSettingsOf(config),
     logger,
     metrics,
   });

@@ -30,6 +30,7 @@ const NAMES = [
   'edgeflow_admin_token',
   'valkey_app_password',
   'keyed_hash_secret',
+  'turn_shared_secret',
 ];
 
 const created = [];
