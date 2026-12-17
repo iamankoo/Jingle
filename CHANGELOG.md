@@ -4,6 +4,28 @@ All notable changes to Jingle Mingle. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+### Phase 6: Matchmaking, Call Reservation and Connection Requests (completed, Codespace verified 2026-12-17; interim parameters provisional; not committed; GitHub Actions pending)
+
+#### Added
+
+- Migration `0011`: `matching.match_searches`, `matches`, `match_reservations`, `match_events` and `social.connection_requests`, `connection_request_events` (applies cleanly; a second run applies nothing).
+- Call Orchestrator core: atomic dual reservation (participation locks, hard constraints re-read in PostgreSQL, unique reservation per user), call end that deletes its rows, connect-timeout and liveness sweeps, hint reconciliation.
+- Matchmaking: `match.join` / `match.cancel` / `match.state`, Valkey candidate indexes, mutual scoring with keyword dominance, rolling gender window, 45 s relaxation announced once, rematch cooldown, oldest-first concurrent workers, reconciliation after a store reset.
+- Connection Requests: send, respond, cancel, list, expiry job; uniform `unavailable` answers; `request.received` and `request.updated` deliveries.
+- Enforcement consumers for `block.created`, `sanction.applied`, `account.deletion_requested` and `session.revoked`; account-purge hooks; metrics.
+- Web: real call controller for matching (media stays mock until Phase 7), "Ask to connect", incoming-request toast, redirect to the call screen after an accepted request.
+- Tests: 42 integration tests (`phase6.test.ts`), 15 scoring unit tests with a convergence simulation, 5 real-backend Playwright tests.
+
+#### Verification (Codespace, real PostgreSQL and Valkey)
+
+- Integration 258/258; unit 389/389; `npm audit` 0 vulnerabilities; mock Playwright 23/23; real-backend Playwright 22/22 in the final runs.
+- One real-backend run out of six showed a failure in the existing Phase 5 saved-user toast test (21/22); it passed in every other run. Not diagnosed beyond that; recorded as a possible flake.
+
+#### Decisions and known limits
+
+- Provisional owner decisions OD-06, OD-16, OD-25, OD-33 and the DBD-74 revisit (DBD-78, DBD-79); gender and geography scoring is neutral while own attributes are not collected.
+- No load measurement; reconnect resume of a reserved call and requeue after Next are Phase 7; see Phases.md Phase 6 section I.
+
 ### Phase 5: Real-Time Infrastructure, Presence and Notifications (completed, Codespace verified 2026-12-17: integration 215/215, real-backend Playwright 17/17 three times, mock Playwright 23/23, `npm run ci` and `npm audit` clean; GitHub Actions pending)
 
 #### Added

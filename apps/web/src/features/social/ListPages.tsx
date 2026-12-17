@@ -32,6 +32,7 @@ function ListShell<T extends UserRef>({
   emptyText,
   row,
   actionError,
+  notice,
 }: {
   title: string;
   state: ListState<T>;
@@ -40,6 +41,7 @@ function ListShell<T extends UserRef>({
   emptyText: string;
   row: (item: T) => ReactNode;
   actionError?: string | undefined;
+  notice?: string | undefined;
 }) {
   return (
     <div className="mx-auto max-w-2xl px-4 py-8">
@@ -48,6 +50,11 @@ function ListShell<T extends UserRef>({
         <div role="alert" className="mt-4 rounded-card border border-danger/40 bg-danger/10 p-3 text-ink">
           {actionError}
         </div>
+      ) : null}
+      {notice ? (
+        <p role="status" className="mt-4 text-ink">
+          {notice}
+        </p>
       ) : null}
       <div className="mt-6">
         {state.status === 'loading' ? <StatePanel kind="loading" title="Loading…" /> : null}
@@ -85,16 +92,29 @@ export function SavedPage() {
   const load = useCallback(() => api.listSavedUsers(), [api]);
   const { state, reload } = useList(load);
   const { run, error } = useListAction(reload);
+  const [notice, setNotice] = useState<string | undefined>();
+  // One answer for every reason a request cannot be made: the sender never learns why (AD-14).
+  const askToConnect = (ref: string) => {
+    setNotice(undefined);
+    api.sendConnectionRequest(ref).then(
+      (result) => setNotice(result === 'sent' ? 'Request sent.' : 'That person is not available right now.'),
+      () => setNotice('That did not work. Please try again.'),
+    );
+  };
   return (
     <ListShell
       title="Saved users"
       state={state}
       reload={reload}
       actionError={error}
+      notice={notice}
       emptyTitle="No saved users yet"
       emptyText="People you save after a call appear here."
       row={(u) => (
         <>
+          <Button size="sm" aria-label={`Ask ${u.username} to connect`} onClick={() => askToConnect(u.ref)}>
+            Ask to connect
+          </Button>
           <Button
             size="sm"
             variant="secondary"

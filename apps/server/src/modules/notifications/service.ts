@@ -9,7 +9,7 @@
  * no live connection is simply not delivered (there is no inbox in this phase).
  */
 import { randomUUID } from 'node:crypto';
-import { CHANNELS, type EventBus } from '../../infra/bus/event-bus.js';
+import { CHANNELS, type DeliveryMessage, type EventBus } from '../../infra/bus/event-bus.js';
 import type { DurableStore } from '../../infra/durable/durable-store.js';
 import type { EphemeralStore } from '../../infra/ephemeral/ephemeral-store.js';
 import type { Logger } from '../../observability/logger.js';
@@ -18,11 +18,7 @@ import type { PresenceService } from '../presence/index.js';
 import { getUsernames, usersWithSavedNotifications } from '../profile-preferences/index.js';
 import { watchersOf, type SocialService } from '../social-graph/index.js';
 
-/** The message published on `bus:deliver:user:<id>`; the gateway turns it into a socket message. */
-export type DeliveryMessage =
-  | { readonly t: 'event'; readonly name: string; readonly data: Record<string, unknown> }
-  | { readonly t: 'revoke'; readonly sessionId: string }
-  | { readonly t: 'resync' };
+export type { DeliveryMessage };
 
 /** All provisional (presence-and-notifications.md §12). */
 export interface NotificationSettings {

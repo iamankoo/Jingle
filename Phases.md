@@ -102,7 +102,7 @@ Additional standing rules inherited from the architecture:
 | 3 | Authentication, Guest Sessions and ARIL Identity | **Completed** (2026-12-13) | 1, 2 | 100% | Verified (CI) |
 | 4 | User Profiles, Preferences, Social Graph and Account Lifecycle | **Completed, Codespace verified** (2026-12-16; closed by the owner 2026-12-17) | 3 | 100% | Verified (Codespace `jingle-phase4`); GitHub Actions run pending, no push authorized |
 | 5 | Real-Time Infrastructure, Presence and Notifications | Completed, Codespace verified (2026-12-17) | 3, 4 | 100% | Codespace only; GitHub Actions pending |
-| 6 | Matchmaking Engine, Call Reservation and Connection Requests | Not Started | 4, 5 | 0% | Not Verified |
+| 6 | Matchmaking Engine, Call Reservation and Connection Requests | Completed, Codespace verified (2026-12-17); interim parameters provisional; **not committed** | 4, 5 | 100% | Codespace only; GitHub Actions pending |
 | 7 | WebRTC Video Calling, Camera Enhancements, Live Chat and Recent Users | Not Started | 6 | 0% | Not Verified |
 | 8 | Safety, Moderation and Administration | Not Started | 4, 5, 6, 7 | 0% | Not Verified |
 | 9 | Integration, Data Lifecycle, Security and Comprehensive Testing | Not Started | 1–8 | 0% | Not Verified |
@@ -995,7 +995,7 @@ Evidence (Codespace `jingle-phase4`, 2026-12-17, real PostgreSQL 16 and Valkey):
 
 ## Phase 6 — Matchmaking Engine, Call Reservation and Connection Requests
 
-**Status:** Not Started · **Started:** — · **Completed:** —
+**Status:** Completed, Codespace verified · **Started:** 2026-12-17 · **Completed:** 2026-12-17 (interim parameters provisional; not committed or pushed)
 
 ### A. Phase overview
 
@@ -1087,22 +1087,22 @@ Call Orchestrator core; Matchmaking module and workers; Connection Requests modu
 
 ### G. Completion checklist
 
-- [ ] 6.1 Participant state and reservation primitive
-- [ ] 6.2 Queue admission and queue store
-- [ ] 6.3 Keyword normalization
-- [ ] 6.4 Candidate generation and hard constraints
-- [ ] 6.5 Scoring and gender tracker
-- [ ] 6.6 Relaxation scheduler
-- [ ] 6.7 Matchmaking workers
-- [ ] 6.8 Match delivery and cleanup
-- [ ] 6.9 Connection Requests
-- [ ] 6.10 Client integration
-- [ ] 6.11 Enforcement, metrics, reconciliation
-- [ ] AC: zero double reservations
-- [ ] AC: soft preferences never filter; 45-second relaxation
-- [ ] AC: gender distribution convergence
-- [ ] AC: connection requests correct
-- [ ] AC: clean termination paths
+- [x] 6.1 Participant state and reservation primitive
+- [x] 6.2 Queue admission and queue store
+- [x] 6.3 Keyword normalization
+- [x] 6.4 Candidate generation and hard constraints
+- [x] 6.5 Scoring and gender tracker
+- [x] 6.6 Relaxation scheduler
+- [x] 6.7 Matchmaking workers
+- [x] 6.8 Match delivery and cleanup
+- [x] 6.9 Connection Requests
+- [x] 6.10 Client integration
+- [x] 6.11 Enforcement, metrics, reconciliation
+- [x] AC: zero double reservations
+- [x] AC: soft preferences never filter; 45-second relaxation
+- [x] AC: gender distribution convergence
+- [x] AC: connection requests correct
+- [x] AC: clean termination paths
 
 ### H. Risks and unresolved decisions
 
@@ -1112,6 +1112,15 @@ Call Orchestrator core; Matchmaking module and workers; Connection Requests modu
 - **Risk:** candidate generation cost grows with queue size. Mitigation: bounded indexes, and region partitioning later.
 
 ---
+
+### I. Implementation record (2026-12-17)
+
+- **Built:** migration `0011` (six tables); `modules/call-orchestrator` (atomic reservation, end, sweeps, hint reconciliation, purge hook); `modules/matchmaking` (admission, Valkey queue store with Lua, scoring, gender window, worker pass, relaxation, liveness sweep, reconcile); `modules/connection-requests` (send, respond, cancel, list, expiry, silent cancellation); gateway events `match.join`, `match.cancel`, `call.end`, `match.state` and deliveries `match.queued`, `match.relaxed`, `match.cancelled`, `match.found`, `call.ended`, `request.received`, `request.updated`; worker loops (pass 1 s, relaxation 2 s, cleanups 5 s, request expiry 10 s, queue reconcile 30 s, presence-sweep removals); outbox consumers for `block.created`, `sanction.applied`, `account.deletion_requested`, `session.revoked`; HTTP routes under `/v1/requests`; metrics; web: real call controller (matching only; media stays mock until Phase 7), request UI, notification of incoming requests, redirect to the call screen after an accepted request.
+- **Rules held:** exactly two participants (unique index plus mutual deferred foreign keys); hard constraints re-read from PostgreSQL inside the reservation; blocks in both directions for matching, requests and notifications and never revealed; no ARIL or internal id on the wire (peer = username plus a per-call reference); neutral `call.ended` reasons; nothing about calls persisted; EdgeFlow untouched; no WebSocket or media through EdgeFlow.
+- **Interim, provisional (owner decisions still open):** OD-06 weights, shared keyword as ranking only, one relaxation step, gender window 20, rematch cooldown 5 minutes, requeue keeps `enqueued_at`, no maximum queue time; OD-16 expiry 2 minutes, 10 per requester per hour, 3 per pair per hour, 10 minutes decline cooldown; connect timeout 30 s, liveness 60 s; OD-33 enforced on the client only; OD-25 and own attributes (DBD-74, DBD-79): gender and geography scoring is neutral; OD-28: PostgreSQL-authoritative design implemented and tested, the Valkey outage and loss behaviour verified, no load figures.
+- **Evidence (Codespace `jingle-phase4`, real PostgreSQL and Valkey):** `phase6.test.ts` 42 integration tests (reservation atomicity and exactly-two, racing reservations, three concurrent workers over 30 users, block in both directions including a stale cache, request lifecycle and expiry, uniform unavailable answers, fail-closed Valkey outage, connect timeout, liveness, worker restart and index rebuild, sanction, deletion and logout enforcement, no content columns); 15 scoring unit tests including a gender-convergence simulation; 5 real-backend Playwright tests (J2 to `match.found`, cancel, J8 request to accepted call, Invisible recipient, guest refusal). Full suites are in the CHANGELOG entry.
+- **Open issues tracked before Phase 6 is fully closed (owner list, 2026-12-17):** (1) intermittent failure of the Phase 5 saved-user toast real-backend test (1 run in 6 failed; the timing race is to be investigated, not ignored); (2) matching throughput and concurrency under load are unmeasured; (3) a disconnected user can stay queued for about 25 s; (4) session revocation ends matching even when another live session exists; (5) reconnection of a reserved call is deferred to Phase 7; (6) GitHub Actions has not run for Phase 6. The OD-06, OD-16, OD-25, OD-33 and timeout values stay provisional and are not permanent product decisions.
+- **Known limits:** no load or throughput measurement; relaxation and fallback quality depend on the unset OD-06 values; a vanished user leaves the queue after the presence grace plus the sweep interval (about 25 s) at worst, and a ghost match ends at the 30 s connect timeout; `session.revoked` ends the user's matching participation even if another session of theirs is live (conservative); candidate generation reads at most 300 entries per seeker; reconnect resume of a RESERVED call is not implemented (Phase 7); GitHub Actions has not run.
 
 ## Phase 7 — WebRTC Video Calling, Camera Enhancements, Live Chat and Recent Users
 

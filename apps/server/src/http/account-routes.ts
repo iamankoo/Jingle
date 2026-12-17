@@ -42,6 +42,7 @@ import {
   ValidationError,
   type ProfileService,
 } from '../modules/profile-preferences/index.js';
+import { RequestError, type ConnectionRequests } from '../modules/connection-requests/index.js';
 import { SocialError, type SocialService } from '../modules/social-graph/index.js';
 import { toPublicProfile } from '../modules/profile-preferences/index.js';
 
@@ -51,6 +52,8 @@ export interface AccountRoutesContext {
   readonly social: SocialService;
   readonly references: ReferenceService;
   readonly presence?: PresenceService;
+  /** Phase 6: connection requests. */
+  readonly requests?: ConnectionRequests;
   readonly db: Queryable;
   readonly lifecycleHooks: MergedHooks;
   readonly setSession: (reply: FastifyReply, issued: Issued) => void;
@@ -149,6 +152,57 @@ export async function accountRoutes(app: FastifyInstance, ctx: AccountRoutesCont
   });
 
   // ------------------------------------------------------------------ saved users
+
+  // ------------------------------------------------------------------ connection requests (Phase 6, task 6.9)
+
+  const requests = ctx.requests;
+  if (requests) {
+    const respondBody = z.strictObject({ accept: z.boolean() });
+    const requestFailure = (reply: FastifyReply, error: unknown) => {
+      if (error instanceof RequestError) {
+        return reply
+          .code(error.code === 'rate_limited' ? 429 : 403)
+          .send({ error: error.code === 'rate_limited' ? 'rate_limited' : 'registered_only' });
+      }
+      throw error;
+    };
+
+    app.post('/v1/requests', async (request, reply) => {
+      const userId = activeUser(request, reply);
+      if (userId === null) return reply;
+      const body = refBody.safeParse(request.body);
+      if (!body.success) return invalid(reply);
+      try {
+        // `unavailable` is one uniform answer for every reason the request could not be made (AD-14).
+        return await requests.send(userId, body.data.ref);
+      } catch (error) {
+        return requestFailure(reply, error);
+      }
+    });
+
+    app.get('/v1/requests', async (request, reply) => {
+      const userId = activeUser(request, reply);
+      if (userId === null) return reply;
+      return requests.list(userId);
+    });
+
+    app.post('/v1/requests/:ref/respond', async (request, reply) => {
+      const userId = activeUser(request, reply);
+      if (userId === null) return reply;
+      const body = respondBody.safeParse(request.body);
+      const ref = (request.params as { ref: string }).ref;
+      if (!body.success || !UUID_RE.test(ref)) return invalid(reply);
+      return requests.respond(userId, ref, body.data.accept);
+    });
+
+    app.delete('/v1/requests/:ref', async (request, reply) => {
+      const userId = activeUser(request, reply);
+      if (userId === null) return reply;
+      const ref = (request.params as { ref: string }).ref;
+      if (UUID_RE.test(ref)) await requests.cancel(userId, ref);
+      return reply.code(204).send(); // idempotent
+    });
+  }
 
   app.get('/v1/saved', async (request, reply) => {
     const userId = activeUser(request, reply);

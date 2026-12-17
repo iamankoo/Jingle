@@ -159,4 +159,4 @@ OD-07 (Next and termination semantics), OD-17 (participation-holding connection)
 
 ## 14. Implementation Status
 
-**Not implemented.**
+**Partly implemented (Phase 6, 2026-12-17): the Call Orchestrator core.** Participant states, the atomic dual reservation, `match.found` (call id, role, peer username, participant reference), the connection-establishment timeout (`connect_timeout`), the liveness backstop, `call.end` and neutral `call.ended` are real and tested against PostgreSQL and Valkey. `match.found` has no TURN credentials. Signaling, WebRTC media, chat, `participant_connected` reporting from clients and Next/requeue (OD-07) are **not implemented** (Phase 7). No call, chat, signaling or media content is stored: ending a call deletes its rows.

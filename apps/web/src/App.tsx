@@ -1,4 +1,8 @@
-import { Navigate, Route, Routes } from 'react-router';
+import { useEffect } from 'react';
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
+import { API_MODE } from './config';
+import { useServices } from './services/context';
+import { useObservable } from './services/observable';
 import { AboutPage } from './features/home/AboutPage';
 import { HomePage } from './features/home/HomePage';
 import { CallPage } from './features/call/CallPage';
@@ -12,12 +16,28 @@ import { MockBanner } from './features/shell/MockBanner';
 import { NotFound } from './features/shell/NotFound';
 import { SessionGate } from './features/shell/SessionGate';
 
+/**
+ * Real mode only: a match found while the person is elsewhere (an accepted connection request) takes them to the call
+ * screen. In mock mode the call screen owns this, so nothing changes there.
+ */
+function CallRedirect() {
+  const { call } = useServices();
+  const state = useObservable(call.state);
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  useEffect(() => {
+    if (API_MODE === 'real' && state.status === 'active' && pathname !== '/call') void navigate('/call');
+  }, [state.status, pathname, navigate]);
+  return null;
+}
+
 /** Routes never contain ARIL or call IDs (frontend-architecture.md §3.1). */
 export function App() {
   return (
     <div className="flex min-h-dvh flex-col">
       <MockBanner />
       <SessionGate>
+        <CallRedirect />
         <Routes>
           <Route element={<AppShell />}>
             <Route index element={<HomePage />} />

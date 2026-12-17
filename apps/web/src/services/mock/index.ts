@@ -177,6 +177,7 @@ export function createMockServices(options: MockOptions = {}): Services {
       blocked = blocked.filter((u) => u.ref !== ref);
     },
     listConnectionRequests: () => guardList(requests),
+    sendConnectionRequest: async () => 'sent',
     async respondToRequest(ref) {
       await latency();
       requests = requests.filter((r) => r.ref !== ref);
@@ -390,6 +391,8 @@ export function createMockServices(options: MockOptions = {}): Services {
       onlineCount,
       connect: () => realtimeStatus.set('connected'),
       disconnect: () => realtimeStatus.set('disconnected'),
+      send: () => undefined,
+      subscribe: () => () => undefined,
     },
     media,
     peer,

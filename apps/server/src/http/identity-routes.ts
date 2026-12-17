@@ -34,6 +34,7 @@ import type { ReferenceService } from '../modules/identity-access/index.js';
 import type { MergedHooks } from '../modules/account-lifecycle/index.js';
 import type { PresenceService } from '../modules/presence/index.js';
 import type { SocialService } from '../modules/social-graph/index.js';
+import type { ConnectionRequests } from '../modules/connection-requests/index.js';
 import { accountErrorResponse, accountRoutes } from './account-routes.js';
 
 declare module 'fastify' {
@@ -55,6 +56,8 @@ export interface IdentityRoutesOptions {
     readonly references: ReferenceService;
     /** Phase 5: the online-counter fallback route. */
     readonly presence?: PresenceService;
+    /** Phase 6: connection requests. */
+    readonly requests?: ConnectionRequests;
     readonly lifecycleHooks: MergedHooks;
   };
 }
@@ -227,6 +230,7 @@ export async function identityRoutes(app: FastifyInstance, options: IdentityRout
       social: options.account.social,
       references: options.account.references,
       ...(options.account.presence ? { presence: options.account.presence } : {}),
+      ...(options.account.requests ? { requests: options.account.requests } : {}),
       lifecycleHooks: options.account.lifecycleHooks,
       setSession,
       clearSession,

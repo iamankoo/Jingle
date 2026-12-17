@@ -164,6 +164,23 @@ export function createHttpApiClient(options: HttpApiOptions): ApiClient {
     async unblockUser(ref) {
       await send('DELETE', `/blocked/${enc(ref)}`);
     },
+    async listConnectionRequests() {
+      const data = await send<{
+        incoming: { ref: string; username: string }[];
+        outgoing: { ref: string; username: string }[];
+      }>('GET', '/requests');
+      return [
+        ...(data?.incoming ?? []).map((r) => ({ ref: r.ref, username: r.username, direction: 'incoming' as const })),
+        ...(data?.outgoing ?? []).map((r) => ({ ref: r.ref, username: r.username, direction: 'outgoing' as const })),
+      ];
+    },
+    async respondToRequest(ref, accept) {
+      await send('POST', `/requests/${enc(ref)}/respond`, { accept });
+    },
+    async sendConnectionRequest(savedRef) {
+      const data = await send<{ status?: string }>('POST', '/requests', { ref: savedRef });
+      return data?.status === 'sent' ? 'sent' : 'unavailable';
+    },
     async requestAccountDeletion(currentPassword) {
       const data = await send<WireSession & { deletion?: { recoverUntil: string } }>('POST', '/account/delete', {
         password: currentPassword,

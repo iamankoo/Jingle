@@ -16,6 +16,7 @@ export const safetyPolicyModule: ModuleDescriptor = {
 
 export {
   createSafetyService,
+  isMatchmakingRestrictedIn,
   SANCTION_TYPES,
   SafetyError,
   type ActiveSanction,

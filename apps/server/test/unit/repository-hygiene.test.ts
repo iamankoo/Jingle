@@ -124,6 +124,13 @@ describe('migrations (static G3 checks)', () => {
       'profiles.matchmaking_preferences',
       'profiles.user_keywords',
       'moderation.user_sanctions',
+      // Phase 6 (migration 0011)
+      'matching.match_searches',
+      'matching.matches',
+      'matching.match_reservations',
+      'matching.match_events',
+      'social.connection_requests',
+      'social.connection_request_events',
     ]);
     // profiles.user_attributes is NOT created: OD-04 and OD-05 are decided as "not collected" (DBD-74).
     expect(all).not.toMatch(/CREATE TABLE profiles\.user_attributes/);

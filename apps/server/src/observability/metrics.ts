@@ -28,6 +28,14 @@ export interface Metrics {
   readonly notificationsDelivered: Counter;
   readonly notificationsSkipped: Counter<'reason'>;
   readonly busDeliveries: Counter<'kind'>;
+  /** Phase 6 (task 6.12). Fixed label sets only: no user, call or queue content. */
+  readonly matchQueueSeekers: Gauge;
+  readonly matchJoined: Counter<'kind'>;
+  readonly matchReservations: Counter<'outcome'>;
+  readonly matchWait: Histogram<'stage'>;
+  readonly matchRelaxed: Counter;
+  readonly callsEnded: Counter<'reason'>;
+  readonly requestOutcomes: Counter<'outcome'>;
 }
 
 export function createMetrics(role: string): Metrics {
@@ -126,6 +134,47 @@ export function createMetrics(role: string): Metrics {
     presenceLeases: new Gauge({
       name: 'jingle_presence_live_identities',
       help: 'Distinct identities with a live presence lease (the online counter)',
+      registers: [registry],
+    }),
+    matchQueueSeekers: new Gauge({
+      name: 'jingle_match_queue_seekers',
+      help: 'Searches seen in the last matching pass',
+      registers: [registry],
+    }),
+    matchJoined: new Counter({
+      name: 'jingle_match_joined_total',
+      help: 'Queue admissions',
+      labelNames: ['kind'],
+      registers: [registry],
+    }),
+    matchReservations: new Counter({
+      name: 'jingle_match_reservations_total',
+      help: 'Reservation attempts by outcome',
+      labelNames: ['outcome'],
+      registers: [registry],
+    }),
+    matchWait: new Histogram({
+      name: 'jingle_match_wait_seconds',
+      help: 'Time from admission to reservation',
+      labelNames: ['stage'],
+      buckets: [1, 2, 5, 10, 20, 45, 90, 180, 300],
+      registers: [registry],
+    }),
+    matchRelaxed: new Counter({
+      name: 'jingle_match_relaxed_total',
+      help: 'Searches moved to the relaxed stage',
+      registers: [registry],
+    }),
+    callsEnded: new Counter({
+      name: 'jingle_calls_ended_total',
+      help: 'Calls and reservations ended, by neutral reason',
+      labelNames: ['reason'],
+      registers: [registry],
+    }),
+    requestOutcomes: new Counter({
+      name: 'jingle_connection_request_outcomes_total',
+      help: 'Connection request outcomes',
+      labelNames: ['outcome'],
       registers: [registry],
     }),
     notificationsDelivered: new Counter({

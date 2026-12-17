@@ -128,6 +128,7 @@ The register below.
   - After a failed connection, does a participant re-enter the queue with the original wait time?
   - Is there a maximum queue time before a timeout?
 - **Impact:** match quality and fairness. The architecture accepts any of these values as configuration.
+- **Interim (Phase 6, provisional, still open):** keyword weight 1000 with language 100, geography 200, gender 100 and wait up to 100 (keyword dominance verified by a unit test); a shared keyword is only a ranking factor; one relaxation step at 45 s; gender window N = 20; rematch cooldown 5 minutes; a failed connection keeps the original `enqueued_at`; no maximum queue time. All are constants in `modules/matchmaking` and can change without a redesign. Gender and geography factors are inert while own attributes are not collected (DBD-74).
 - **Affects:** [matchmaking.md](matchmaking.md), [admin-dashboard.md](admin-dashboard.md).
 
 #### OD-32 — Custom keyword normalization, limits and moderation
@@ -247,6 +248,7 @@ The register below.
   - If A and B request each other at the same time, does the second request auto-accept the first?
   - Can a user in the matchmaking queue accept a request?
 - **Interim assumption:** only registered users send requests, and only to users they have saved. A reverse request while one is pending returns the existing request instead of creating a second one (AD-18). Accepting removes the acceptor from the queue.
+- **Implemented in Phase 6 with these provisional values (still open):** expiry 2 minutes; 10 requests per requester per hour; 3 per pair per hour; 10 minutes decline cooldown; guests cannot send or receive; a queued user can accept (the search is removed in the same transaction).
 - **Affects:** [saved-and-recent-users.md](saved-and-recent-users.md).
 
 #### OD-17 — Multiple tabs and devices per identity

@@ -107,6 +107,7 @@ export {
   DEFAULT_ENHANCEMENT_PREFERENCES,
   DEFAULT_MATCHMAKING_PREFERENCES,
   isVisibilityMode,
+  keywordKey,
   KEYWORD_MAX_COUNT,
   KEYWORD_MAX_LENGTH,
   validateEnhancements,
@@ -114,6 +115,7 @@ export {
   validateMatchmaking,
   ValidationError,
   type EnhancementPreferences,
+  type GenderPreference,
   type MatchmakingPreferences,
   type VisibilityMode,
 } from './validation.js';

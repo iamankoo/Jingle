@@ -10,6 +10,7 @@
  *  - account deletion:  hooks of Profile & Preferences and Social Graph (the purge deletes each
  *                       module's personal data; hiding while pending is computed by queries).
  */
+import { createHash } from 'node:crypto';
 import type { EventBus } from '../infra/bus/event-bus.js';
 import type { DurableStore } from '../infra/durable/durable-store.js';
 import type { EphemeralStore } from '../infra/ephemeral/ephemeral-store.js';
@@ -25,6 +26,9 @@ import {
   type KeyedHash,
   type PasswordHasher,
 } from '../modules/identity-access/index.js';
+import { createCallOrchestrator, purgeCallsOf } from '../modules/call-orchestrator/index.js';
+import { createConnectionRequests, purgeRequestsOf } from '../modules/connection-requests/index.js';
+import { createMatchmaking, purgeSearchOf } from '../modules/matchmaking/index.js';
 import { createNotificationService } from '../modules/notifications/index.js';
 import { createPresenceService } from '../modules/presence/index.js';
 import { createProfileService, purgeUserData as purgeProfile } from '../modules/profile-preferences/index.js';
@@ -77,6 +81,14 @@ export function composeServices(deps: ComposeDeps) {
   const lifecycleHooks: MergedHooks = mergeParticipants([
     { name: 'profile-preferences', onPurged: (tx, userId) => purgeProfile(tx, userId) },
     {
+      name: 'matching',
+      onPurged: async (tx, userId) => {
+        await purgeSearchOf(tx, userId);
+        await purgeCallsOf(tx, userId);
+        await purgeRequestsOf(tx, userId);
+      },
+    },
+    {
       name: 'social-graph',
       onPurged: async (tx, userId) => {
         await purgeSocial(tx, userId);
@@ -116,9 +128,61 @@ export function composeServices(deps: ComposeDeps) {
       : {}),
   });
 
+  // Phase 6: the reservation primitive, the queue and the connection requests. Every role builds the same objects;
+  // correctness never depends on which role runs which loop (AD-23).
+  const m = deps.metrics;
+  const orchestrator = createCallOrchestrator({
+    durable,
+    ephemeral,
+    bus: deps.bus,
+    logger,
+    ...(m
+      ? {
+          metrics: {
+            reservation: (outcome: string) => m.matchReservations.inc({ outcome }),
+            callEnded: (reason: string) => m.callsEnded.inc({ reason }),
+          },
+        }
+      : {}),
+  });
+  const matchmaking = createMatchmaking({
+    durable,
+    ephemeral,
+    bus: deps.bus,
+    orchestrator,
+    social,
+    hash: (label, value) => createHash('sha256').update(`${label}:${value}`).digest('hex').slice(0, 24),
+    logger,
+    ...(m
+      ? {
+          metrics: {
+            joined: (kind: string) => m.matchJoined.inc({ kind }),
+            matched: (waitMs: number, stage: string) => m.matchWait.observe({ stage }, waitMs / 1000),
+            relaxed: () => m.matchRelaxed.inc(),
+            conflict: () => undefined,
+            queueDepth: () => undefined,
+          },
+        }
+      : {}),
+  });
+  const requests = createConnectionRequests({
+    durable,
+    bus: deps.bus,
+    orchestrator,
+    presence,
+    social,
+    claimSearches: (tx, ids) => matchmaking.claimSearches(tx, ids),
+    releaseSearches: (ids) => matchmaking.releaseSearches(ids),
+    logger,
+    ...(m ? { metrics: { outcome: (outcome: string) => m.requestOutcomes.inc({ outcome }) } } : {}),
+  });
+
   return {
     identity,
     presence,
+    orchestrator,
+    matchmaking,
+    requests,
     notifications,
     profiles,
     social,

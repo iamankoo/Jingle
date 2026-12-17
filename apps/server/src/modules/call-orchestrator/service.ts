@@ -1,0 +1,397 @@
+/**
+ * Call Orchestrator core (Phase 6, task 6.1; AD-06, AD-07, AD-08; database-design.md section 8).
+ *
+ * Participant state is DERIVED from PostgreSQL rows, never stored separately:
+ *   IDLE (no search, no reservation), QUEUED (a match_searches row, owned by Matchmaking),
+ *   RESERVED / IN_CALL (a match_reservations row whose match is `connecting` / `active`).
+ *
+ * The reservation is ONE PostgreSQL transaction: it locks both users (participation locks, ascending id), re-reads
+ * account state, blocks and sanctions from PostgreSQL, lets the caller claim its own rows (searches or the request)
+ * in the same transaction, then inserts the match and the two mutual reservations. The unique index on
+ * match_reservations.user_id is the final guard: a participant can never hold two reservations, whatever the number
+ * of workers (AD-23). Valkey only holds hints (call:active, reservation hints) and is repaired from PostgreSQL.
+ *
+ * Nothing about a call's content is stored: no chat, signaling or media, no history. Ending a call DELETES its rows.
+ */
+import type { DurableStore, Queryable } from '../../infra/durable/durable-store.js';
+import { CHANNELS, type DeliveryMessage, type EventBus } from '../../infra/bus/event-bus.js';
+import type { EphemeralStore } from '../../infra/ephemeral/ephemeral-store.js';
+import type { Logger } from '../../observability/logger.js';
+import { guestUsernames, identityFacts } from '../identity-access/index.js';
+import { getUsernames } from '../profile-preferences/index.js';
+import { isMatchmakingRestrictedIn } from '../safety-policy/index.js';
+import { isBlockedEitherWayDurable, lockParticipants } from '../social-graph/index.js';
+
+export type ParticipantState = 'RESERVED' | 'IN_CALL';
+export type CallOrigin = 'matchmaking' | 'connection_request';
+/** Reasons sent to clients are neutral: enforcement (block, sanction, deletion) always reads `ended`. */
+export type CallEndReason = 'connect_timeout' | 'left' | 'peer_left' | 'ended';
+
+export type ReservationFailure = 'inactive' | 'blocked' | 'restricted' | 'not_available' | 'conflict';
+export class ReservationError extends Error {
+  override readonly name = 'ReservationError';
+  constructor(readonly reason: ReservationFailure) {
+    super(reason);
+  }
+}
+
+/** All provisional (Phases.md section 6, OD-06). */
+export interface CallSettings {
+  /** The connection-establishment timeout: a reserved call that never reports connected ends. */
+  readonly connectTimeoutMs: number;
+  /** Extended while a participant holds a live connection; the backstop of a vanished pair. */
+  readonly livenessMs: number;
+  /** TTL of the Valkey hints of a live call. */
+  readonly hintTtlMs: number;
+}
+export const DEFAULT_CALL_SETTINGS: CallSettings = { connectTimeoutMs: 30_000, livenessMs: 60_000, hintTtlMs: 120_000 };
+
+export interface ReserveInput {
+  readonly a: number;
+  readonly b: number;
+  readonly origin: CallOrigin;
+  /**
+   * Runs inside the reservation transaction, after the participation locks and the re-checks. The caller verifies
+   * its own expectations (a search with the expected row_version, a pending request) and consumes its rows. It throws
+   * `ReservationError('not_available')` when an expectation fails: nothing is then reserved.
+   */
+  readonly claim: (tx: Queryable) => Promise<void>;
+}
+
+export interface Reserved {
+  readonly matchId: string;
+  readonly lowUserId: number;
+  readonly highUserId: number;
+  /** user id -> the reference that user uses to refer to the peer. */
+  readonly refs: ReadonlyMap<number, string>;
+}
+
+export interface LiveCall {
+  readonly matchId: string;
+  readonly state: 'connecting' | 'active';
+  readonly peerUserId: number;
+  readonly lowUserId: number;
+  readonly highUserId: number;
+}
+
+export interface CallDeps {
+  readonly durable: DurableStore;
+  readonly ephemeral: EphemeralStore;
+  readonly bus: EventBus;
+  readonly logger: Logger;
+  readonly settings?: CallSettings;
+  readonly metrics?: {
+    readonly reservation: (outcome: ReservationFailure | 'ok') => void;
+    readonly callEnded: (reason: CallEndReason) => void;
+  };
+}
+
+export const callActiveKey = (matchId: string) => `call:active:${matchId}`;
+export const reservationHintKey = (userId: number) => `match:reservation:user:${userId}`;
+
+export function createCallOrchestrator(deps: CallDeps) {
+  const { durable, ephemeral, bus, logger } = deps;
+  const settings = deps.settings ?? DEFAULT_CALL_SETTINGS;
+
+  const publish = async (userId: number, message: DeliveryMessage): Promise<void> => {
+    try {
+      await bus.publish(CHANNELS.deliverUser(userId), JSON.stringify(message));
+    } catch (error) {
+      logger.warn({ error: error instanceof Error ? error.name : 'unknown' }, 'call delivery failed');
+    }
+  };
+
+  async function usernamesOf(ids: readonly number[]): Promise<Map<number, string>> {
+    const names = await getUsernames(durable, ids);
+    const missing = ids.filter((id) => !names.has(id));
+    if (missing.length > 0) for (const [id, name] of await guestUsernames(durable, missing)) names.set(id, name);
+    return names;
+  }
+
+  async function afterReserve(r: Reserved): Promise<void> {
+    try {
+      const deadline = Date.now() + settings.connectTimeoutMs;
+      await ephemeral.setWithTtl(
+        callActiveKey(r.matchId),
+        JSON.stringify({ state: 'connecting', users: [r.lowUserId, r.highUserId], deadline }),
+        settings.hintTtlMs,
+      );
+      for (const id of [r.lowUserId, r.highUserId]) {
+        await ephemeral.setWithTtl(reservationHintKey(id), r.matchId, settings.hintTtlMs);
+      }
+    } catch (error) {
+      logger.warn({ error: error instanceof Error ? error.name : 'unknown' }, 'call hints not written'); // PostgreSQL decides
+    }
+    const names = await usernamesOf([r.lowUserId, r.highUserId]).catch(() => new Map<number, string>());
+    for (const [self, peer] of [
+      [r.lowUserId, r.highUserId],
+      [r.highUserId, r.lowUserId],
+    ] as const) {
+      await publish(self, {
+        t: 'event',
+        name: 'match.found',
+        data: {
+          callId: r.matchId,
+          // Deterministic roles: the lower id offers (never chosen by the client).
+          role: self === r.lowUserId ? 'offerer' : 'answerer',
+          peer: { username: names.get(peer) ?? '', ref: r.refs.get(self) ?? '' },
+        },
+      });
+    }
+  }
+
+  const service = {
+    settings,
+
+    /** The user's reservation or active call, from PostgreSQL. */
+    async liveCallOf(db: Queryable, userId: number): Promise<LiveCall | null> {
+      const row = (
+        await db.query<{ match_id: string; state: 'connecting' | 'active'; peer: string; low: string; high: string }>(
+          `SELECT r.match_id, m.state, r.peer_user_id AS peer, m.low_user_id AS low, m.high_user_id AS high
+             FROM matching.match_reservations r JOIN matching.matches m USING (match_id) WHERE r.user_id = $1`,
+          [userId],
+        )
+      ).rows[0];
+      return row
+        ? {
+            matchId: row.match_id,
+            state: row.state,
+            peerUserId: Number(row.peer),
+            lowUserId: Number(row.low),
+            highUserId: Number(row.high),
+          }
+        : null;
+    },
+
+    /** RESERVED or IN_CALL, or null when the user holds no reservation. */
+    async reservationState(db: Queryable, userId: number): Promise<ParticipantState | null> {
+      const call = await service.liveCallOf(db, userId);
+      return call === null ? null : call.state === 'active' ? 'IN_CALL' : 'RESERVED';
+    },
+
+    /**
+     * The atomic dual reservation. Throws ReservationError (nothing changed) or returns the new match.
+     * Hard constraints are re-checked here from PostgreSQL, under the locks (AD-08).
+     */
+    async reserve(input: ReserveInput): Promise<Reserved> {
+      if (input.a === input.b) throw new ReservationError('conflict'); // no self-matching
+      const low = Math.min(input.a, input.b);
+      const high = Math.max(input.a, input.b);
+      let reserved: Reserved;
+      try {
+        reserved = await durable.transaction(async (tx) => {
+          await lockParticipants(tx, low, high);
+          const facts = await identityFacts(tx, [low, high]);
+          for (const id of [low, high]) {
+            if (facts.get(id)?.status !== 'active') throw new ReservationError('inactive');
+          }
+          if (await isBlockedEitherWayDurable(tx, low, high)) throw new ReservationError('blocked');
+          for (const id of [low, high]) {
+            if (await isMatchmakingRestrictedIn(tx, id)) throw new ReservationError('restricted');
+          }
+          const busy = await tx.query('SELECT 1 FROM matching.match_reservations WHERE user_id = ANY($1::bigint[])', [
+            [low, high],
+          ]);
+          if ((busy.rowCount ?? 0) > 0) throw new ReservationError('not_available');
+          await input.claim(tx);
+          const matchRow = (
+            await tx.query<{ match_id: string }>(
+              `INSERT INTO matching.matches (origin, low_user_id, high_user_id, connect_deadline_at, liveness_deadline_at)
+               VALUES ($1, $2, $3, now() + ($4 || ' milliseconds')::interval, now() + ($5 || ' milliseconds')::interval)
+               RETURNING match_id`,
+              [input.origin, low, high, String(settings.connectTimeoutMs), String(settings.livenessMs)],
+            )
+          ).rows[0];
+          if (!matchRow) throw new ReservationError('conflict');
+          const match = matchRow.match_id;
+          const rows = (
+            await tx.query<{ user_id: string; participant_ref: string }>(
+              `INSERT INTO matching.match_reservations (match_id, user_id, peer_user_id)
+               VALUES ($1, $2, $3), ($1, $3, $2) RETURNING user_id, participant_ref`,
+              [match, low, high],
+            )
+          ).rows;
+          await tx.query(
+            `INSERT INTO matching.match_events (match_id, user_id, event_type) VALUES ($1, NULL, 'reserved')`,
+            [match],
+          );
+          return {
+            matchId: match,
+            lowUserId: low,
+            highUserId: high,
+            refs: new Map(rows.map((r) => [Number(r.user_id), r.participant_ref])),
+          };
+        });
+      } catch (error) {
+        const reason =
+          error instanceof ReservationError
+            ? error.reason
+            : /uq_match_reservations_user|uq_match_reservations_peer|deadlock|lock timeout|could not serialize/i.test(
+                  `${(error as { constraint?: string }).constraint ?? ''} ${(error as Error).message}`,
+                )
+              ? 'conflict'
+              : null;
+        if (reason === null) throw error;
+        deps.metrics?.reservation(reason);
+        throw error instanceof ReservationError ? error : new ReservationError(reason);
+      }
+      deps.metrics?.reservation('ok');
+      await afterReserve(reserved);
+      return reserved;
+    },
+
+    /**
+     * Ends a call and DELETES its rows (idempotent: false when there is no such match). `actor` is the participant who
+     * left, if any: the actor hears `left`, the peer `peer_left`; every other reason is delivered as given.
+     */
+    async endCall(matchId: string, reason: CallEndReason, actor?: number): Promise<boolean> {
+      const ended = await durable.transaction(async (tx) => {
+        const row = (
+          await tx.query<{ low: string; high: string }>(
+            'SELECT low_user_id AS low, high_user_id AS high FROM matching.matches WHERE match_id = $1',
+            [matchId],
+          )
+        ).rows[0];
+        if (!row) return null;
+        const low = Number(row.low);
+        const high = Number(row.high);
+        await lockParticipants(tx, low, high);
+        const deleted = await tx.query('DELETE FROM matching.matches WHERE match_id = $1', [matchId]);
+        return (deleted.rowCount ?? 0) > 0 ? { low, high } : null;
+      });
+      if (ended === null) return false;
+      deps.metrics?.callEnded(reason);
+      try {
+        await ephemeral.del(callActiveKey(matchId), reservationHintKey(ended.low), reservationHintKey(ended.high));
+      } catch (error) {
+        logger.warn({ error: error instanceof Error ? error.name : 'unknown' }, 'call hints not removed'); // TTL bounds them
+      }
+      for (const id of [ended.low, ended.high]) {
+        const own: CallEndReason = actor === undefined ? reason : id === actor ? 'left' : 'peer_left';
+        await publish(id, { t: 'event', name: 'call.ended', data: { callId: matchId, reason: own } });
+      }
+      return true;
+    },
+
+    /** Ends whatever call the user is in (their own `call.end`, enforcement, a vanished user). */
+    async endCallOf(userId: number, reason: CallEndReason, actor?: number): Promise<boolean> {
+      const call = await service.liveCallOf(durable, userId);
+      return call === null ? false : service.endCall(call.matchId, reason, actor);
+    },
+
+    /** Ends the call two users share, if any (a block between them). */
+    async endCallBetween(a: number, b: number, reason: CallEndReason): Promise<boolean> {
+      const call = await service.liveCallOf(durable, a);
+      return call !== null && call.peerUserId === b ? service.endCall(call.matchId, reason) : false;
+    },
+
+    /** `connecting` calls past their deadline end with `connect_timeout`. Returns how many ended. */
+    async sweepConnectTimeouts(limit = 100): Promise<number> {
+      const due = (
+        await durable.query<{ match_id: string }>(
+          `SELECT match_id FROM matching.matches WHERE state = 'connecting' AND connect_deadline_at < now()
+            ORDER BY connect_deadline_at LIMIT $1`,
+          [limit],
+        )
+      ).rows;
+      let n = 0;
+      for (const { match_id } of due) if (await service.endCall(match_id, 'connect_timeout')) n += 1;
+      return n;
+    },
+
+    /**
+     * The liveness backstop: a match past its liveness deadline ends unless a participant still holds a live
+     * connection, in which case the deadline is extended. Works without Valkey being asked about the match itself.
+     */
+    async sweepLiveness(isConnected: (userId: number) => Promise<boolean>, limit = 100): Promise<number> {
+      const due = (
+        await durable.query<{ match_id: string; low: string; high: string }>(
+          `SELECT match_id, low_user_id AS low, high_user_id AS high FROM matching.matches
+            WHERE liveness_deadline_at < now() ORDER BY liveness_deadline_at LIMIT $1`,
+          [limit],
+        )
+      ).rows;
+      let ended = 0;
+      for (const m of due) {
+        const live = (await isConnected(Number(m.low))) || (await isConnected(Number(m.high)));
+        if (live) {
+          await durable.query(
+            `UPDATE matching.matches SET liveness_deadline_at = now() + ($2 || ' milliseconds')::interval WHERE match_id = $1`,
+            [m.match_id, String(settings.livenessMs)],
+          );
+        } else if (await service.endCall(m.match_id, 'ended')) ended += 1;
+      }
+      return ended;
+    },
+
+    /** The matches of users whose connections are gone (the presence sweep reports them): ended at once. */
+    async endCallsOfGoneUsers(userIds: readonly number[]): Promise<number> {
+      let n = 0;
+      for (const id of userIds) if (await service.endCallOf(id, 'ended')) n += 1;
+      return n;
+    },
+
+    /** A participant reports that the media connection is established (Phase 7 drives this; idempotent). */
+    async markConnected(userId: number, matchId: string, idempotencyKey?: string): Promise<'ok' | 'unknown'> {
+      return durable.transaction(async (tx) => {
+        const res = await tx.query<{ low: string; high: string }>(
+          `SELECT m.low_user_id AS low, m.high_user_id AS high FROM matching.matches m
+             JOIN matching.match_reservations r USING (match_id) WHERE m.match_id = $1 AND r.user_id = $2`,
+          [matchId, userId],
+        );
+        const row = res.rows[0];
+        if (!row) return 'unknown';
+        await lockParticipants(tx, Number(row.low), Number(row.high));
+        await tx.query(
+          'UPDATE matching.match_reservations SET connected_at = COALESCE(connected_at, now()) WHERE match_id = $1 AND user_id = $2',
+          [matchId, userId],
+        );
+        if (idempotencyKey !== undefined) {
+          await tx.query(
+            `INSERT INTO matching.match_events (match_id, user_id, event_type, idempotency_key)
+             VALUES ($1, $2, 'participant_connected', $3) ON CONFLICT DO NOTHING`,
+            [matchId, userId, idempotencyKey],
+          );
+        }
+        const both = await tx.query(
+          'SELECT 1 FROM matching.match_reservations WHERE match_id = $1 AND connected_at IS NULL',
+          [matchId],
+        );
+        if ((both.rowCount ?? 0) === 0) {
+          await tx.query(
+            `UPDATE matching.matches SET state = 'active', activated_at = COALESCE(activated_at, now()),
+                    row_version = row_version + 1 WHERE match_id = $1 AND state = 'connecting'`,
+            [matchId],
+          );
+        }
+        return 'ok';
+      });
+    },
+
+    /**
+     * Reconciliation (task 6.11): Valkey call hints whose match no longer exists are deleted; the answer is always
+     * PostgreSQL's. Returns how many hints were removed.
+     */
+    async reconcileHints(userIds: readonly number[]): Promise<number> {
+      let removed = 0;
+      for (const id of userIds) {
+        const hint = await ephemeral.get(reservationHintKey(id));
+        if (hint === null) continue;
+        const call = await service.liveCallOf(durable, id);
+        if (call === null || call.matchId !== hint) {
+          await ephemeral.del(reservationHintKey(id), callActiveKey(hint));
+          removed += 1;
+        }
+      }
+      return removed;
+    },
+  };
+  return service;
+}
+
+/** Account purge: removes every match the user is part of (reservations and events cascade). */
+export async function purgeCallsOf(tx: Queryable, userId: number): Promise<void> {
+  await tx.query('DELETE FROM matching.matches WHERE low_user_id = $1 OR high_user_id = $1', [userId]);
+}
+
+export type CallOrchestrator = ReturnType<typeof createCallOrchestrator>;

@@ -42,6 +42,7 @@ await runRole('http-api', async (deps) => {
         references: services.references,
         presence: services.presence,
         lifecycleHooks: services.lifecycleHooks,
+        requests: services.requests,
       },
       cookieSecure: config.SESSION_COOKIE_SECURE,
       under18CookieTtlS: config.UNDER18_COOKIE_TTL_S,

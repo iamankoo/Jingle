@@ -105,6 +105,11 @@ export interface ApiClient {
   unblockUser(ref: string): Promise<void>;
   listConnectionRequests(): Promise<readonly ConnectionRequest[]>;
   respondToRequest(ref: string, accept: boolean): Promise<void>;
+  /**
+   * SendConnectionRequest to a SAVED user (registered senders only). `unavailable` is one uniform answer for every
+   * reason the request could not be made, so the sender cannot learn whether the person is invisible, busy or offline.
+   */
+  sendConnectionRequest(savedRef: string): Promise<'sent' | 'unavailable'>;
   /** Account deletion: requires the current password; starts the 30-day recovery period. */
   requestAccountDeletion(currentPassword: string): Promise<DeletionResult>;
   /** Restoration within the recovery period: current password only (AD-21). */
@@ -125,6 +130,10 @@ export interface RealtimeConnectionManager {
   readonly onlineCount: OnlineCountSource;
   connect(): void;
   disconnect(): void;
+  /** Sends a client event on the live socket (Phase 6: match.join, match.cancel, call.end). No-op while disconnected. */
+  send(event: string, data?: Record<string, unknown>): void;
+  /** Every server event, after the manager has handled its own (counts and notifications). */
+  subscribe(listener: (event: string, data: Record<string, unknown>) => void): () => void;
 }
 
 // ---------------------------------------------------------------- media

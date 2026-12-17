@@ -22,6 +22,7 @@ import {
 import { createFileLedger } from '../../infra/aril-ledger/file-ledger.js';
 import { errorClass, OutboxDispatcher } from '../../infra/outbox/outbox-dispatcher.js';
 import { composeServices } from '../compose.js';
+import { matchingOutboxHandlers } from '../realtime/matching-handlers.js';
 import { realtimeOutboxHandlers } from '../realtime/outbox-handlers.js';
 import { CHANNELS } from '../../infra/bus/event-bus.js';
 import { closeServer, Readiness, runRole, startOpsServer } from '../runtime.js';
@@ -35,6 +36,12 @@ const PURGE_BATCH = 50;
 /** Counter broadcast and presence cleanup (task 5.5, valkey-design.md §4.11): provisional. */
 const COUNT_BROADCAST_INTERVAL_MS = 5_000;
 const PRESENCE_SWEEP_INTERVAL_MS = 15_000;
+/** Phase 6 loops (provisional, OD-06): the matching pass and its cleanups. */
+const MATCH_PASS_INTERVAL_MS = 1_000;
+const RELAX_INTERVAL_MS = 2_000;
+const MATCH_SWEEP_INTERVAL_MS = 5_000;
+const REQUEST_EXPIRY_INTERVAL_MS = 10_000;
+const QUEUE_RECONCILE_INTERVAL_MS = 30_000;
 
 function every(intervalMs: number, task: () => Promise<void>): { stop(): Promise<void> } {
   let running = true;
@@ -86,6 +93,12 @@ await runRole('workers', async (deps) => {
     { store: durable, bus, logger, metrics },
     [
       ...services.social.outboxHandlers(),
+      ...matchingOutboxHandlers({
+        durable,
+        orchestrator: services.orchestrator,
+        matchmaking: services.matchmaking,
+        requests: services.requests,
+      }),
       ...realtimeOutboxHandlers({
         bus,
         presence: services.presence,
@@ -157,9 +170,56 @@ await runRole('workers', async (deps) => {
   // The presence cleanup job: removes leases that expired (a gateway that was killed leaves no other trace).
   const presenceSweep = every(PRESENCE_SWEEP_INTERVAL_MS, async () => {
     try {
-      await services.presence.sweep();
+      const removed = await services.presence.sweep();
+      // Subjects whose connections are gone leave matching at once (task 6.11); the deadline sweeps are the backstop.
+      const gone = removed.filter((id) => /^[1-9][0-9]{0,17}$/.test(id)).map(Number);
+      if (gone.length > 0) {
+        await services.matchmaking.removeSearchesOf(gone);
+        await services.orchestrator.endCallsOfGoneUsers(gone);
+      }
     } catch (error) {
       logger.error({ error: errorClass(error) }, 'presence cleanup failed');
+    }
+  });
+
+  const isConnected = async (userId: number): Promise<boolean> => (await services.presence.readLease(userId)) !== null;
+  const matchPass = every(MATCH_PASS_INTERVAL_MS, async () => {
+    try {
+      const out = await services.matchmaking.runPass();
+      metrics.matchQueueSeekers.set(out.seekers);
+    } catch (error) {
+      logger.error({ error: errorClass(error) }, 'matching pass failed'); // fail closed: nothing is reserved
+    }
+  });
+  const relaxation = every(RELAX_INTERVAL_MS, async () => {
+    try {
+      await services.matchmaking.relaxDue();
+    } catch (error) {
+      logger.error({ error: errorClass(error) }, 'relaxation pass failed');
+    }
+  });
+  const matchSweeps = every(MATCH_SWEEP_INTERVAL_MS, async () => {
+    try {
+      await services.orchestrator.sweepConnectTimeouts();
+      await services.orchestrator.sweepLiveness(isConnected);
+      await services.matchmaking.sweepLiveness(isConnected);
+    } catch (error) {
+      logger.error({ error: errorClass(error) }, 'matching cleanup failed');
+    }
+  });
+  const requestExpiry = every(REQUEST_EXPIRY_INTERVAL_MS, async () => {
+    try {
+      await services.requests.expireDue();
+    } catch (error) {
+      logger.error({ error: errorClass(error) }, 'request expiry failed');
+    }
+  });
+  // Recovery: the candidate indexes are rebuilt from PostgreSQL after a Valkey reset or any drift (idempotent).
+  const queueReconcile = every(QUEUE_RECONCILE_INTERVAL_MS, async () => {
+    try {
+      await services.matchmaking.reconcile();
+    } catch (error) {
+      logger.warn({ error: errorClass(error) }, 'queue reconciliation failed');
     }
   });
 
@@ -191,6 +251,11 @@ await runRole('workers', async (deps) => {
         purge.stop(),
         counter.stop(),
         presenceSweep.stop(),
+        matchPass.stop(),
+        relaxation.stop(),
+        matchSweeps.stop(),
+        requestExpiry.stop(),
+        queueReconcile.stop(),
       ]);
       await closeServer(ops);
     },

@@ -181,4 +181,15 @@ export function createSafetyService(deps: SafetyDeps) {
   };
 }
 
+/** The same question as `isMatchmakingRestricted`, on the caller's connection (the reservation re-checks inside its transaction, AD-08). */
+export async function isMatchmakingRestrictedIn(db: Queryable, userId: number): Promise<boolean> {
+  const r = await db.query(
+    `SELECT 1 FROM moderation.user_sanctions
+      WHERE user_id = $1 AND sanction_type IN ('matchmaking_restriction', 'temporary_suspension', 'permanent_ban')
+        AND ${IN_EFFECT} LIMIT 1`,
+    [userId],
+  );
+  return (r.rowCount ?? 0) > 0;
+}
+
 export type SafetyService = ReturnType<typeof createSafetyService>;

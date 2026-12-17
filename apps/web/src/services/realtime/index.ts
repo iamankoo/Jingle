@@ -55,6 +55,7 @@ export function createRealtimeManager(options: RealtimeOptions): RealtimeConnect
 
   const status = createObservable<ConnectionStatus>('disconnected');
   const countListeners = new Set<(count: number | null) => void>();
+  const eventListeners = new Set<(event: string, data: Record<string, unknown>) => void>();
   let count: number | null = null;
   let socket: WebSocket | null = null;
   let wanted = false;
@@ -85,6 +86,7 @@ export function createRealtimeManager(options: RealtimeOptions): RealtimeConnect
       return;
     }
     const data = (message.data ?? {}) as Record<string, unknown>;
+    if (typeof message.event === 'string') eventListeners.forEach((l) => l(message.event as string, data));
     switch (message.event) {
       case 'session.ready':
         attempts = 0;
@@ -106,6 +108,19 @@ export function createRealtimeManager(options: RealtimeOptions): RealtimeConnect
           };
           options.notifications.push(item);
           send('notification.ack', { id });
+        }
+        break;
+      }
+      case 'request.received': {
+        const ref = data['ref'];
+        const username = data['username'];
+        if (typeof ref === 'string' && typeof username === 'string') {
+          options.notifications.push({
+            id: `request-${ref}`,
+            kind: 'connection-request',
+            text: `${username} sent you a connection request.`,
+            ref,
+          });
         }
         break;
       }
@@ -167,6 +182,11 @@ export function createRealtimeManager(options: RealtimeOptions): RealtimeConnect
   return {
     status,
     onlineCount,
+    send,
+    subscribe(listener) {
+      eventListeners.add(listener);
+      return () => void eventListeners.delete(listener);
+    },
     connect() {
       if (wanted) return;
       wanted = true;

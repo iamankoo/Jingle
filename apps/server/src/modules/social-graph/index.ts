@@ -26,6 +26,8 @@ export {
 } from './service.js';
 export {
   deleteBlocksAgainst,
+  isBlockedEitherWayDurable,
+  lockParticipants,
   purgeUserData,
   watchersOf,
   type BlockedEntry,

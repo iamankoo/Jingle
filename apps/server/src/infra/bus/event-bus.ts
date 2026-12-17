@@ -24,6 +24,12 @@ export const CHANNELS = {
 const CHANNEL_RE =
   /^bus:(deliver:user:\d+|deliver:conn:[A-Za-z0-9-]+|wake:outbox|broadcast:count|test:[A-Za-z0-9:_-]+)$/;
 
+/** The message published on `bus:deliver:user:<id>`; the gateway turns it into a socket message. */
+export type DeliveryMessage =
+  | { readonly t: 'event'; readonly name: string; readonly data: Record<string, unknown> }
+  | { readonly t: 'revoke'; readonly sessionId: string }
+  | { readonly t: 'resync' };
+
 export type MessageHandler = (message: string, channel: string) => void;
 
 export interface EventBus {

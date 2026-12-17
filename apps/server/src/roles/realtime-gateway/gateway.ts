@@ -78,6 +78,16 @@ export interface GatewayDeps {
   ephemeral: EphemeralStore;
   logger: Logger;
   metrics?: GatewayMetrics;
+  /** Phase 6: matching events. Absent in tests of earlier phases (the events are then `unsupported`). */
+  match?: MatchHandlers;
+}
+
+/** The result of a match event: an error code to send back, or null (the answer arrives as its own event). */
+export interface MatchHandlers {
+  join(userId: number, data: Record<string, unknown>): Promise<string | null>;
+  cancel(userId: number): Promise<void>;
+  endCall(userId: number): Promise<void>;
+  state(userId: number): Promise<Record<string, unknown>>;
 }
 
 export interface Gateway {
@@ -122,6 +132,10 @@ interface Bucket {
 const LIMITS: Record<string, { capacity: number; perSecond: number }> = {
   heartbeat: { capacity: 4, perSecond: 0.5 },
   'notification.ack': { capacity: 20, perSecond: 2 },
+  'match.join': { capacity: 3, perSecond: 0.2 },
+  'match.cancel': { capacity: 5, perSecond: 0.5 },
+  'call.end': { capacity: 5, perSecond: 0.5 },
+  'match.state': { capacity: 5, perSecond: 0.5 },
   default: { capacity: 5, perSecond: 0.5 },
 };
 
@@ -312,6 +326,35 @@ export async function startGateway(settings: GatewaySettings, deps: GatewayDeps)
         }
         await notifications.acknowledge(conn.userId, data.data.id);
         m?.event('notification.ack', 'ok');
+        return;
+      }
+      case 'match.join':
+      case 'match.cancel':
+      case 'call.end':
+      case 'match.state': {
+        const match = deps.match;
+        // Matching is for identified sessions only: an anonymous session has no user and cannot queue.
+        if (!match || conn.userId === undefined || conn.sessionKind === 'anonymous') {
+          m?.event(name, 'refused');
+          reply(conn, match ? 'forbidden' : 'unsupported');
+          return;
+        }
+        try {
+          if (name === 'match.join') {
+            const code = await match.join(conn.userId, parsed.data ?? {});
+            if (code !== null) reply(conn, code);
+          } else if (name === 'match.cancel') await match.cancel(conn.userId);
+          else if (name === 'call.end') await match.endCall(conn.userId);
+          else send(conn.ws, 'match.state', await match.state(conn.userId));
+          m?.event(name, 'ok');
+        } catch (error) {
+          deps.logger.warn(
+            { error: error instanceof Error ? error.name : 'unknown', event: name },
+            'match event failed',
+          );
+          m?.event(name, 'error');
+          reply(conn, 'unavailable'); // generic: nothing about the cause reaches the client
+        }
         return;
       }
       default:
