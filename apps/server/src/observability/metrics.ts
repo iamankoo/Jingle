@@ -19,6 +19,15 @@ export interface Metrics {
   readonly arilAllocations: Counter<'kind'>;
   readonly authOperations: Counter<'operation' | 'outcome'>;
   readonly wsConnections: Gauge;
+  /** Phase 5 (task 5.8). Labels are fixed sets, never user data. */
+  readonly wsOpened: Counter<'outcome'>;
+  readonly wsRejected: Counter<'reason'>;
+  readonly wsEvents: Counter<'event' | 'outcome'>;
+  readonly wsDeliveryLatency: Histogram;
+  readonly presenceLeases: Gauge;
+  readonly notificationsDelivered: Counter;
+  readonly notificationsSkipped: Counter<'reason'>;
+  readonly busDeliveries: Counter<'kind'>;
 }
 
 export function createMetrics(role: string): Metrics {
@@ -88,6 +97,52 @@ export function createMetrics(role: string): Metrics {
     wsConnections: new Gauge({
       name: 'jingle_ws_connections',
       help: 'Open WebSocket connections',
+      registers: [registry],
+    }),
+    wsOpened: new Counter({
+      name: 'jingle_ws_opened_total',
+      help: 'WebSocket connections accepted (new, or resumed within the disconnect grace period)',
+      labelNames: ['outcome'],
+      registers: [registry],
+    }),
+    wsRejected: new Counter({
+      name: 'jingle_ws_rejected_total',
+      help: 'WebSocket upgrades refused',
+      labelNames: ['reason'],
+      registers: [registry],
+    }),
+    wsEvents: new Counter({
+      name: 'jingle_ws_events_total',
+      help: 'Client events handled by the gateway',
+      labelNames: ['event', 'outcome'],
+      registers: [registry],
+    }),
+    wsDeliveryLatency: new Histogram({
+      name: 'jingle_ws_delivery_latency_seconds',
+      help: 'Time from publishing a delivery on the bus to writing it on a socket',
+      buckets: [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5],
+      registers: [registry],
+    }),
+    presenceLeases: new Gauge({
+      name: 'jingle_presence_live_identities',
+      help: 'Distinct identities with a live presence lease (the online counter)',
+      registers: [registry],
+    }),
+    notificationsDelivered: new Counter({
+      name: 'jingle_notifications_delivered_total',
+      help: 'Saved-user online notifications published to a watcher',
+      registers: [registry],
+    }),
+    notificationsSkipped: new Counter({
+      name: 'jingle_notifications_skipped_total',
+      help: 'Notifications not sent, by reason (duplicates suppressed, not eligible, ...)',
+      labelNames: ['reason'],
+      registers: [registry],
+    }),
+    busDeliveries: new Counter({
+      name: 'jingle_bus_deliveries_total',
+      help: 'Deliveries received from the event bus by a gateway',
+      labelNames: ['kind'],
       registers: [registry],
     }),
   };

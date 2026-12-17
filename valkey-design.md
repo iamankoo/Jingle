@@ -347,3 +347,22 @@ At the initial target of 1,000 total unique users (not 1,000 concurrent users), 
 | Rate-limit and notification keys | Tens of bytes each, short TTLs | Under 1 MB |
 
 The whole dataset is expected to stay in the low megabytes. The binding limits of a free tier are more likely to be the **connection count, command rate, Pub/Sub support and availability** than memory [verify, OD-41].
+
+
+## Phase 4 addition: `social:blocks:<userId>`
+
+The application ACL user gets the new key group `~social:*` (tools/dev-secrets.mjs); production ACLs must add it too.
+
+Value `{v, out[], in[]}` (version, users this user blocks, users who block this user), TTL 10 minutes. PostgreSQL stays authoritative. Writers replace the value only with a higher version; readers install a rebuilt value only when the key is absent. An outbox handler (`social-graph.block_cache_repair`) rebuilds it after `block.created` and `block.removed`; the purge handler deletes it. When both Valkey and PostgreSQL fail, the lookup throws and callers treat the pair as blocked (fail closed, X-5).
+
+
+## Phase 5 additions and production ACL requirements
+
+Keys used: `presence:lease:<id>`, `presence:epoch:<id>`, `presence:flap:<id>`, `presence:live` and `presence:anon` (sorted sets of lease expiries), `presence:count`; `connection:<id>`, `connection:by-user:<id>`, `connection:grace:<id>`, `connection:gateway:<instance>`, `connection:store-epoch`; `rate_limit:ws:*`; `notification:sent:*` (de-duplication), `notification:cool:*` (pair cooldown), `notification:ack:*`, `notification:suppress-until`. Channels: `bus:deliver:user:<id>`, `bus:deliver:conn:<id>`, `bus:broadcast:count`, `bus:wake:outbox`.
+
+**Production Valkey ACL (documentation only; no production infrastructure or credential was changed).** The application user must have:
+
+- key groups `~presence:* ~session:* ~connection:* ~match:* ~call:* ~chat:* ~rate_limit:* ~notification:* ~social:*` (**`~social:*` is required** since Phase 4 for the block cache);
+- channel pattern `&bus:*`;
+- categories including `+@scripting` (Phase 5 runs Lua scripts), `+@pubsub`, `+@keyspace` (for `SCAN`);
+- `KEYS`, `CONFIG`, `FLUSHALL`, `FLUSHDB` and `DEBUG` remain denied (verified: `KEYS` is refused for the application user in the Codespace). No code path uses `KEYS`.

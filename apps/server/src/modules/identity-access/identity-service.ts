@@ -21,7 +21,14 @@ import type { Metrics } from '../../observability/metrics.js';
 import { encodeAril } from './aril.js';
 import { normalizeEmail, validateEmail } from './email.js';
 import { ArilRangeExhaustedError, IdentityError } from './errors.js';
-import { retireGuest, sweepEndedSessions, sweepExpiredGuests, type SweepResult } from './guests.js';
+import { beginDeletion, completePurge, endDeletion, findPurgeDue, revokeAllSessions } from './account-state.js';
+import {
+  retireGuest,
+  sweepEndedSessions,
+  sweepExpiredGuests,
+  type GuestRetiredHook,
+  type SweepResult,
+} from './guests.js';
 import { checkPassword, withinPasswordLimit } from './password-policy.js';
 import type { PasswordHasher } from './passwords.js';
 import type { IdentityPolicy } from './policy.js';
@@ -38,6 +45,14 @@ export interface IdentityDeps {
   readonly keyedHash: KeyedHash;
   readonly logger: Pick<Logger, 'warn' | 'error' | 'info'>;
   readonly metrics?: Pick<Metrics, 'authOperations' | 'arilAllocations'>;
+  /**
+   * Safety Policy (a higher layer) answers whether a user may log in. `restricted` refuses the
+   * login after the password was verified (so it reveals nothing to someone who lacks the password).
+   * A failure of the gate FAILS CLOSED: the login is refused as unavailable.
+   */
+  readonly loginGate?: (userId: number) => Promise<'allowed' | 'restricted'>;
+  /** Runs in the transaction that retires a guest identity (Social Graph deletes blocks against it). */
+  readonly onGuestRetired?: GuestRetiredHook;
   /** Post-commit hint that outbox events are waiting (a hint only; dispatchers poll). */
   readonly wakeOutbox?: () => Promise<void>;
   readonly now?: () => Date;
@@ -72,6 +87,15 @@ export interface RegisterInput {
   readonly email: string;
   readonly password: string;
   readonly confirmPassword: string;
+}
+
+/** Effects of other modules that must commit atomically with an account transition (Phase 4). */
+export interface AccountTransitionHooks {
+  /** deletion requested: everything that must be hidden, cancelled or ended with the request. */
+  readonly onDeletionRequested?: (tx: Queryable, userId: number) => Promise<void>;
+  readonly onRestored?: (tx: Queryable, userId: number) => Promise<void>;
+  /** The purge: each module deletes its own personal data of the user. */
+  readonly onPurged?: (tx: Queryable, userId: number) => Promise<void>;
 }
 
 const NIL_SESSION_ID = '00000000-0000-4000-8000-000000000000';
@@ -209,6 +233,32 @@ export function createIdentityService(deps: IdentityDeps) {
     cookieMaxAgeS: policy.anonymousTtlS,
     accountSwitched,
   });
+
+  /**
+   * Proves the CURRENT password of the signed-in registered account (AD-25: the password is the
+   * only proof; the unverified e-mail never is). Shares the login backoff, so the deletion and
+   * restoration forms cannot be used to guess passwords. Throws `invalid_credentials`.
+   */
+  async function reauthenticate(session: ResolvedSession, password: string, source: SourceId): Promise<void> {
+    if (session.kind !== 'registered' || session.userId === undefined) throw new IdentityError('registered_only');
+    const row = (
+      await durable.query<{ email_normalized: string; password_hash: string }>(
+        'SELECT email_normalized, password_hash FROM identity.credentials WHERE user_id = $1',
+        [session.userId],
+      )
+    ).rows[0];
+    if (!row) throw new IdentityError('registered_only');
+    await throttle.assertLoginAllowed(row.email_normalized, source);
+    const lengthOk = typeof password === 'string' && password !== '' && withinPasswordLimit(password);
+    const valid = lengthOk && (await hasher.verify(row.password_hash, password));
+    if (!valid) {
+      await throttle.recordLoginFailure(row.email_normalized, source);
+      count('reauthenticate', 'failed');
+      throw new IdentityError('invalid_credentials');
+    }
+    await throttle.recordLoginSuccess(row.email_normalized);
+    count('reauthenticate', 'succeeded');
+  }
 
   return {
     sessions,
@@ -465,10 +515,23 @@ export function createIdentityService(deps: IdentityDeps) {
       await throttle.recordLoginSuccess(normalized);
 
       const userId = Number(account.user_id);
+      if (deps.loginGate) {
+        let verdict: 'allowed' | 'restricted';
+        try {
+          verdict = await deps.loginGate(userId);
+        } catch {
+          count('login', 'gate_unavailable');
+          throw new IdentityError('unavailable', 'sanction check unavailable', { retryAfterS: 2 }); // fail closed
+        }
+        if (verdict === 'restricted') {
+          count('login', 'restricted');
+          throw new IdentityError('account_restricted');
+        }
+      }
       const token = generateSessionToken('registered');
       const row = await durable.transaction(async (tx) => {
         if (session.kind === 'guest' && session.userId !== undefined) {
-          await retireGuest(tx, session.userId, 'replaced_by_login');
+          await retireGuest(tx, session.userId, 'replaced_by_login', deps.onGuestRetired);
         }
         const created = await insertRegisteredSession(tx, userId, session.ageConfirmedAt, token);
         if (session.kind === 'registered' && session.sessionId) await revokeRegistered(tx, session.sessionId, 'logout');
@@ -493,7 +556,8 @@ export function createIdentityService(deps: IdentityDeps) {
       if (session.kind === 'anonymous') return { issued: null, accountSwitched: false };
       await durable.transaction(async (tx) => {
         if (session.kind === 'registered' && session.sessionId) await revokeRegistered(tx, session.sessionId, 'logout');
-        if (session.kind === 'guest' && session.userId !== undefined) await retireGuest(tx, session.userId, 'logout');
+        if (session.kind === 'guest' && session.userId !== undefined)
+          await retireGuest(tx, session.userId, 'logout', deps.onGuestRetired);
       });
       await afterCommit('evict session', () => sessions.evict(session.kind, session.tokenHash));
       await wake();
@@ -508,10 +572,129 @@ export function createIdentityService(deps: IdentityDeps) {
       return { issued: anonymousIssued(token, session.ageConfirmedAt, true), accountSwitched: true };
     },
 
+    // ------------------------------------------------------------------ Re-authentication (Phase 4)
+
+    reauthenticate,
+
+    // ------------------------------------------------------------------ Account deletion (Phase 4, task 4.6)
+
+    /**
+     * RequestAccountDeletion. Needs the current password. ONE transaction: the account becomes
+     * `deletion_pending` (purge_after = now + 30 days), EVERY session of the account is revoked,
+     * the other modules' effects run (hooks), and `account.deletion_requested` is written. The caller
+     * is returned to an anonymous session (the age flag is kept); a pending account can only log in to restore.
+     */
+    async requestDeletion(
+      session: ResolvedSession,
+      password: string,
+      source: SourceId,
+      hooks: AccountTransitionHooks = {},
+    ): Promise<{ readonly issued: Issued | null; readonly purgeAfter: Date }> {
+      if (session.kind !== 'registered' || session.userId === undefined) throw new IdentityError('registered_only');
+      if (session.accountStatus === 'deletion_pending') throw new IdentityError('deletion_pending');
+      await reauthenticate(session, password, source);
+      const userId = session.userId;
+      const done = await durable.transaction(async (tx) => {
+        const begun = await beginDeletion(tx, userId);
+        if (!begun) throw new IdentityError('conflict', 'account is not active');
+        const revoked = await revokeAllSessions(tx, userId, 'deletion_requested');
+        if (hooks.onDeletionRequested) await hooks.onDeletionRequested(tx, userId);
+        await writeOutboxEvent(tx, {
+          aggregateType: 'user',
+          aggregateId: String(userId),
+          eventType: 'account.deletion_requested',
+          payload: { user_id: String(userId), purge_after: begun.purgeAfter.toISOString() },
+        });
+        return { purgeAfter: begun.purgeAfter, revoked };
+      });
+      for (const r of done.revoked)
+        await afterCommit('evict revoked session', () => sessions.evict('registered', r.tokenHash));
+      await afterCommit('evict current session', () => sessions.evict('registered', session.tokenHash));
+      await wake();
+      count('request_deletion', 'succeeded');
+      const token = generateSessionToken('anonymous');
+      try {
+        await sessions.createAnonymous(token, session.ageConfirmedAt);
+      } catch {
+        logger.warn('could not create the anonymous session after the deletion request');
+        return { issued: null, purgeAfter: done.purgeAfter };
+      }
+      return { issued: anonymousIssued(token, session.ageConfirmedAt, true), purgeAfter: done.purgeAfter };
+    },
+
+    /**
+     * RestoreAccount: only a session of a PENDING account (obtained by logging in with the current
+     * password) and the current password again. The conditional update succeeds strictly before
+     * `purge_after`; the purge job wins from that instant on. A NEW session replaces the old
+     * one, so the cached "pending" record can never outlive the restoration.
+     */
+    async restoreAccount(
+      session: ResolvedSession,
+      password: string,
+      source: SourceId,
+      hooks: AccountTransitionHooks = {},
+    ): Promise<Issued> {
+      if (session.kind !== 'registered' || session.userId === undefined || session.sessionId === undefined) {
+        throw new IdentityError('registered_only');
+      }
+      if (session.accountStatus !== 'deletion_pending') throw new IdentityError('conflict', 'nothing to restore');
+      await reauthenticate(session, password, source);
+      const userId = session.userId;
+      const token = generateSessionToken('registered');
+      const row = await durable.transaction(async (tx) => {
+        if (!(await endDeletion(tx, userId))) throw new IdentityError('conflict', 'restoration window ended');
+        if (hooks.onRestored) await hooks.onRestored(tx, userId);
+        const created = await insertRegisteredSession(tx, userId, session.ageConfirmedAt, token);
+        await revokeRegistered(tx, session.sessionId as string, 'logout');
+        await writeOutboxEvent(tx, {
+          aggregateType: 'user',
+          aggregateId: String(userId),
+          eventType: 'account.restored',
+          payload: { user_id: String(userId) },
+        });
+        return created;
+      });
+      count('restore_account', 'succeeded');
+      return finishRegistered(token, userId, session.ageConfirmedAt, row, 'active', null, session);
+    },
+
+    /**
+     * The purge job's unit of work (task 4.6): one account, one transaction, resumable and idempotent.
+     * A crash or a hook failure rolls back that account only; the next sweep repeats it. Returns
+     * the ids purged in this call.
+     */
+    async purgeDueAccounts(limit: number, hooks: AccountTransitionHooks = {}): Promise<readonly number[]> {
+      const due = await findPurgeDue(durable, limit);
+      const purged: number[] = [];
+      for (const userId of due) {
+        const done = await durable.transaction(async (tx) => {
+          const result = await completePurge(tx, userId);
+          if (!result) return null; // restored, or not yet due: nothing to do
+          if (hooks.onPurged) await hooks.onPurged(tx, userId);
+          await writeOutboxEvent(tx, {
+            aggregateType: 'user',
+            aggregateId: String(userId),
+            eventType: 'account.purged',
+            payload: { user_id: String(userId) },
+          });
+          return result;
+        });
+        if (!done) continue;
+        purged.push(userId);
+        for (const hash of done.tokenHashes)
+          await afterCommit('evict purged session', () => sessions.evict('registered', hash));
+      }
+      if (purged.length > 0) {
+        count('purge_account', 'succeeded');
+        await wake();
+      }
+      return purged;
+    },
+
     // ------------------------------------------------------------------ Background sweeps (Workers)
 
     async sweepGuests(limit = 100): Promise<SweepResult> {
-      const result = await sweepExpiredGuests(durable, limit);
+      const result = await sweepExpiredGuests(durable, limit, deps.onGuestRetired);
       for (const hash of result.tokenHashes)
         await afterCommit('evict guest cache', () => sessions.evict('guest', hash));
       if (result.retired > 0) await wake();

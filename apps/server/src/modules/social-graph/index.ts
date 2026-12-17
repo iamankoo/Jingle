@@ -1,9 +1,6 @@
 /**
- * Social Graph: layer 2 module shell (Phase 1, task 1.2.1).
- *
- * Public interface only. Business logic arrives in the phase that owns this
- * module (Phases.md). Other modules may import this file and nothing else
- * inside this directory (tools/check-boundaries.mjs).
+ * Social Graph: layer 2 module (AD-02). Saved users and blocks (Phase 4).
+ * Other modules may import this file and nothing else inside this directory.
  */
 import type { ModuleDescriptor } from '../module.js';
 
@@ -11,3 +8,27 @@ export const socialGraphModule: ModuleDescriptor = {
   name: 'social-graph',
   layer: 2,
 };
+
+export {
+  BLOCK_CACHE_TTL_MS,
+  blockSetKey,
+  createBlockCache,
+  loadBlockSets,
+  type BlockCache,
+  type BlockSets,
+} from './block-cache.js';
+export {
+  createSocialService,
+  SocialError,
+  type SocialDeps,
+  type SocialErrorCode,
+  type SocialService,
+} from './service.js';
+export {
+  deleteBlocksAgainst,
+  purgeUserData,
+  watchersOf,
+  type BlockedEntry,
+  type SavedEntry,
+  type Watcher,
+} from './store.js';

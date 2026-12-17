@@ -194,3 +194,8 @@ OD-08, OD-26, OD-27, OD-28, OD-30, OD-31, OD-35 (entry proxy), OD-37 (WebSocket 
 ## 14. Implementation Status
 
 **Not implemented.**
+
+
+## Production Valkey ACL requirements (Phases 4 and 5)
+
+The application ACL user in production must allow the key group **`~social:*`** (block cache, Phase 4) together with `~presence:* ~session:* ~connection:* ~match:* ~call:* ~chat:* ~rate_limit:* ~notification:*`, the channel pattern `&bus:*`, and the `+@scripting` category (Phase 5 presence scripts). Dangerous commands (`KEYS`, `CONFIG`, `FLUSH*`, `DEBUG`) stay denied. The full list is in [valkey-design.md](../valkey-design.md). The WebSocket path `/ws` must be routed from the entry proxy to the Realtime Gateway pool without passing EdgeFlow (OD-35, Phase 9).

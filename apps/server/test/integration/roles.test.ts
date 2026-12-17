@@ -122,18 +122,37 @@ describe('runtime roles with real stores', () => {
     expect(metrics).toBeGreaterThan(0);
   });
 
-  it('Realtime Gateway: refuses messages (1003) and drains with 1012 on SIGTERM; all roles exit 0', async () => {
-    const closeOnMessage = await new Promise<number>((resolve, reject) => {
-      const socket = new WebSocket(`ws://127.0.0.1:${PORTS.gateway}`, { headers: { origin: ORIGIN } });
-      socket.once('open', () => socket.send('hello'));
-      socket.once('close', (code) => resolve(code));
-      socket.once('error', reject);
+  it('Realtime Gateway: refuses an unauthenticated handshake, serves a real session, and drains with 1012 on SIGTERM; all roles exit 0', async () => {
+    // No session: the handshake is refused before any WebSocket exists.
+    const refused = await new Promise<number>((resolve, reject) => {
+      const socket = new WebSocket(`ws://127.0.0.1:${PORTS.gateway}/ws?ps=roles-test-page`, {
+        headers: { origin: ORIGIN },
+      });
+      socket.once('unexpected-response', (_req, res) => resolve(res.statusCode ?? 0));
+      socket.once('open', () => reject(new Error('an unauthenticated connection was accepted')));
+      socket.once('error', () => undefined);
     });
-    expect(closeOnMessage).toBe(1003);
+    expect(refused).toBe(401);
+
+    // A real age-confirmed session from the HTTP API role.
+    const age = await fetch(`http://127.0.0.1:${PORTS.api}/v1/session/age`, {
+      method: 'POST',
+      headers: { origin: ORIGIN, 'content-type': 'application/json' },
+      body: JSON.stringify({ adult: true }),
+    });
+    expect(age.status).toBe(200);
+    const cookie = (age.headers.getSetCookie()[0] ?? '').split(';')[0] ?? '';
+    expect(cookie).not.toBe('');
 
     const draining = new Promise<number>((resolve, reject) => {
-      const socket = new WebSocket(`ws://127.0.0.1:${PORTS.gateway}`, { headers: { origin: ORIGIN } });
-      socket.once('open', () => roles.forEach((r) => r.child?.kill('SIGTERM')));
+      const socket = new WebSocket(`ws://127.0.0.1:${PORTS.gateway}/ws?ps=roles-test-page`, {
+        headers: { origin: ORIGIN, cookie },
+      });
+      socket.on('message', (raw) => {
+        if ((JSON.parse(raw.toString()) as { event: string }).event === 'session.ready') {
+          roles.forEach((r) => r.child?.kill('SIGTERM'));
+        }
+      });
       socket.once('close', (code) => resolve(code));
       socket.once('error', reject);
     });

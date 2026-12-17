@@ -6,6 +6,7 @@ import './index.css';
 import { API_MODE } from './config';
 import { createHttpApiClient } from './services/http';
 import { createMockServices } from './services/mock';
+import { createRealtimeManager } from './services/realtime';
 import { ServicesProvider } from './services/context';
 import { AppStateProvider } from './state/appState';
 
@@ -19,6 +20,8 @@ const services =
     ? {
         ...mocks,
         api: createHttpApiClient({ fallback: mocks.api, onAccountSwitched: () => mocks.recent.clear() }),
+        // Phase 5: the live online count and saved-user notifications come from the Realtime Gateway.
+        realtime: createRealtimeManager({ notifications: mocks.notifications }),
       }
     : mocks;
 

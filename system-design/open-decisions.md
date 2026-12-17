@@ -219,7 +219,8 @@ The register below.
 #### OD-13 — Online counter semantics
 
 - **Question:** Are age-confirmed anonymous sessions (no username, so no identity yet) counted, once per session? Are Invisible users included in the aggregate count? Showing an aggregate does not expose any individual, but at very low counts it might. How often is the count refreshed? Are low counts rounded or bucketed?
-- **Interim assumption:** the count includes all identities with live presence leases, Invisible included, because the aggregate reveals no one.
+- **Decided (owner, 2026-12-17):** anonymous sessions may count; visible registered users count; **Invisible registered users do not count**; the public counter stays aggregate-only. Guest sessions are counted like anonymous sessions. Implemented in Phase 5 (`COUNT_SCRIPT`).
+- ~~Interim assumption: the count includes Invisible identities.~~ Superseded.
 - **Affects:** [presence-and-notifications.md](presence-and-notifications.md).
 
 #### OD-14 — Presence eligibility and saving consent

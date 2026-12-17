@@ -5,14 +5,14 @@
  *    in their phases, and events of types without handlers are marked dispatched;
  *  - the ARIL ceiling extension (DBD-62), with the development file ledger;
  *  - the Valkey store-epoch reset detector (valkey-design.md §9);
- *  - guest-session expiry and ended-session cleanup (Phase 3; postgresql-schema.md §2.4, §2.5).
+ *  - guest-session expiry and ended-session cleanup (Phase 3; postgresql-schema.md §2.4, §2.5);
+ *  - the account purge job and the block-cache repair consumers (Phase 4; data-lifecycle.md §6.3).
  * Correctness never depends on worker exclusivity (AD-23): every loop is safe to
  * run on several instances at once.
  */
 import {
   checkReservedIds,
   createArgon2Hasher,
-  createIdentityService,
   createKeyedHash,
   extendCeilingIfNeeded,
   policyFromConfig,
@@ -21,12 +21,20 @@ import {
 } from '../../modules/identity-access/index.js';
 import { createFileLedger } from '../../infra/aril-ledger/file-ledger.js';
 import { errorClass, OutboxDispatcher } from '../../infra/outbox/outbox-dispatcher.js';
+import { composeServices } from '../compose.js';
+import { realtimeOutboxHandlers } from '../realtime/outbox-handlers.js';
+import { CHANNELS } from '../../infra/bus/event-bus.js';
 import { closeServer, Readiness, runRole, startOpsServer } from '../runtime.js';
 
 const ARIL_CHECK_INTERVAL_MS = 5_000;
 const EPOCH_CHECK_INTERVAL_MS = 10_000;
 const GUEST_SWEEP_INTERVAL_MS = 30_000;
 const SESSION_SWEEP_INTERVAL_MS = 600_000;
+const PURGE_SWEEP_INTERVAL_MS = 60_000;
+const PURGE_BATCH = 50;
+/** Counter broadcast and presence cleanup (task 5.5, valkey-design.md §4.11): provisional. */
+const COUNT_BROADCAST_INTERVAL_MS = 5_000;
+const PRESENCE_SWEEP_INTERVAL_MS = 15_000;
 
 function every(intervalMs: number, task: () => Promise<void>): { stop(): Promise<void> } {
   let running = true;
@@ -52,6 +60,19 @@ await runRole('workers', async (deps) => {
   const { config, logger, metrics, durable, ephemeral, bus } = deps;
   const readiness = new Readiness('workers', deps);
 
+  // The same composition as the HTTP API (login gate, hooks), so sweeps run the same code paths.
+  const services = composeServices({
+    durable,
+    ephemeral,
+    bus,
+    policy: policyFromConfig(config),
+    hasher: createArgon2Hasher({ memoryKiB: 8, timeCost: 1, parallelism: 1, maxConcurrency: 1 }), // never used here
+    keyedHash: createKeyedHash(config.secrets.KEYED_HASH_SECRET),
+    logger,
+    metrics,
+  });
+  const identity = services.identity;
+
   const dispatcher = new OutboxDispatcher(
     {
       instanceId: config.INSTANCE_ID,
@@ -63,7 +84,15 @@ await runRole('workers', async (deps) => {
       maxAttempts: config.OUTBOX_MAX_ATTEMPTS,
     },
     { store: durable, bus, logger, metrics },
-    [],
+    [
+      ...services.social.outboxHandlers(),
+      ...realtimeOutboxHandlers({
+        bus,
+        presence: services.presence,
+        notifications: services.notifications,
+        logger,
+      }),
+    ],
   );
   await dispatcher.start();
 
@@ -89,16 +118,6 @@ await runRole('workers', async (deps) => {
     }
   });
 
-  // Identity sweeps: idempotent, safe on several instances at once (AD-23). The hasher is never used here.
-  const identity = createIdentityService({
-    durable,
-    ephemeral,
-    policy: policyFromConfig(config),
-    hasher: createArgon2Hasher({ memoryKiB: 8, timeCost: 1, parallelism: 1, maxConcurrency: 1 }),
-    keyedHash: createKeyedHash(config.secrets.KEYED_HASH_SECRET),
-    logger,
-    metrics,
-  });
   const guests = every(GUEST_SWEEP_INTERVAL_MS, async () => {
     try {
       const result = await identity.sweepGuests();
@@ -115,12 +134,43 @@ await runRole('workers', async (deps) => {
     }
   });
 
+  // The purge job (task 4.6): idempotent and resumable; each account is its own transaction.
+  const purge = every(PURGE_SWEEP_INTERVAL_MS, async () => {
+    try {
+      const purged = await identity.purgeDueAccounts(PURGE_BATCH, services.lifecycleHooks);
+      if (purged.length > 0) logger.info({ purged: purged.length }, 'accounts purged after the recovery period');
+    } catch (error) {
+      logger.error({ error: errorClass(error) }, 'account purge sweep failed');
+    }
+  });
+
+  // The Counter Aggregator (task 5.5): distinct identities with a live lease, cached and broadcast to every gateway.
+  const counter = every(COUNT_BROADCAST_INTERVAL_MS, async () => {
+    try {
+      const count = await services.presence.recount();
+      metrics.presenceLeases.set(count);
+      await bus.publish(CHANNELS.broadcastCount, String(count));
+    } catch (error) {
+      logger.error({ error: errorClass(error) }, 'online counter broadcast failed');
+    }
+  });
+  // The presence cleanup job: removes leases that expired (a gateway that was killed leaves no other trace).
+  const presenceSweep = every(PRESENCE_SWEEP_INTERVAL_MS, async () => {
+    try {
+      await services.presence.sweep();
+    } catch (error) {
+      logger.error({ error: errorClass(error) }, 'presence cleanup failed');
+    }
+  });
+
   let knownEpoch: string | undefined;
   const epoch = every(EPOCH_CHECK_INTERVAL_MS, async () => {
     try {
       const current = await ephemeral.storeEpoch();
       if (knownEpoch !== undefined && (current.reset || current.epoch !== knownEpoch)) {
         logger.warn('Valkey store reset detected');
+        // Every lease is new after a reset: no online notification burst while they are rebuilt (§10).
+        await services.notifications.beginRecoveryWindow();
       }
       knownEpoch = current.epoch;
     } catch (error) {
@@ -132,7 +182,16 @@ await runRole('workers', async (deps) => {
   return {
     async stop() {
       readiness.startDraining();
-      await Promise.all([dispatcher.stop(), aril.stop(), epoch.stop(), guests.stop(), endedSessions.stop()]);
+      await Promise.all([
+        dispatcher.stop(),
+        aril.stop(),
+        epoch.stop(),
+        guests.stop(),
+        endedSessions.stop(),
+        purge.stop(),
+        counter.stop(),
+        presenceSweep.stop(),
+      ]);
       await closeServer(ops);
     },
   };

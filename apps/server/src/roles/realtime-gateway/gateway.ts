@@ -1,28 +1,83 @@
 /**
- * Realtime Gateway skeleton (AD-01; techstack.md §5 "WebSocket"). Reached
- * directly from the entry proxy, never through EdgeFlow (AD-26).
+ * Realtime Gateway (AD-01, AD-09, AD-26; realtime-communication.md; Phase 5, tasks 5.1 to 5.3 and 5.9).
  *
- * Phase 1 scope: accept, track and drain connections. There is no handshake
- * authentication and no message handling yet (Phases 3 and 5), so outside
- * development and test every upgrade is refused with 503. In development and
- * test an upgrade is accepted only from a configured public Origin, and any
- * message closes the connection (1003): no message is processed.
+ * Reached directly from the entry proxy, never through EdgeFlow. One authenticated WebSocket per page
+ * session. The gateway is transport, not business logic: it authenticates the handshake (session cookie,
+ * age flag, Origin), registers the connection, keeps the identity's presence lease alive from heartbeats,
+ * validates and rate-limits client events, and writes the deliveries that modules publish on the bus.
+ *
+ * Phase 5 client events: `heartbeat`, `notification.ack`. Matchmaking, call and chat events arrive in
+ * Phases 6 and 7; until then they are answered with a generic `error`.
  */
-import { createServer, type Server } from 'node:http';
+import { randomUUID } from 'node:crypto';
+import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
+import { z } from 'zod';
 import type { AppEnv } from '../../config/config.js';
 import { isAllowedOrigin } from '../../http/request-context.js';
+import { CHANNELS, type EventBus } from '../../infra/bus/event-bus.js';
+import type { EphemeralStore } from '../../infra/ephemeral/ephemeral-store.js';
+import type { Logger } from '../../observability/logger.js';
+import type { ResolvedSession } from '../../modules/identity-access/index.js';
+import type { NotificationService, DeliveryMessage } from '../../modules/notifications/index.js';
+import type { PresenceService, Subject, Visibility } from '../../modules/presence/index.js';
 
 export const CLOSE_SERVICE_RESTART = 1012;
-const MAX_PAYLOAD_BYTES = 16 * 1024;
+/** Application close codes (4000-4999). */
+export const CLOSE_SESSION_ENDED = 4401;
+export const CLOSE_IDLE = 4408;
+export const CLOSE_RATE_LIMITED = 1008;
+const MAX_PAYLOAD_BYTES = 4 * 1024;
+const PAGE_SESSION_RE = /^[A-Za-z0-9-]{8,64}$/;
 
 export interface GatewaySettings {
   readonly host: string;
   readonly port: number;
   readonly appEnv: AppEnv;
   readonly publicOrigins: readonly string[];
+  readonly instanceId: string;
+  /** The session cookie name (`__Host-jm_sid` when secure). */
+  readonly cookieName: string;
+  /** The client sends a heartbeat this often (provisional). */
+  readonly heartbeatIntervalMs: number;
+  /** No message for this long closes the connection (the lease then runs out through the grace period). */
+  readonly idleTimeoutMs: number;
+  /** Sessions are re-validated this often, and at once on `session.revoked`. */
+  readonly revalidateMs: number;
+  /** The store-reset detector and the gateway-instance heartbeat run this often. */
+  readonly housekeepingMs: number;
+  /** Shared cross-instance limit per identity: messages per minute. */
+  readonly identityMessagesPerMinute: number;
   readonly onConnectionCountChange?: (count: number) => void;
+}
+
+export const DEFAULT_GATEWAY_TIMING = {
+  heartbeatIntervalMs: 15_000,
+  idleTimeoutMs: 45_000,
+  revalidateMs: 30_000,
+  housekeepingMs: 5_000,
+  identityMessagesPerMinute: 300,
+} as const;
+
+export interface GatewayMetrics {
+  opened(outcome: 'new' | 'resumed'): void;
+  rejected(reason: string): void;
+  event(event: string, outcome: string): void;
+  deliveryLatency(seconds: number): void;
+  busDelivery(kind: string): void;
+}
+
+export interface GatewayDeps {
+  resolveSession(cookieValue: string | undefined): Promise<ResolvedSession | null>;
+  presence: PresenceService;
+  notifications: NotificationService;
+  /** The stored visibility of a registered user (null: none, treated as invisible). */
+  visibilityOf(userId: number): Promise<Visibility | null>;
+  bus: EventBus;
+  ephemeral: EphemeralStore;
+  logger: Logger;
+  metrics?: GatewayMetrics;
 }
 
 export interface Gateway {
@@ -32,32 +87,439 @@ export interface Gateway {
   drain(graceMs: number): Promise<void>;
 }
 
+const clientEvent = z.strictObject({
+  event: z.string().min(1).max(40),
+  data: z.record(z.string(), z.unknown()).optional(),
+});
+const ackData = z.strictObject({ id: z.string().min(1).max(64) });
+
 const refuse = (socket: Duplex, status: number, text: string) => {
   socket.end(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
 };
 
-export async function startGateway(settings: GatewaySettings): Promise<Gateway> {
+/** The value of one cookie from a Cookie header. */
+export function cookieValue(header: string | undefined, name: string): string | undefined {
+  if (!header) return undefined;
+  for (const part of header.split(';')) {
+    const eq = part.indexOf('=');
+    if (eq < 0) continue;
+    if (part.slice(0, eq).trim() !== name) continue;
+    const raw = part.slice(eq + 1).trim();
+    try {
+      return decodeURIComponent(raw);
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
+interface Bucket {
+  tokens: number;
+  at: number;
+}
+/** Per-connection token buckets: capacity and refill per second, by event type. */
+const LIMITS: Record<string, { capacity: number; perSecond: number }> = {
+  heartbeat: { capacity: 4, perSecond: 0.5 },
+  'notification.ack': { capacity: 20, perSecond: 2 },
+  default: { capacity: 5, perSecond: 0.5 },
+};
+
+interface Conn {
+  readonly id: string;
+  readonly ws: WebSocket;
+  readonly subject: Subject;
+  readonly userId: number | undefined;
+  readonly sessionKind: 'anonymous' | 'guest' | 'registered';
+  /** The id a `session.revoked` event names for this session (registered: session id, guest: guest session id). */
+  readonly sessionRef: string | undefined;
+  readonly cookie: string;
+  readonly pageSessionId: string;
+  readonly buckets: Map<string, Bucket>;
+  lastSeen: number;
+  violations: number;
+}
+
+export async function startGateway(settings: GatewaySettings, deps: GatewayDeps): Promise<Gateway> {
+  const { presence, notifications, bus, ephemeral, logger } = deps;
   const server = createServer((_req, res) => res.writeHead(426, { connection: 'close' }).end());
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD_BYTES });
-  const clients = new Set<WebSocket>();
+  const clients = new Map<string, Conn>();
+  const byUser = new Map<number, Set<Conn>>();
+  const userSubs = new Map<number, () => Promise<void>>();
   let accepting = true;
-  const skeletonAllowed = settings.appEnv === 'development' || settings.appEnv === 'test';
+  let draining = false;
+  let knownEpoch: string | undefined;
 
-  server.on('upgrade', (req, socket, head) => {
-    if (!accepting) return refuse(socket, 503, 'Service Unavailable');
-    if (!skeletonAllowed) return refuse(socket, 503, 'Service Unavailable');
-    if (!isAllowedOrigin(req.headers.origin, settings.publicOrigins)) return refuse(socket, 403, 'Forbidden');
-    wss.handleUpgrade(req, socket, head, (ws) => {
-      clients.add(ws);
-      settings.onConnectionCountChange?.(clients.size);
-      ws.on('message', () => ws.close(1003, 'not supported yet'));
-      ws.on('close', () => {
-        clients.delete(ws);
-        settings.onConnectionCountChange?.(clients.size);
-      });
-      ws.on('error', () => ws.terminate());
-    });
+  const send = (ws: WebSocket, event: string, data?: Record<string, unknown>): void => {
+    if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(data === undefined ? { event } : { event, data }));
+  };
+  const reply = (conn: Conn, code: string): void => send(conn.ws, 'error', { code });
+  const m = deps.metrics;
+
+  // ----------------------------------------------------------------------------- deliveries (bus)
+
+  const onUserMessage = (userId: number) => (raw: string) => {
+    let message: DeliveryMessage & { at?: number };
+    try {
+      message = JSON.parse(raw) as DeliveryMessage & { at?: number };
+    } catch {
+      return;
+    }
+    const conns = byUser.get(userId);
+    if (!conns) return;
+    m?.busDelivery(message.t);
+    if (message.t === 'event') {
+      for (const conn of conns) send(conn.ws, message.name, message.data);
+      if (typeof message.at === 'number') m?.deliveryLatency(Math.max(0, (Date.now() - message.at) / 1000));
+    } else if (message.t === 'revoke') {
+      for (const conn of [...conns]) {
+        if (conn.sessionRef === message.sessionId) {
+          send(conn.ws, 'session.revoked');
+          conn.ws.close(CLOSE_SESSION_ENDED, 'session ended');
+        }
+      }
+    } else if (message.t === 'resync') {
+      for (const conn of conns) send(conn.ws, 'session.resync');
+    }
+  };
+
+  async function attachUser(conn: Conn): Promise<void> {
+    if (conn.userId === undefined) return;
+    let set = byUser.get(conn.userId);
+    if (!set) {
+      set = new Set();
+      byUser.set(conn.userId, set);
+    }
+    set.add(conn);
+    if (!userSubs.has(conn.userId)) {
+      // Reserve the slot first so concurrent connections of the same identity subscribe once.
+      userSubs.set(conn.userId, async () => undefined);
+      try {
+        const off = await bus.subscribe(CHANNELS.deliverUser(conn.userId), onUserMessage(conn.userId));
+        userSubs.set(conn.userId, off);
+      } catch (error) {
+        userSubs.delete(conn.userId);
+        set.delete(conn);
+        throw error;
+      }
+    }
+  }
+
+  async function detachUser(conn: Conn): Promise<void> {
+    if (conn.userId === undefined) return;
+    const set = byUser.get(conn.userId);
+    set?.delete(conn);
+    if (set && set.size === 0) {
+      byUser.delete(conn.userId);
+      const off = userSubs.get(conn.userId);
+      userSubs.delete(conn.userId);
+      await off?.().catch(() => undefined);
+    }
+  }
+
+  const offCount = await bus.subscribe(CHANNELS.broadcastCount, (raw) => {
+    const count = Number(raw);
+    if (!Number.isInteger(count) || count < 0) return;
+    for (const conn of clients.values()) send(conn.ws, 'presence.count', { count });
   });
+
+  // ----------------------------------------------------------------------------- presence
+
+  async function touch(conn: Conn, visibility: Visibility): Promise<{ resumed: boolean }> {
+    const result = await presence.connect({
+      subject: conn.subject,
+      connectionId: conn.id,
+      gatewayInstance: settings.instanceId,
+      sessionKind: conn.sessionKind,
+      pageSessionId: conn.pageSessionId,
+      visibility,
+    });
+    if (result.announce && conn.userId !== undefined) {
+      // The Transition Detector says this identity just came Online: tell its watchers (best effort, off the hot path).
+      const userId = conn.userId;
+      void notifications.onUserOnline(userId, result.epoch).catch((error: unknown) => {
+        logger.warn({ error: error instanceof Error ? error.name : 'unknown' }, 'online notification dispatch failed');
+      });
+    }
+    return { resumed: result.resumed };
+  }
+
+  const visibilityFor = async (conn: Conn): Promise<Visibility> =>
+    conn.sessionKind === 'registered' && conn.userId !== undefined
+      ? ((await deps.visibilityOf(conn.userId)) ?? 'invisible')
+      : 'invisible';
+
+  // ----------------------------------------------------------------------------- limits
+
+  function allowedByBucket(conn: Conn, event: string): boolean {
+    const spec = LIMITS[event] ?? (LIMITS['default'] as { capacity: number; perSecond: number });
+    const now = Date.now();
+    const bucket = conn.buckets.get(event) ?? { tokens: spec.capacity, at: now };
+    bucket.tokens = Math.min(spec.capacity, bucket.tokens + ((now - bucket.at) / 1000) * spec.perSecond);
+    bucket.at = now;
+    conn.buckets.set(event, bucket);
+    if (bucket.tokens < 1) return false;
+    bucket.tokens -= 1;
+    return true;
+  }
+
+  async function allowedByShared(conn: Conn): Promise<boolean> {
+    const minute = Math.floor(Date.now() / 60_000);
+    try {
+      const n = await ephemeral.incr(
+        `rate_limit:ws:${conn.userId ?? 'a'}:${conn.pageSessionId.slice(0, 16)}:${minute}`,
+        120_000,
+      );
+      return n <= settings.identityMessagesPerMinute;
+    } catch {
+      return true; // the limiter is a shield, not a gate: presence itself needs the store anyway
+    }
+  }
+
+  // ----------------------------------------------------------------------------- messages
+
+  async function handle(conn: Conn, raw: string): Promise<void> {
+    conn.lastSeen = Date.now();
+    let parsed: z.infer<typeof clientEvent>;
+    try {
+      parsed = clientEvent.parse(JSON.parse(raw));
+    } catch {
+      m?.event('invalid', 'rejected');
+      reply(conn, 'invalid');
+      return;
+    }
+    const name = parsed.event;
+    if (!allowedByBucket(conn, name) || !(await allowedByShared(conn))) {
+      m?.event(name in LIMITS ? name : 'other', 'rate_limited');
+      reply(conn, 'rate_limited');
+      conn.violations += 1;
+      if (conn.violations >= 5) conn.ws.close(CLOSE_RATE_LIMITED, 'rate limited');
+      return;
+    }
+    switch (name) {
+      case 'heartbeat': {
+        await touch(conn, await visibilityFor(conn));
+        send(conn.ws, 'heartbeat.ack');
+        m?.event('heartbeat', 'ok');
+        return;
+      }
+      case 'notification.ack': {
+        const data = ackData.safeParse(parsed.data);
+        if (!data.success || conn.userId === undefined) {
+          reply(conn, 'invalid');
+          return;
+        }
+        await notifications.acknowledge(conn.userId, data.data.id);
+        m?.event('notification.ack', 'ok');
+        return;
+      }
+      default:
+        // Match, signaling and chat events belong to Phases 6 and 7. The reply is generic and reveals nothing.
+        m?.event('other', 'unsupported');
+        reply(conn, 'unsupported');
+    }
+  }
+
+  // ----------------------------------------------------------------------------- upgrade
+
+  server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+    void upgrade(req, socket, head);
+  });
+
+  async function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
+    const reject = (status: number, text: string, reason: string): void => {
+      m?.rejected(reason);
+      refuse(socket, status, text);
+    };
+    socket.on('error', () => undefined);
+    if (!accepting) return reject(503, 'Service Unavailable', 'draining');
+    let url: URL;
+    try {
+      url = new URL(req.url ?? '/', 'http://gateway');
+    } catch {
+      return reject(400, 'Bad Request', 'bad_url');
+    }
+    if (url.pathname !== '/ws') return reject(404, 'Not Found', 'bad_path');
+    if (!isAllowedOrigin(req.headers.origin, settings.publicOrigins)) return reject(403, 'Forbidden', 'origin');
+    const pageSessionId = url.searchParams.get('ps') ?? '';
+    if (!PAGE_SESSION_RE.test(pageSessionId)) return reject(400, 'Bad Request', 'page_session');
+
+    const cookie = cookieValue(req.headers.cookie, settings.cookieName);
+    let session: ResolvedSession | null;
+    try {
+      session = await deps.resolveSession(cookie);
+    } catch {
+      return reject(503, 'Service Unavailable', 'session_store');
+    }
+    // No session means no age flag: the handshake is refused (AD-19).
+    if (!session || !cookie) return reject(401, 'Unauthorized', 'no_session');
+    if (session.accountStatus === 'deletion_pending') return reject(403, 'Forbidden', 'account_state');
+    if (!accepting) return reject(503, 'Service Unavailable', 'draining');
+
+    const subject: Subject =
+      session.kind === 'anonymous'
+        ? { kind: 'anon', hash: session.tokenHash.toString('hex').slice(0, 32) }
+        : { kind: 'user', userId: session.userId as number };
+    const conn: Conn = {
+      id: randomUUID(),
+      ws: undefined as unknown as WebSocket,
+      subject,
+      userId: session.kind === 'anonymous' ? undefined : session.userId,
+      sessionKind: session.kind,
+      sessionRef:
+        session.kind === 'registered'
+          ? session.sessionId
+          : session.kind === 'guest'
+            ? session.guestSessionId
+            : undefined,
+      cookie,
+      pageSessionId,
+      buckets: new Map(),
+      lastSeen: Date.now(),
+      violations: 0,
+    };
+
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      (conn as { ws: WebSocket }).ws = ws;
+      void accept(conn, session as ResolvedSession);
+    });
+  }
+
+  async function accept(conn: Conn, session: ResolvedSession): Promise<void> {
+    const { ws } = conn;
+    ws.on('error', () => ws.terminate());
+    // Messages that arrive while the handshake bookkeeping runs are queued and handled in order.
+    const queue: string[] = [];
+    let ready = false;
+    let working = false;
+    const pump = async (): Promise<void> => {
+      if (working) return;
+      working = true;
+      try {
+        for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+          try {
+            await handle(conn, next);
+          } catch (error) {
+            logger.warn({ error: error instanceof Error ? error.name : 'unknown' }, 'event handling failed');
+            reply(conn, 'unavailable');
+          }
+        }
+      } finally {
+        working = false;
+      }
+    };
+    ws.on('message', (data) => {
+      queue.push(data.toString());
+      if (ready) void pump();
+    });
+    ws.on('close', () => {
+      clients.delete(conn.id);
+      settings.onConnectionCountChange?.(clients.size);
+      void (async () => {
+        await detachUser(conn);
+        // During a drain the lease is left to the grace period too: the client resumes on another instance.
+        await presence.disconnect(conn.subject, conn.id).catch((error: unknown) => {
+          logger.warn({ error: error instanceof Error ? error.name : 'unknown' }, 'presence disconnect failed');
+        });
+      })();
+    });
+
+    try {
+      clients.set(conn.id, conn);
+      settings.onConnectionCountChange?.(clients.size);
+      await attachUser(conn);
+      const visibility = await visibilityFor(conn);
+      const { resumed } = await touch(conn, visibility);
+      m?.opened(resumed ? 'resumed' : 'new');
+      send(ws, 'session.ready', {
+        resumed,
+        kind: session.kind,
+        ...(session.kind === 'guest' ? { username: session.guestUsername } : {}),
+      });
+      // The current counter (the periodic broadcast keeps it fresh).
+      const count = (await presence.cachedCount()) ?? (await presence.recount());
+      send(ws, 'presence.count', { count });
+      ready = true;
+      void pump();
+    } catch (error) {
+      logger.warn({ error: error instanceof Error ? error.name : 'unknown' }, 'connection setup failed');
+      m?.rejected('setup_failed');
+      ws.close(1011, 'unavailable');
+    }
+  }
+
+  // ----------------------------------------------------------------------------- timers
+
+  const timers: NodeJS.Timeout[] = [];
+
+  // Idle detection and session re-validation.
+  timers.push(
+    setInterval(
+      () => {
+        const now = Date.now();
+        for (const conn of clients.values()) {
+          if (now - conn.lastSeen > settings.idleTimeoutMs) conn.ws.close(CLOSE_IDLE, 'idle');
+        }
+      },
+      Math.max(250, Math.floor(settings.idleTimeoutMs / 4)),
+    ),
+  );
+  let revalidating = false;
+  timers.push(
+    setInterval(() => {
+      if (revalidating) return;
+      revalidating = true;
+      void (async () => {
+        try {
+          for (const conn of [...clients.values()]) {
+            try {
+              const session = await deps.resolveSession(conn.cookie);
+              const same =
+                session !== null &&
+                session.accountStatus !== 'deletion_pending' &&
+                (conn.sessionRef === undefined ||
+                  (session.kind === 'registered' ? session.sessionId : session.guestSessionId) === conn.sessionRef);
+              if (!same) {
+                send(conn.ws, 'session.revoked');
+                conn.ws.close(CLOSE_SESSION_ENDED, 'session ended');
+              }
+            } catch {
+              // The session store is unreachable: keep the connection, the next round decides.
+            }
+          }
+        } finally {
+          revalidating = false;
+        }
+      })();
+    }, settings.revalidateMs),
+  );
+
+  // Gateway-instance heartbeat and the store-reset detector (valkey-design.md §4.3, §9).
+  let housekeeping = false;
+  const housekeep = async (): Promise<void> => {
+    if (housekeeping || draining) return;
+    housekeeping = true;
+    try {
+      await ephemeral.setWithTtl(`connection:gateway:${settings.instanceId}`, String(Date.now()), 30_000);
+      const current = await ephemeral.storeEpoch();
+      if (knownEpoch !== undefined && (current.reset || current.epoch !== knownEpoch)) {
+        logger.warn('Valkey store reset detected by the gateway; rebuilding leases and asking clients to resync');
+        await notifications.beginRecoveryWindow();
+        for (const conn of clients.values()) {
+          await touch(conn, await visibilityFor(conn)).catch(() => undefined);
+          send(conn.ws, 'session.resync');
+        }
+      }
+      knownEpoch = current.epoch;
+    } catch {
+      // Valkey is unreachable; the next round tries again and connections keep their grace.
+    } finally {
+      housekeeping = false;
+    }
+  };
+  await housekeep();
+  timers.push(setInterval(() => void housekeep(), settings.housekeepingMs));
 
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
@@ -69,11 +531,16 @@ export async function startGateway(settings: GatewaySettings): Promise<Gateway> 
     connectionCount: () => clients.size,
     async drain(graceMs) {
       accepting = false;
+      draining = true;
+      for (const t of timers) clearInterval(t);
       const closed = new Promise<void>((resolve) => server.close(() => resolve()));
-      for (const ws of clients) ws.close(CLOSE_SERVICE_RESTART, 'server restarting');
+      for (const conn of clients.values()) conn.ws.close(CLOSE_SERVICE_RESTART, 'server restarting');
       const deadline = Date.now() + graceMs;
       while (clients.size > 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 25));
-      for (const ws of clients) ws.terminate();
+      for (const conn of clients.values()) conn.ws.terminate();
+      await offCount().catch(() => undefined);
+      for (const off of userSubs.values()) await off().catch(() => undefined);
+      userSubs.clear();
       wss.close();
       server.closeAllConnections();
       await closed;

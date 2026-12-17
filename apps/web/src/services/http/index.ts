@@ -1,11 +1,13 @@
 /**
- * HttpApiClient (Phase 3, task 3.8): the real implementation of the session and account
- * operations. Everything else on ApiClient (lists, deletion) still comes from the fallback
- * client until its phase. Cookies are HttpOnly and managed by the browser; this code never
+ * HttpApiClient: the real implementation of the session and account operations (Phase 3) and of
+ * profiles, preferences, saved users, blocked users and account deletion (Phase 4). Connection
+ * requests still come from the fallback client until their phase. Cookies are HttpOnly and managed by the browser; this code never
  * sees or stores a session token. The CSRF token lives in memory only (AD-15).
  */
 import type { SessionInfo } from '../../domain/types';
-import { ApiError, type ApiClient } from '../types';
+import { DEFAULT_ENHANCEMENTS, DEFAULT_PREFERENCES } from '../../domain/types';
+import { fromWireMatchmaking, toWireMatchmaking, type WireMatchmaking } from '../../domain/wire';
+import { ApiError, type ApiClient, type SavedUser, type StoredProfile } from '../types';
 
 const ERROR_CODES = {
   invalid: 'invalid',
@@ -19,6 +21,11 @@ const ERROR_CODES = {
   forbidden_origin: 'forbidden',
   conflict: 'invalid',
   unavailable: 'unavailable',
+  registered_only: 'registered_only',
+  deletion_pending: 'deletion_pending',
+  not_available: 'not_available',
+  not_saveable: 'not_saveable',
+  account_restricted: 'forbidden',
 } as const;
 
 const MESSAGES: Record<string, string> = {
@@ -28,6 +35,9 @@ const MESSAGES: Record<string, string> = {
   throttled: 'Too many attempts. Wait a moment and try again.',
   age_blocked: 'You cannot use Jingle Mingle.',
   unavailable: 'The service is not reachable right now.',
+  not_available: 'That is not available right now.',
+  not_saveable: 'Guests cannot be saved.',
+  account_restricted: 'This account cannot be used right now.',
 };
 
 export interface HttpApiOptions {
@@ -51,7 +61,10 @@ export function createHttpApiClient(options: HttpApiOptions): ApiClient {
   const doFetch = options.fetchImpl ?? ((...args) => fetch(...args));
   let csrf: string | undefined;
 
-  async function call(method: 'GET' | 'POST', path: string, body?: unknown): Promise<SessionInfo> {
+  type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+
+  /** One request: returns the parsed JSON body (or undefined for an empty one). Errors become ApiError with a fixed code. */
+  async function send<T>(method: Method, path: string, body?: unknown): Promise<T | undefined> {
     const headers: Record<string, string> = {};
     if (body !== undefined) headers['content-type'] = 'application/json';
     if (csrf && method !== 'GET') headers['x-csrf-token'] = csrf;
@@ -66,7 +79,7 @@ export function createHttpApiClient(options: HttpApiOptions): ApiClient {
     } catch {
       throw new ApiError('unavailable', MESSAGES['unavailable'] as string);
     }
-    let data: (WireSession & { error?: string; fields?: Record<string, string> }) | undefined;
+    let data: (T & { error?: string; fields?: Record<string, string>; csrfToken?: string }) | undefined;
     try {
       data = (await response.json()) as typeof data;
     } catch {
@@ -77,8 +90,13 @@ export function createHttpApiClient(options: HttpApiOptions): ApiClient {
       const code = ERROR_CODES[key as keyof typeof ERROR_CODES] ?? 'unavailable';
       throw new ApiError(code, MESSAGES[key] ?? 'The request could not be completed.', data?.fields);
     }
+    if (data?.csrfToken) csrf = data.csrfToken;
+    return data;
+  }
+
+  async function call(method: Method, path: string, body?: unknown): Promise<SessionInfo> {
+    const data = await send<WireSession>(method, path, body);
     if (!data?.identity) throw new ApiError('unavailable', MESSAGES['unavailable'] as string);
-    if (data.csrfToken) csrf = data.csrfToken;
     if (data.accountSwitched) options.onAccountSwitched?.();
     return {
       ageConfirmed: data.ageConfirmed === true,
@@ -87,8 +105,76 @@ export function createHttpApiClient(options: HttpApiOptions): ApiClient {
     };
   }
 
+  interface WireProfile {
+    visibility: 'online' | 'invisible';
+    notifications: { savedUserOnline: boolean };
+    enhancements: StoredProfile['enhancements'];
+    matchmaking: WireMatchmaking;
+    keywords: string[];
+  }
+  const fromWireProfile = (w: WireProfile | undefined): StoredProfile => {
+    if (!w) throw new ApiError('unavailable', MESSAGES['unavailable'] as string);
+    return {
+      visibility: w.visibility,
+      notifyOnSavedOnline: w.notifications.savedUserOnline,
+      enhancements: { ...DEFAULT_ENHANCEMENTS, ...w.enhancements },
+      preferences: w.matchmaking ? fromWireMatchmaking(w.matchmaking, w.keywords ?? []) : DEFAULT_PREFERENCES,
+    };
+  };
+  const enc = encodeURIComponent;
+
   return {
     ...options.fallback,
+    getProfile: async () => fromWireProfile(await send<WireProfile>('GET', '/profile')),
+    saveProfile: async (patch) =>
+      fromWireProfile(
+        await send<WireProfile>('PATCH', '/profile', {
+          ...(patch.enhancements ? { enhancements: patch.enhancements } : {}),
+          ...(patch.preferences
+            ? { matchmaking: toWireMatchmaking(patch.preferences), keywords: patch.preferences.keywords }
+            : {}),
+        }),
+      ),
+    async setVisibility(visibility) {
+      await send('PUT', '/profile/visibility', { mode: visibility });
+    },
+    async setSavedUserNotifications(on) {
+      await send('PUT', '/profile/notifications', { savedUserOnline: on });
+    },
+    async listSavedUsers() {
+      const data = await send<{ users: SavedUser[] }>('GET', '/saved');
+      return (data?.users ?? []).map((u) => ({ ref: u.ref, username: u.username, notifyOnline: u.notifyOnline }));
+    },
+    async saveUser(ref) {
+      await send('POST', '/saved', { ref });
+    },
+    async removeSavedUser(ref) {
+      await send('DELETE', `/saved/${enc(ref)}`);
+    },
+    async setSavedUserNotify(ref, on) {
+      await send('PUT', `/saved/${enc(ref)}/notify`, { on });
+    },
+    async listBlockedUsers() {
+      const data = await send<{ users: { ref: string; username: string }[] }>('GET', '/blocked');
+      return (data?.users ?? []).map((u) => ({ ref: u.ref, username: u.username }));
+    },
+    async blockUser(ref) {
+      await send('POST', '/blocked', { ref });
+    },
+    async unblockUser(ref) {
+      await send('DELETE', `/blocked/${enc(ref)}`);
+    },
+    async requestAccountDeletion(currentPassword) {
+      const data = await send<WireSession & { deletion?: { recoverUntil: string } }>('POST', '/account/delete', {
+        password: currentPassword,
+      });
+      if (!data?.identity || !data.deletion) throw new ApiError('unavailable', MESSAGES['unavailable'] as string);
+      options.onAccountSwitched?.(); // the identity changed: Recent Users are cleared (AD-15)
+      return { identity: data.identity, recoverUntil: data.deletion.recoverUntil };
+    },
+    async restoreAccount(currentPassword) {
+      return (await call('POST', '/account/restore', { password: currentPassword })).identity;
+    },
     getSession: () => call('GET', '/session'),
     confirmAge: () => call('POST', '/session/age', { adult: true }),
     declareUnderage: () => call('POST', '/session/age', { adult: false }),

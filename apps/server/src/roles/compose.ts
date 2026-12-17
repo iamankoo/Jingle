@@ -1,0 +1,131 @@
+/**
+ * Composition of the Phase 3 to 5 services (gateway level: it sits above every module layer
+ * and is the only place that wires one module's hooks into another's operations, AD-02).
+ * Used by the HTTP API role and by the Background Workers role, so both build the same objects.
+ *
+ * Wiring decided here:
+ *  - login gate:        Identity & Access asks Safety Policy (fail closed);
+ *  - sanction effect:   a suspension or ban revokes every session in the sanction's transaction;
+ *  - guest retirement:  Social Graph deletes the blocks against the retired guest identity;
+ *  - account deletion:  hooks of Profile & Preferences and Social Graph (the purge deletes each
+ *                       module's personal data; hiding while pending is computed by queries).
+ */
+import type { EventBus } from '../infra/bus/event-bus.js';
+import type { DurableStore } from '../infra/durable/durable-store.js';
+import type { EphemeralStore } from '../infra/ephemeral/ephemeral-store.js';
+import type { Logger } from '../observability/logger.js';
+import type { Metrics } from '../observability/metrics.js';
+import { mergeParticipants, type MergedHooks } from '../modules/account-lifecycle/index.js';
+import {
+  createIdentityService,
+  createReferenceService,
+  revokeAllSessions,
+  sessionCacheKey,
+  type IdentityPolicy,
+  type KeyedHash,
+  type PasswordHasher,
+} from '../modules/identity-access/index.js';
+import { createNotificationService } from '../modules/notifications/index.js';
+import { createPresenceService } from '../modules/presence/index.js';
+import { createProfileService, purgeUserData as purgeProfile } from '../modules/profile-preferences/index.js';
+import { createSafetyService } from '../modules/safety-policy/index.js';
+import {
+  createSocialService,
+  deleteBlocksAgainst,
+  purgeUserData as purgeSocial,
+} from '../modules/social-graph/index.js';
+
+export interface ComposeDeps {
+  readonly durable: DurableStore;
+  readonly ephemeral: EphemeralStore;
+  readonly bus: EventBus;
+  readonly policy: IdentityPolicy;
+  readonly hasher: PasswordHasher;
+  readonly keyedHash: KeyedHash;
+  readonly logger: Logger;
+  readonly metrics?: Metrics;
+  readonly wakeOutbox?: () => Promise<void>;
+}
+
+export function composeServices(deps: ComposeDeps) {
+  const { durable, ephemeral, logger } = deps;
+
+  const evictRegistered = async (hashes: readonly Buffer[]): Promise<void> => {
+    for (const hash of hashes) await ephemeral.del(sessionCacheKey('registered', hash));
+  };
+
+  const safety = createSafetyService({
+    durable,
+    revokeSessions: async (tx, userId) => (await revokeAllSessions(tx, userId, 'sanction')).map((r) => r.tokenHash),
+    evictSessions: evictRegistered,
+    ...(deps.wakeOutbox ? { wakeOutbox: deps.wakeOutbox } : {}),
+  });
+
+  const social = createSocialService({
+    durable,
+    ephemeral,
+    logger,
+    ...(deps.wakeOutbox ? { wakeOutbox: deps.wakeOutbox } : {}),
+  });
+
+  const profiles = createProfileService({
+    durable,
+    ...(deps.wakeOutbox ? { wakeOutbox: deps.wakeOutbox } : {}),
+  });
+
+  /** Users whose cached block set changed in a purge; refreshed after commit (best effort, the events repair the rest). */
+  const lifecycleHooks: MergedHooks = mergeParticipants([
+    { name: 'profile-preferences', onPurged: (tx, userId) => purgeProfile(tx, userId) },
+    {
+      name: 'social-graph',
+      onPurged: async (tx, userId) => {
+        await purgeSocial(tx, userId);
+      },
+    },
+  ]);
+
+  const identity = createIdentityService({
+    durable,
+    ephemeral,
+    policy: deps.policy,
+    hasher: deps.hasher,
+    keyedHash: deps.keyedHash,
+    logger,
+    ...(deps.metrics ? { metrics: deps.metrics } : {}),
+    ...(deps.wakeOutbox ? { wakeOutbox: deps.wakeOutbox } : {}),
+    loginGate: (userId) => safety.loginVerdict(userId),
+    onGuestRetired: async (tx, userId) => {
+      await deleteBlocksAgainst(tx, userId);
+    },
+  });
+
+  // Phase 5: presence and notifications. The gateway, the workers and the HTTP API share these objects.
+  const presence = createPresenceService(ephemeral);
+  const notifications = createNotificationService({
+    durable,
+    ephemeral,
+    bus: deps.bus,
+    presence,
+    social,
+    logger,
+    ...(deps.metrics
+      ? {
+          onDelivered: () => deps.metrics?.notificationsDelivered.inc(),
+          onSkipped: (reason) => deps.metrics?.notificationsSkipped.inc({ reason }),
+        }
+      : {}),
+  });
+
+  return {
+    identity,
+    presence,
+    notifications,
+    profiles,
+    social,
+    safety,
+    lifecycleHooks,
+    references: createReferenceService(ephemeral),
+  };
+}
+
+export type ComposedServices = ReturnType<typeof composeServices>;

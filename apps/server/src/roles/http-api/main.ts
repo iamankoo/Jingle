@@ -5,20 +5,17 @@
  */
 import { buildHttpApi } from '../../http/app.js';
 import { wakeDispatchers } from '../../infra/outbox/outbox-writer.js';
-import {
-  createArgon2Hasher,
-  createIdentityService,
-  createKeyedHash,
-  policyFromConfig,
-} from '../../modules/identity-access/index.js';
+import { createArgon2Hasher, createKeyedHash, policyFromConfig } from '../../modules/identity-access/index.js';
+import { composeServices } from '../compose.js';
 import { closeServer, Readiness, runRole, startOpsServer } from '../runtime.js';
 
 await runRole('http-api', async (deps) => {
   const { config, logger, metrics, durable, ephemeral, bus } = deps;
   const readiness = new Readiness('http-api', deps);
-  const service = createIdentityService({
+  const services = composeServices({
     durable,
     ephemeral,
+    bus,
     policy: policyFromConfig(config),
     hasher: createArgon2Hasher({
       memoryKiB: config.ARGON2_MEMORY_KIB,
@@ -37,8 +34,15 @@ await runRole('http-api', async (deps) => {
     metrics,
     readiness,
     identity: {
-      service,
+      service: services.identity,
       durable,
+      account: {
+        profiles: services.profiles,
+        social: services.social,
+        references: services.references,
+        presence: services.presence,
+        lifecycleHooks: services.lifecycleHooks,
+      },
       cookieSecure: config.SESSION_COOKIE_SECURE,
       under18CookieTtlS: config.UNDER18_COOKIE_TTL_S,
     },

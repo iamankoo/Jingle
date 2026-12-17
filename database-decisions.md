@@ -14,7 +14,7 @@
 > | **Rejected or replaced** | A proposal the owner's corrections rejected, and what replaced it (section 6) |
 > | **Open** | An OD item that stays open (section 7) |
 >
-> Decision IDs `DBD-01` … `DBD-73` are local to the G3 documents. Each links to the AD and OD numbers it depends on.
+> Decision IDs `DBD-01` … `DBD-77` are local to the G3 documents. Each links to the AD and OD numbers it depends on.
 
 ## Contents
 
@@ -82,6 +82,10 @@ Approved by the owner in the G3 database-design review and the G3 approval (2026
 | DBD-71 | Owner (2026-12-13) | **Under-18 retry (OD-12), Phase 3 scope.** A persistent, browser-scoped cookie with a **24-hour lifetime** blocks retry after an under-18 declaration. It is a retry deterrent, not age verification. No IP or fingerprinting. The wording is self-declaration. Stronger assurance and report escalation deferred. | OD-12; AD-19 | [authentication.md](system-design/authentication.md) |
 | DBD-72 | Owner (2026-12-13) | **Authentication implementation.** A custom Session Manager on Fastify cookie handling; Better Auth is not used. Primitives unchanged from G2: Argon2id, random tokens stored only as hashes, Secure HttpOnly SameSite cookies, CSRF protection, rotation and revocation. Dependencies are verified before installing. | AD-25; G2 | [techstack.md §6](techstack.md) |
 | DBD-73 | Owner (2026-12-13) | **Username content rule (OD-03, confirmation).** A username must contain at least one Unicode letter or number, in addition to the DBD-69 length and character rules; names made only of spaces, underscores, hyphens or periods are refused. Added by the Phase 3 implementation and confirmed by the owner. | OD-03, DBD-69 |
+| DBD-74 | Owner (2026-12-16, approved) | **Own attributes not collected (OD-04, OD-05).** No `profiles.user_attributes`; no own gender, language or country is stored. Only what the user wants to find is stored. Revisit in Phase 6. | OD-04, OD-05 | [user-profile.md](system-design/user-profile.md) |
+| DBD-75 | Owner (2026-12-16, approved) | **Presence and notifications (OD-14, OD-15).** Default visibility `invisible`, meaning excluded from discoverability and from presence exposure, not only hidden in the UI; eligible viewer = saved the user, no block, both active; saving needs no consent. Notifications are in-app only, opt-in globally and per entry, both off by default. Quiet hours and rate caps in Phase 5. | OD-14, OD-15; AD-25 | [saved-and-recent-users.md](system-design/saved-and-recent-users.md) |
+| DBD-76 | Owner (2026-12-16, approved with a condition: sanctions are retained subject to a legal-retention review of the period and basis in Phases 8 and 9) | **Deletion (OD-19, OD-22).** Email reserved while pending, freed at purge; restoration is login with the current password; blocks and saved entries deleted in both directions at purge; sanctions kept; public profile is the username only. | OD-19, OD-22; AD-25 | [data-lifecycle.md](system-design/data-lifecycle.md) |
+| DBD-77 | Phase 4 implementation (technical detail, no owner decision needed) | **Block-set versioning.** New table `social.block_set_versions` gives each user's cached block set a version so a slow writer can never overwrite a newer cache entry; the 17-type outbox constraint (migration 0010) adds `profile.updated` and `visibility.changed`. | AD-16, AD-17 | [postgresql-schema.md](postgresql-schema.md) |
 
 ## 4. Derived technical decisions
 

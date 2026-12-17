@@ -62,6 +62,7 @@ const acl = [
     '~chat:*',
     '~rate_limit:*',
     '~notification:*',
+    '~social:*',
     '~test:*',
     'resetchannels',
     '&bus:*',

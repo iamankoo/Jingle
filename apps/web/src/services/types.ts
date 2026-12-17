@@ -14,6 +14,7 @@ import type {
   Preferences,
   SessionInfo,
   UserRef,
+  Visibility,
 } from '../domain/types';
 import type { RegistrationInput, LoginInput } from '../domain/validation';
 import type { Observable } from './observable';
@@ -32,7 +33,11 @@ export class ApiError extends Error {
       | 'email_unavailable'
       | 'invalid_credentials'
       | 'throttled'
-      | 'age_blocked',
+      | 'age_blocked'
+      | 'registered_only'
+      | 'deletion_pending'
+      | 'not_available'
+      | 'not_saveable',
     message: string,
     /** Per-field reasons from the server (for example `{ username: 'taken' }`). */
     readonly fields?: Readonly<Record<string, string>>,
@@ -43,6 +48,32 @@ export class ApiError extends Error {
 
 export interface ConnectionRequest extends UserRef {
   readonly direction: 'incoming' | 'outgoing';
+}
+
+/** A saved user: the public projection (username only, OD-22) plus the owner's per-entry notification choice. */
+export interface SavedUser extends UserRef {
+  readonly notifyOnline: boolean;
+}
+
+/** What the server stores for a registered user (Phase 4). Nothing here is about who the user IS (OD-04, OD-05). */
+export interface StoredProfile {
+  readonly visibility: Visibility;
+  readonly notifyOnSavedOnline: boolean;
+  readonly enhancements: EnhancementSettings;
+  /** The last-used Find People preferences, to pre-fill the form. */
+  readonly preferences: Preferences;
+}
+
+export interface ProfilePatch {
+  readonly enhancements?: EnhancementSettings;
+  readonly preferences?: Preferences;
+}
+
+export interface DeletionResult {
+  /** The identity the server leaves the browser with: anonymous (the real server revokes every session). */
+  readonly identity: Identity;
+  /** ISO date until which the account can be restored with the current password. */
+  readonly recoverUntil: string;
 }
 
 export interface ApiClient {
@@ -56,14 +87,26 @@ export interface ApiClient {
   register(input: RegistrationInput): Promise<SessionInfo>;
   login(input: LoginInput): Promise<SessionInfo>;
   logout(): Promise<SessionInfo>;
-  listSavedUsers(): Promise<readonly UserRef[]>;
+  /** GetProfile (registered only). */
+  getProfile(): Promise<StoredProfile>;
+  /** UpdateProfile: enhancement preferences and/or the last-used Find People preferences with their keywords. */
+  saveProfile(patch: ProfilePatch): Promise<StoredProfile>;
+  setVisibility(visibility: Visibility): Promise<void>;
+  /** The global in-app opt-in for "a saved user comes online" (OD-15). Off by default. */
+  setSavedUserNotifications(on: boolean): Promise<void>;
+  listSavedUsers(): Promise<readonly SavedUser[]>;
+  /** SaveUser from a recent-entry reference (registered users; the target must be registered). */
+  saveUser(ref: string): Promise<void>;
   removeSavedUser(ref: string): Promise<void>;
+  setSavedUserNotify(ref: string, on: boolean): Promise<void>;
   listBlockedUsers(): Promise<readonly UserRef[]>;
+  /** BlockUser from a recent-entry or saved-entry reference. */
+  blockUser(ref: string): Promise<void>;
   unblockUser(ref: string): Promise<void>;
   listConnectionRequests(): Promise<readonly ConnectionRequest[]>;
   respondToRequest(ref: string, accept: boolean): Promise<void>;
   /** Account deletion: requires the current password; starts the 30-day recovery period. */
-  requestAccountDeletion(currentPassword: string): Promise<Identity>;
+  requestAccountDeletion(currentPassword: string): Promise<DeletionResult>;
   /** Restoration within the recovery period: current password only (AD-21). */
   restoreAccount(currentPassword: string): Promise<Identity>;
 }
@@ -164,11 +207,15 @@ export interface AppNotification {
   readonly id: string;
   readonly kind: 'saved-user-online' | 'connection-request';
   readonly text: string;
+  /** The saved-entry reference of the person concerned (never an internal id). */
+  readonly ref?: string;
 }
 
 export interface NotificationService {
   readonly items: Observable<readonly AppNotification[]>;
   dismiss(id: string): void;
+  /** Adds a notification the server pushed (Phase 5). The same id is shown once. */
+  push(notification: AppNotification): void;
 }
 
 // ---------------------------------------------------------------- mock-only controls

@@ -1,6 +1,6 @@
 # Real-Time Communication (WebSocket)
 
-> **Implementation status: Not implemented.**
+> **Implementation status: Partially implemented in Phase 5** (handshake, registry, heartbeats, grace and resume, `session.*`, `presence.count`, `notification.*`, delivery across instances, rate limits, drain). Match, signaling and chat events arrive in Phases 6 and 7; they currently get a generic `error` reply. The WebSocket goes straight to the gateway and never through EdgeFlow; locally the Vite `/ws` proxy stands in for the entry proxy (OD-35, Phase 9). Close codes: 4401 session revoked or expired, 4408 idle, 1008 rate limited, 1009 oversized, 1012 draining.
 
 ## 1. Overview and Purpose
 

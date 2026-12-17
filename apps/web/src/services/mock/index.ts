@@ -7,7 +7,16 @@
  * UI says so. State lives in memory only; no browser storage is used.
  */
 import { DEV_ONLINE_COUNT_PLACEHOLDER, isProductionBuild } from '../../config';
-import type { ChatMessage, Identity, NetworkQuality, SessionInfo, UserRef } from '../../domain/types';
+import {
+  DEFAULT_ENHANCEMENTS,
+  DEFAULT_PREFERENCES,
+  type ChatMessage,
+  type Identity,
+  type NetworkQuality,
+  type SessionInfo,
+  type UserRef,
+  type Visibility,
+} from '../../domain/types';
 import { normalizeUsername } from '../../domain/validation';
 import { createObservable } from '../observable';
 import {
@@ -20,7 +29,9 @@ import {
   type MediaPermission,
   type MockScenario,
   type OnlineCountSource,
+  type SavedUser,
   type Services,
+  type StoredProfile,
   type StreamHandle,
 } from '../types';
 
@@ -55,11 +66,18 @@ export function createMockServices(options: MockOptions = {}): Services {
 
   // ------------------------------------------------------------ api
   let session: SessionInfo = { ageConfirmed: false, identity: { kind: 'anonymous' } };
-  let saved: UserRef[] = [
-    { ref: 'u-saved-1', username: 'Maya' },
-    { ref: 'u-saved-2', username: 'Dev' },
-    { ref: 'u-saved-3', username: 'Lena' },
+  let saved: SavedUser[] = [
+    { ref: 'u-saved-1', username: 'Maya', notifyOnline: false },
+    { ref: 'u-saved-2', username: 'Dev', notifyOnline: false },
+    { ref: 'u-saved-3', username: 'Lena', notifyOnline: false },
   ];
+  // What the server would store for the registered user. The default visibility is Invisible (OD-14).
+  let profile: StoredProfile = {
+    visibility: 'invisible',
+    notifyOnSavedOnline: false,
+    enhancements: DEFAULT_ENHANCEMENTS,
+    preferences: DEFAULT_PREFERENCES,
+  };
   let blocked: UserRef[] = [{ ref: 'u-blocked-1', username: 'Spammer42' }];
   let requests: ConnectionRequest[] = [
     { ref: 'u-req-1', username: 'Taylor', direction: 'incoming' },
@@ -109,12 +127,51 @@ export function createMockServices(options: MockOptions = {}): Services {
       await latency();
       return setIdentity({ kind: 'anonymous' });
     },
+    async getProfile() {
+      await latency();
+      requireRegistered();
+      return profile;
+    },
+    async saveProfile(patch) {
+      await latency();
+      requireRegistered();
+      profile = {
+        ...profile,
+        ...(patch.enhancements ? { enhancements: patch.enhancements } : {}),
+        ...(patch.preferences ? { preferences: patch.preferences } : {}),
+      };
+      return profile;
+    },
+    async setVisibility(visibility: Visibility) {
+      await latency();
+      requireRegistered();
+      profile = { ...profile, visibility };
+    },
+    async setSavedUserNotifications(on) {
+      await latency();
+      requireRegistered();
+      profile = { ...profile, notifyOnSavedOnline: on };
+    },
     listSavedUsers: () => guardList(saved),
+    async saveUser(ref) {
+      await latency();
+      requireRegistered();
+      if (!saved.some((u) => u.ref === ref)) saved = [...saved, { ref, username: `Saved ${ref}`, notifyOnline: false }];
+    },
     async removeSavedUser(ref) {
       await latency();
       saved = saved.filter((u) => u.ref !== ref);
     },
+    async setSavedUserNotify(ref, on) {
+      await latency();
+      saved = saved.map((u) => (u.ref === ref ? { ...u, notifyOnline: on } : u));
+    },
     listBlockedUsers: () => guardList(blocked),
+    async blockUser(ref) {
+      await latency();
+      requireRegistered();
+      if (!blocked.some((u) => u.ref === ref)) blocked = [...blocked, { ref, username: `Blocked ${ref}` }];
+    },
     async unblockUser(ref) {
       await latency();
       blocked = blocked.filter((u) => u.ref !== ref);
@@ -130,12 +187,11 @@ export function createMockServices(options: MockOptions = {}): Services {
       if (currentPassword === '' || currentPassword === 'wrong') {
         throw new ApiError('wrong_password', 'That password is not correct.');
       }
-      const identity: Identity = {
-        ...who,
-        deletion: { recoverUntil: new Date(Date.now() + RECOVERY_MS).toISOString() },
-      };
+      // The prototype keeps the user signed in with the pending state shown; the real server revokes every session instead.
+      const recoverUntil = new Date(Date.now() + RECOVERY_MS).toISOString();
+      const identity: Identity = { ...who, deletion: { recoverUntil } };
       setIdentity(identity);
-      return identity;
+      return { identity, recoverUntil };
     },
     async restoreAccount(currentPassword) {
       await latency();
@@ -254,6 +310,7 @@ export function createMockServices(options: MockOptions = {}): Services {
   const notifications: Services['notifications'] = {
     items,
     dismiss: (id) => items.update((all) => all.filter((n) => n.id !== id)),
+    push: (n) => items.update((all) => (all.some((x) => x.id === n.id) ? all : [...all, n])),
   };
 
   // ------------------------------------------------------------ call

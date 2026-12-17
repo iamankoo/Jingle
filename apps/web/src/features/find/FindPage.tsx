@@ -1,10 +1,11 @@
 import * as RadioGroup from '@radix-ui/react-radio-group';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
 import { Button } from '../../components/ui/Button';
 import { LANGUAGES } from '../../domain/geography';
 import type { GenderPreference, Preferences } from '../../domain/types';
 import { validatePreferences } from '../../domain/validation';
+import { useServices } from '../../services/context';
 import { useAppState } from '../../state/appState';
 import { GeographyPicker } from './GeographyPicker';
 import { KeywordInput } from './KeywordInput';
@@ -19,14 +20,19 @@ const legend = 'text-lg font-bold text-brand-800';
 
 /**
  * Find People preferences (requirement 3.4). The copy presents these as soft preferences,
- * never as guarantees. Preferences live in memory only.
+ * never as guarantees. A registered user's last-used preferences are remembered with the account; a guest's live in memory only.
  */
 export function FindPage() {
+  const { api } = useServices();
+  const registered = useAppState((s) => s.identity.kind === 'registered');
   const saved = useAppState((s) => s.preferences);
   const setPreferences = useAppState((s) => s.setPreferences);
   const navigate = useNavigate();
   const [draft, setDraft] = useState<Preferences>(saved);
   const [errors, setErrors] = useState<{ geography?: string }>({});
+
+  // The stored preferences arrive after the page may already be showing (a reload goes straight to this page).
+  useEffect(() => setDraft(saved), [saved]);
 
   const update = (patch: Partial<Preferences>) => {
     setDraft((d) => ({ ...d, ...patch }));
@@ -39,6 +45,8 @@ export function FindPage() {
     setErrors(found);
     if (Object.keys(found).length > 0) return;
     setPreferences(draft);
+    // A registered user's last-used preferences pre-fill the next search. A failed save never blocks the search.
+    if (registered) api.saveProfile({ preferences: draft }).catch(() => undefined);
     navigate('/call');
   }
 

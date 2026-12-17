@@ -4,6 +4,50 @@ All notable changes to Jingle Mingle. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+### Phase 5: Real-Time Infrastructure, Presence and Notifications (completed, Codespace verified 2026-12-17: integration 215/215, real-backend Playwright 17/17 three times, mock Playwright 23/23, `npm run ci` and `npm audit` clean; GitHub Actions pending)
+
+#### Added
+
+- Realtime Gateway: WebSocket handshake (session cookie, age flag, Origin, page session), connection registry, heartbeats, idle and session re-validation, grace period and resume, `session.ready`, `session.resync`, `session.revoked`, `presence.count`, `notification.*`, rate limits, cross-instance delivery over Valkey Pub/Sub, draining (1012).
+- Presence module (leases, epochs, flap debounce, Visibility Filter, sweep, counter) using Valkey Lua scripts, and Notifications module (watcher lookup, de-duplication, cooldown, eligibility re-check, store-reset suppression).
+- Worker loops for the counter broadcast and the presence sweep; outbox consumers for session revocation, visibility change and account deletion.
+- `GET /v1/presence/count`; web Realtime Connection Manager, live counter and saved-user toasts; Vite `/ws` proxy for local use.
+- Tests: 45 integration tests (`phase5.test.ts`), 20 gateway unit tests, web manager tests, 4 real-backend Playwright tests.
+- No migration.
+
+#### Changed
+
+- The real counter replaces the placeholder in real mode; the toast area is a landmark only while it has content.
+- Integration helpers clear id-keyed Valkey state on database reset (ids restart on every reset).
+
+#### Decisions and known limits
+
+- Owner decisions 2026-12-17: timings approved as provisional defaults (lease 45 s, grace 10 s, debounce 5 s, cooldown 60 s, reset window 30 s, heartbeat 15 s, 300 messages per minute); no `block.created` presence handler (it would leak the block), blocks enforced silently at dispatch in both directions and failing closed; OD-13: Invisible registered users are not counted (anonymous, guest and visible users are); OD-35 stays in Phase 9.
+- Production Valkey ACLs must allow `~social:*` and `+@scripting`; documented in valkey-design.md and the deployment document, no production change made.
+- Entry-proxy configuration for `/ws` is Phase 9 (OD-35). Notifications are best effort. No load test of connection capacity.
+
+### Phase 4: User Profiles, Preferences, Social Graph and Account Lifecycle (completed, Codespace verified 2026-12-16, closed by the owner 2026-12-17: integration 170/170, real-backend Playwright 13/13, mock Playwright 23/23; GitHub Actions run pending)
+
+#### Added
+
+- Migrations 0007 to 0010: saved users, blocks, block-set versions, matchmaking preferences, keywords, sanctions registry, 17-type outbox constraint.
+- Modules `profile-preferences`, `social-graph`, `safety-policy` (sanctions core, login gate), `account-lifecycle`; account deletion with a 30-day recovery (restore by login with the current password), a purge job in the workers, versioned fail-closed block cache.
+- Routes `/v1/profile`, `/v1/saved`, `/v1/blocked`, `/v1/account/delete`, `/v1/account/restore`.
+- Web: Settings (visibility, notification opt-in, enhancements, deletion and restoration), Saved, Blocked and Recent screens wired to the real client, registration carries a guest's preferences over.
+- Tests: 57 integration tests in `phase4.test.ts` (including `trg_users_transitions`), unit tests for validation, the public projection, lifecycle hooks, the block cache and sanction input, web tests and `e2e-real/phase4.spec.ts`.
+
+#### Changed
+
+- A new account's default visibility is `invisible`. Account deletion now revokes every session and leaves the browser anonymous.
+
+#### Decisions (owner-approved 2026-12-16; DBD-76 with a legal-retention review condition for sanctions)
+
+- DBD-74 to DBD-77: own gender, language and country are not collected (OD-04, OD-05); in-app opt-in notifications (OD-14, OD-15); deletion and purge rules (OD-19); public profile is the username only (OD-22).
+
+#### Known limits
+
+- Production Valkey ACLs must allow the key group `social:*`. No rate limits on the new write routes; sanction FKs to reports and admins wait for Phase 8; unblocking restores earlier saved entries.
+
 ### Phase 3: Authentication, Guest Sessions and ARIL Identity (completed and verified in CI, 2026-12-13; commit `beb8184`, Actions run `49135138151`)
 
 #### Added

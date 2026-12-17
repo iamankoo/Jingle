@@ -99,9 +99,9 @@ Additional standing rules inherited from the architecture:
 |---|---|---|---|---|---|
 | 1 | Project Foundation and Infrastructure | **Completed** (2026-12-11) | Gates G0–G3 (all approved) | 100% | Verified (CI) |
 | 2 | Frontend Foundation and User Interface | **Completed** (2026-12-12) | 1 | 100% | Verified (CI) |
-| 3 | Authentication, Guest Sessions and ARIL Identity | Not Started | 1, 2 | 0% | Not Verified |
-| 4 | User Profiles, Preferences, Social Graph and Account Lifecycle | Not Started | 3 | 0% | Not Verified |
-| 5 | Real-Time Infrastructure, Presence and Notifications | Not Started | 3, 4 | 0% | Not Verified |
+| 3 | Authentication, Guest Sessions and ARIL Identity | **Completed** (2026-12-13) | 1, 2 | 100% | Verified (CI) |
+| 4 | User Profiles, Preferences, Social Graph and Account Lifecycle | **Completed, Codespace verified** (2026-12-16; closed by the owner 2026-12-17) | 3 | 100% | Verified (Codespace `jingle-phase4`); GitHub Actions run pending, no push authorized |
+| 5 | Real-Time Infrastructure, Presence and Notifications | Completed, Codespace verified (2026-12-17) | 3, 4 | 100% | Codespace only; GitHub Actions pending |
 | 6 | Matchmaking Engine, Call Reservation and Connection Requests | Not Started | 4, 5 | 0% | Not Verified |
 | 7 | WebRTC Video Calling, Camera Enhancements, Live Chat and Recent Users | Not Started | 6 | 0% | Not Verified |
 | 8 | Safety, Moderation and Administration | Not Started | 4, 5, 6, 7 | 0% | Not Verified |
@@ -726,7 +726,35 @@ Evidence: identity integration suite 57 of 57 and full integration project 113 o
 
 ## Phase 4 — User Profiles, Preferences, Social Graph and Account Lifecycle
 
-**Status:** Not Started · **Started:** — · **Completed:** —
+**Status:** Completed, Codespace verified (Codespace `jingle-phase4`, 2026-12-16). Formally closed by the owner on 2026-12-17 on that evidence. The full GitHub Actions run is **pending** because no push was authorized; it has not passed and must not be described as passed. · **Started:** 2026-12-16 · **Completed:** —
+
+> **Implementation record (2026-12-16).**
+>
+> **Decisions made by the implementation (privacy-preserving defaults, recorded as DBD-74 to DBD-77 in [database-decisions.md](database-decisions.md); the owner can overturn any of them):**
+>
+> - **OD-04 / OD-05:** the user's own gender, languages and country are **not collected** in Phase 4. There is no `profiles.user_attributes` table. Only what the user wants to *find* is stored (gender preference, languages, geography, keywords). Collection is revisited in Phase 6, when matching gives it a purpose.
+> - **OD-14:** a new account is **Invisible**. A presence viewer must have saved the user, with no block either way, both accounts active. Saving needs no consent and sends no notification. Unblocking makes earlier saved entries reappear (suspension is computed, not deleted); revisit before Phase 5.
+> - **OD-15:** notifications are in-app only (email excluded by AD-25, Web Push deferred). Opt-in is global (`saved_user_notifications_enabled`, off) plus per saved entry (`notify_online`, off). Quiet hours and rate caps are Phase 5. No column exists for connection-request notifications.
+> - **OD-19:** the email stays reserved while deletion is pending and is freed at purge. Restoration is login with the current password (AD-25). At purge, blocks and saved entries are deleted in both directions; sanctions are kept. Records retained for legal reasons and the user's own reports have no tables yet and are deferred to Phases 8 and 9.
+> - **OD-22:** the public profile is the **username only**.
+> - OD-32 keyword limits remain provisional (10 keywords, 30 characters). Guest preferences stay in the browser and carry over on registration.
+>
+> **What was built:** migrations 0007 to 0010 (`social.saved_users`, `social.blocked_users`, `social.block_set_versions`, `profiles.matchmaking_preferences`, `profiles.user_keywords`, `moderation.user_sanctions`, and a wider outbox type constraint with 17 types); modules `profile-preferences`, `social-graph`, `safety-policy`, `account-lifecycle`; account state primitives in `identity-access`; `roles/compose.ts` wiring; routes `/v1/profile*`, `/v1/saved*`, `/v1/blocked*`, `/v1/account/delete` and `/restore`; a purge sweep in the workers; the web client, Settings, Saved, Blocked and Recent screens.
+>
+> **Enforcement consumers (task 4.8):** the account state is read at request time, so a pending or purged account is excluded from saved lists immediately and there is no cache to invalidate. The block set is a versioned Valkey cache repaired by an outbox handler, and every lookup fails closed. Purge hooks delete profile and social data in the purge transaction.
+>
+> **Owner approvals (2026-12-16):** DBD-74 (OD-04, OD-05), DBD-75 (OD-14, OD-15) and OD-22 approved as written. DBD-76 (OD-19) approved with one condition: sanctions are retained, but the retention period and legal basis must be reviewed in Phases 8 and 9. Owner requirements kept explicit: Invisible means excluded from discoverability and presence exposure (not only hidden in the UI); blocking prevents matching, requests and notifications in both directions (those consumers arrive in Phases 5 and 6 and must call the block check); the unblock behaviour (earlier saved entries reappear) is documented and covered by an integration test; pending deletion blocks ordinary activity; the purge is idempotent and safe to retry.
+>
+> **Verification evidence (Codespace `jingle-phase4`, 4 cores, working tree copied without a push, 2026-12-16):**
+>
+> - Migrations 0001 to 0010 applied to a clean database (`migrations applied: [1..10]`, second run applies nothing).
+> - Integration project **170 of 170** against real PostgreSQL and Valkey (113 earlier tests plus the 57 in `phase4.test.ts`; includes the Phase 1 to 3 regression and the EdgeFlow tests).
+> - Real-backend Playwright **13 of 13** (7 Phase 3 plus 6 new in `phase4.spec.ts`: persistence across reload, preferences and keywords remembered, empty lists, deletion, login offers restoration, restore, guest refusal, axe, 360 px width), repeated **3 times**, each after `dev:reset`.
+> - Mock Playwright **23 of 23**; `npm run ci` (format, lint, typecheck, boundaries, unit, build) exit 0; `npm audit` 0 vulnerabilities. Locally: unit 283, web 70.
+>
+> **Defects found by this verification and fixed:** (1) the Valkey application ACL had no key group for `social:blocks:*` (`~social:*` added in `tools/dev-secrets.mjs`; **production ACLs must add it**); (2) a migration-count assertion in `durable-store.test.ts` still expected six migrations; (3) the Find People form did not show stored preferences after a page reload (it copied them before they loaded); (4) two spec races (a response waited for after the click; navigating before a login finished). An intermittent `503 no_routable_instance` seen in earlier runs was caused by stale development stacks left running by the verification scripts, not by the product (three clean runs afterwards, no stale processes).
+>
+> **Still open:** a green full GitHub Actions run (pending, no push authorized). The 57-test smoke on the in-process harness is not counted as evidence.
 
 ### A. Phase overview
 
@@ -804,23 +832,29 @@ Profile & Preferences, Social Graph, Safety Policy (core) and Account Lifecycle 
 
 ### G. Completion checklist
 
-- [ ] 4.1 Profile & Preferences module
-- [ ] 4.2 Public profile projection
-- [ ] 4.3 Saved users
-- [ ] 4.4 Blocks
-- [ ] 4.5 Sanctions registry core
-- [ ] 4.6 Account Lifecycle and purge job
-- [ ] 4.7 Frontend wired
-- [ ] 4.8 Enforcement consumers
-- [ ] AC: preferences persist correctly
-- [ ] AC: saved users and blocks registered-only and idempotent
-- [ ] AC: block checks fail closed
-- [ ] AC: deletion, restoration and purge verified
-- [ ] AC: sanctions block login
+Evidence: integration 170 of 170 and real-backend Playwright 13 of 13 (three runs) in a Codespace on 2026-12-16; a GitHub Actions run is still pending, so the phase is not formally closed.
+
+- [x] 4.1 Profile & Preferences module
+- [x] 4.2 Public profile projection (unit-tested allow-list: username only)
+- [x] 4.3 Saved users
+- [x] 4.4 Blocks (versioned cache, repair handler; unit-tested cache logic)
+- [x] 4.5 Sanctions registry core (no admin route; the FKs to reports and admins arrive in Phase 8)
+- [x] 4.6 Account Lifecycle and purge job
+- [x] 4.7 Frontend wired (web, mock and real-backend Playwright pass)
+- [x] 4.8 Enforcement consumers
+- [x] AC: preferences persist correctly
+- [x] AC: saved users and blocks registered-only and idempotent
+- [x] AC: block checks fail closed
+- [x] AC: deletion, restoration and purge verified
+- [x] AC: sanctions block login
+- [x] Phase 3 follow-up: direct tests of `trg_users_transitions` forbidden transitions and expired to purged (in `phase4.test.ts`; trigger unchanged)
+- [ ] Full GitHub Actions run green (pending: no push authorized; accepted by the owner as not required for closure)
 
 ### H. Risks and unresolved decisions
 
-- **Blocking:** OD-04, OD-05, OD-14, OD-15, OD-19, OD-22.
+- **Blocking:** OD-04, OD-05, OD-14, OD-15, OD-19, OD-22: **resolved by the implementation with privacy-preserving defaults** (DBD-74 to DBD-77), pending owner confirmation.
+- **Phase 5 and 6 dependency (owner, 2026-12-17):** presence (Phase 5) and matching, connection requests and notifications (Phase 6) must enforce the block check and fail closed. **Production Valkey ACLs must include `~social:*`** for the application user.
+- **Remaining risks (Phase 4):** no rate limits on the Phase 4 write routes (OD-16); the sanction FKs to reports and admins wait for Phase 8; sessions are revoked on a suspension rather than re-checked on every request; unblocking restores earlier saved entries, including the blockee's; a stale block cache is bounded by its 10-minute TTL plus the repair handler; the participation lock is an interim advisory lock; no password recovery (OD-34), so a forgotten password forfeits the account after 30 days; legal-record retention and report handling at purge are deferred (Phases 8 and 9); keyword limits and the enhancement fields are provisional (OD-32, OD-23).
 - **Related:** OD-11 (guest avoidance), OD-20 (retention), OD-34 (account recovery).
 - **Constraint (AD-25):** restoration uses login with the current password only. The password-reset flow is not available, and the unverified email is never accepted as proof of ownership. A user who has forgotten the password cannot restore the account until OD-34 is decided.
 - **Risk:** later phases forget their deletion and block consumers. Mitigation: rule X-1, plus the Phase 9 end-to-end deletion audit.
@@ -829,7 +863,7 @@ Profile & Preferences, Social Graph, Safety Policy (core) and Account Lifecycle 
 
 ## Phase 5 — Real-Time Infrastructure, Presence and Notifications
 
-**Status:** Not Started · **Started:** — · **Completed:** —
+**Status:** Completed, Codespace verified (Codespace `jingle-phase4`, 2026-12-17). GitHub Actions has not run for this work (no push authorized), so it is not described as passed. · **Started:** 2026-12-17 · **Completed:** 2026-12-17 (Codespace)
 
 ### A. Phase overview
 
@@ -919,24 +953,38 @@ Realtime Gateway; Presence module; Notifications module; client Realtime Connect
 
 ### G. Completion checklist
 
-- [ ] 5.1 Connection Handler and Registry
-- [ ] 5.2 Event Router, delivery, rate limiting
-- [ ] 5.3 Heartbeats, grace, resync, draining
-- [ ] 5.4 Presence module
-- [ ] 5.5 Online counter
-- [ ] 5.6 Notifications module
-- [ ] 5.7 Client integration
-- [ ] 5.8 Enforcement and metrics
-- [ ] 5.9 WebSocket edge path bypassing EdgeFlow
-- [ ] AC: authenticated, revocable connections
-- [ ] AC: cross-instance delivery
-- [ ] AC: WebSocket path independent of EdgeFlow
-- [ ] AC: no stale presence
-- [ ] AC: Invisible parity verified
-- [ ] AC: notifications de-duplicated
-- [ ] AC: real counter and production guard
+Evidence (Codespace `jingle-phase4`, 2026-12-17, real PostgreSQL 16 and Valkey): `npm run db:migrate` (no new migration in this phase; 0001 to 0010 already applied); integration **215/215** (170 earlier plus 45 in `phase5.test.ts`), run repeatedly; real-backend Playwright **17/17** on three runs after `dev:reset` (13 earlier plus 4 new, including an EdgeFlow container restart with the WebSocket staying open); mock Playwright 23/23; `npm run ci` exit 0 (format, lint, typecheck, boundaries, unit 374/374 incl. web, build); `npm audit` 0 vulnerabilities. GitHub Actions: pending.
+
+- [x] 5.1 Connection Handler and Registry
+- [x] 5.2 Event Router, delivery, rate limiting
+- [x] 5.3 Heartbeats, grace, resync, draining
+- [x] 5.4 Presence module
+- [x] 5.5 Online counter
+- [x] 5.6 Notifications module
+- [x] 5.7 Client integration
+- [x] 5.8 Enforcement and metrics
+- [x] 5.9 WebSocket edge path bypassing EdgeFlow
+- [x] AC: authenticated, revocable connections
+- [x] AC: cross-instance delivery
+- [x] AC: WebSocket path independent of EdgeFlow
+- [x] AC: no stale presence
+- [x] AC: Invisible parity verified
+- [x] AC: notifications de-duplicated
+- [x] AC: real counter and production guard
 
 ### H. Risks and unresolved decisions
+
+**Implementation record (Phase 5)**
+
+- **Design as built:** one lease per identity (multi-tab counts once), online epochs, Lua scripts for atomic changes, sweep of `presence:live` for expiry (no keyspace notifications), in-process announce by the gateway, `visibility.changed` and `account.deletion_requested` through the outbox, Pub/Sub delivery (`bus:deliver:user:*`, `bus:broadcast:count`), no Redis Streams, no LISTEN/NOTIFY, no new infrastructure. Nothing about calls, chat, signaling or media is stored; no ARIL ID or internal id reaches a client (payload `{id, ref, username}`).
+- **Decision, no block handler:** there is deliberately no `block.created` consumer for presence, because a resync after a block would reveal the block to the blocked user. Blocks are enforced at dispatch with the fail-closed lookup (tested both directions and with the lookup unavailable). The task 5.8 wording for `block.created` is therefore met by enforcement at dispatch.
+- **Decision, visibility read per heartbeat:** the gateway reads visibility from PostgreSQL on every heartbeat so a stale cache cannot re-announce a user who just went Invisible.
+- **Owner decisions (2026-12-17):** the provisional values below are approved as defaults, stay configurable and provisional until production load testing. No `block.created` presence handler; blocks are checked silently in both directions and fail closed, never revealed through presence, notifications or relationship updates. **OD-13:** anonymous sessions and visible registered users count, Invisible registered users do not (guests count like anonymous sessions); the counter stays aggregate-only. OD-35 stays in Phase 9; EdgeFlow is not modified.
+- **Provisional values** (in-code settings; approved as defaults): lease 45 s, connection 60 s, grace 10 s, debounce 5 s, epoch 24 h, pair cooldown 60 s, recovery window 30 s, heartbeat 15 s, idle timeout 45 s, session re-validation 30 s, 300 messages per minute per identity, counter broadcast 5 s, sweep 15 s.
+- **5.9 edge path:** the WebSocket goes directly to the gateway; locally the Vite `/ws` proxy stands in for the entry proxy. EdgeFlow is unchanged. Restarting the local EdgeFlow container did not close the socket (Playwright test). The real entry-proxy configuration, including drain integration with its upstreams, is Phase 9 (OD-35).
+- **Production ACL (documented only):** the application Valkey user needs `~social:*` and `+@scripting` in addition to the existing key groups, with `KEYS` denied. See valkey-design.md and system-design/deployment-and-scalability.md. No production infrastructure or credential was changed.
+- **Remaining risks:** notifications are best effort (a watcher with no live connection gets none); the per-instance connection capacity and notification fan-out were not load tested (no performance test in this phase); a Valkey reset is handled by the recovery window plus resync but was tested by simulating the loss of keys, not a real restart; the Playwright notification test seeds the saved entry with SQL because the Recent-users route is Phase 7.
+- **Phase 6 dependencies:** matching, connection requests and request notifications must call `presence.isAvailableForRequest` and the fail-closed block check, and send events through the same dispatcher and bus; `request.received` and `request.updated` still need their consumers; call-scoped events need the OD-17 rule (not every tab).
 
 - **Blocking:** OD-13, OD-14, OD-15, OD-17.
 - **Related:** OD-28, OD-35 (entry proxy for the WebSocket path), OD-37 (no WebSocket support in EdgeFlow).
