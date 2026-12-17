@@ -193,7 +193,7 @@ async function startInstance(name: string, over: Partial<Parameters<typeof start
           return stage ? { state: 'queued', stage } : { state: 'idle' };
         },
       },
-      call: callHandlers(services, app),
+      call: callHandlers(services, app, { presence }),
     },
   );
   const instance: Instance = {
@@ -911,6 +911,65 @@ describe('7.9 live chat', () => {
 });
 
 // ======================================================================= 7.4 block from inside a call, 7.11 quality
+
+describe('7.4 a page that held the media goes away', () => {
+  const activate = async (m: Matched) => {
+    m.a.c.send('call.connected', { callId: m.callId, key: 'page-key-aaaa1' });
+    m.b.c.send('call.connected', { callId: m.callId, key: 'page-key-bbbb1' });
+    await m.a.c.waitFor('call.active');
+    await m.b.c.waitFor('call.active');
+  };
+
+  it('a reload (a new page session) ends the call for the partner once the grace period has passed', async () => {
+    const m = await matched();
+    await activate(m);
+    m.a.c.ws.close();
+    await m.a.c.closed;
+    // The reloaded page is the same identity with a new page session: it is live, but it does not hold the call.
+    const reloaded = await ready(primary, m.a.b, { ps: 'reloaded-page-00000000000001' });
+    keepAlive(reloaded);
+    const ended = await m.b.c.waitFor('call.ended');
+    expect(ended.data!['reason']).toBe('peer_left');
+    expect(await cnt('SELECT count(*)::text AS n FROM matching.matches')).toBe(0);
+    // And the reloaded page can search again (it is IDLE, not stuck in a call that no longer exists).
+    reloaded.send('match.state');
+    expect((await reloaded.waitFor('match.state')).data).toEqual({ state: 'idle' });
+  });
+
+  it('the same page session coming back inside the grace period keeps the call', async () => {
+    const m = await matched();
+    await activate(m);
+    const ps = 'resumed-page-0000000000000001';
+    const first = await ready(primary, m.a.b, { ps });
+    // Make this page session the one that holds A's media (in the browser it is the page that reports call.connected).
+    await primary.services.orchestrator.bindPage(m.a.b.userId, m.callId, ps);
+    first.ws.close();
+    await first.closed;
+    const back = await ready(primary, m.a.b, { ps });
+    keepAlive(back);
+    await sleep(PRESENCE.graceMs + 1800);
+    expect(await cnt('SELECT count(*)::text AS n FROM matching.matches')).toBe(1);
+    expect(m.b.c.count('call.ended')).toBe(0);
+  });
+});
+
+describe('OD-17 multiple tabs: observed behaviour (owner decision still open)', () => {
+  it('records which connections of a participant receive call-scoped events', async () => {
+    const m = await matched();
+    const second = await ready(primary, m.answerer.b, { ps: 'second-tab-0000000000000001' });
+    keepAlive(second);
+    m.offerer.c.send('signal.offer', { callId: m.callId, sdp: SDP });
+    await nth(m.answerer.c, 'signal.offer', 1);
+    await quiet();
+    const received = {
+      firstTab: m.answerer.c.count('signal.offer'),
+      secondTab: second.count('signal.offer'),
+      secondTabMatchFound: second.count('match.found'),
+    };
+    console.log('OD-17 observation', JSON.stringify(received));
+    expect(received.firstTab).toBe(1);
+  });
+});
 
 describe('block from inside a call and anonymous quality reports', () => {
   it('the call-participant reference blocks the peer and ends the call; another user cannot use it', async () => {

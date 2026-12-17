@@ -1,0 +1,122 @@
+# Closure audit: Phases 5, 6 and 7
+
+Date: 2026-12-17. Scope: every task and acceptance criterion of Phases 5, 6 and 7 in `Phases.md`, checked against the
+architecture documents in `system-design/` and the code as it is now. Evidence was produced in the Codespace
+`jingle-phase4` against real PostgreSQL 16 and Valkey (real browsers, real WebRTC), not from earlier records alone.
+
+Status words: **Verified** (the behaviour is implemented and a test that ran today shows it), **Fixed in this audit**
+(a defect or missing test was found and corrected, with a new test), **Open decision** (needs an owner decision, the build
+follows the decision), **Not verified here** (cannot be shown in this environment; what is needed is named), **Deferred by
+plan** (the roadmap itself assigns it to a later phase).
+
+## 1. Defects and gaps found by the audit
+
+| # | Finding | Where | Result |
+|---|---|---|---|
+| A1 | `identity.test.ts` "no response echoes a password, and no error reveals a stack, a query or a driver message" failed in **GitHub Actions on 2026-12-13** and once in a full integration run today. Cause: the scan matched the pattern `pg_` against a transcript of random URL-safe tokens (a chance match, about 3.1% per transcript of 200 tokens, measured 620 of 20,000). The earlier note "cause unconfirmed" is replaced by this. | Phase 3 test | **Fixed in this audit**: random identifiers are stripped before the scan and `pg_` is word-anchored; 0 false positives in the same simulation, real leaks (a query, a `violates ... constraint "pg_..."` message) still caught. No product code was involved. |
+| A2 | **A page reload during an active call left the partner in a dead call.** The reloaded page is the same identity, so the user stayed "live" and neither the presence sweep nor the liveness backstop ended the call; the reloaded user's new page was not in the call. Browser test showed no `call.ended` within 100 s. | Phase 6 item "reconnect of a reserved call deferred to Phase 7", Phase 7 task 7.4 | **Fixed in this audit**: the page that reports `call.connected` is recorded as the page that holds the media (`call:page:<call>:<user>`); when that page closes and does not come back within the presence grace period (same page-session id), the call ends (`left` for that user, `peer_left` for the partner). Another tab of the same user does not keep the call alive. Integration tests (reload ends the call; the same page back inside the grace keeps it) and a browser test (the partner was told after 12 s). Reconnect-resume of a call after a reload is **not** built: the media cannot survive a reload, so ending is the defined behaviour. |
+| A3 | `contextlost` handling in the enhancer claimed "falls back to passthrough" but only paused frame production (the peer keeps the last frame). | Phase 7 task 7.8 | **Fixed in this audit** (comments and docs now say what it does) and tested in a real browser with the context events (the call continues and sending resumes after `contextrestored`). Not a switch to the raw camera: recorded as a limitation. A real GPU context loss cannot be provoked here. |
+| A4 | **A second tab of the same identity receives call-scoped events** (observed: it received `signal.offer`). `system-design/realtime-communication.md` line 47 says call-scoped events go only to the connection that holds the participation (OD-17). | Phase 5 tasks 5.2 and 5.7, OD-17 | **Open decision (OD-17)**, observed behaviour recorded by a test. See section 5. |
+| A5 | Phase 5/6 performance items were listed in section D and never measured. | Phase 5/6 section D | **Measured as a baseline, not a capacity claim** (section 4). |
+| A6 | Browser test for J6 (preferences relax after 45 s) did not exist; only an integration test that forces the relaxation. | Phase 6 section D | **Fixed in this audit**: `phase6-relaxation.spec.ts` (English and French speakers with no shared keyword are not matched for 20 s, `match.relaxed` is delivered, the pair forms after about 48 s). |
+| A7 | Browser tests for an ICE restart after an interruption and for TURN unavailable did not exist (unit tests with fakes only). | Phase 7 section D | **Fixed in this audit**: UDP on loopback was blackholed for about 12 s with the firewall: media stopped (checked), the offerer sent a restart offer, media resumed, the call was never ended (`phase7-faults.spec.ts`). With relay forced and coturn stopped, the call ended with `connect_timeout` after about 37 s and nobody was left stuck. |
+| A8 | Status text in `Phases.md` was stale (Phase 6 said "not committed or pushed"; Phases 5 and 6 said "Completed" before this audit). | docs | **Fixed in this audit.** |
+| A9 | GitHub Actions has never run for Phases 4 to 7: the workflow runs on pushes to `main` and on pull requests only. The last run on `main` (Phase 3 docs commit) failed on A1. | CI | **Not verified here**: needs an owner-approved pull request (section 6). |
+| A10 | **A socket opened before login or registration stayed an anonymous connection for up to 30 s** (until the gateway's periodic re-validation), so the person had no presence, notifications, requests or matching in that time. Browser frames showed it: the page's socket reported `session.ready kind=anonymous` and only after the 30-second tick `session.revoked` then `session.ready kind=registered`. A request test (Phase 6) that was added next to the new J6 test failed 3 of 3 runs for exactly this reason (the target never became available within its 25-second retry window). This is the most likely cause of the intermittent Phase 5 "saved user comes online" toast failure (1 of 6 runs), which depends on the same timing. | Phase 5 task 5.7 (client integration), client comment "identity changes need no extra wiring" | **Fixed in this audit**: the client reconnects at once after login, register, logout and a guest name (`reconnect()`, called from the HTTP client's `onSessionChanged`). New browser test `phase5-session-change.spec.ts` (registered within about 1 s; logout gives anonymous); the request test now passes in 2.2 s (was 10 to 25 s); unit test for `reconnect`. The toast test itself was never reproduced, so its cause stays an inference from this mechanism: it is not asserted as proven. |
+
+## 2. Phase 5: realtime gateway, presence, notifications
+
+| Req | Evidence | Status |
+|---|---|---|
+| 5.1 Connection Handler and Registry (age flag, Origin, `session.ready`, re-validation, close on `session.revoked`, username rule) | `phase5.test.ts` handshake, origin, age and revocation tests; real-backend e2e | Verified |
+| 5.2 Event Router, delivery, rate limits (schema and size limits, authenticated identity only, cross-instance delivery, generic errors) | `phase5.test.ts` two-instance delivery; `gateway.test.ts` (size and shape); `phase7.test.ts` forged and invalid events; **exception "call-scoped events go to one connection" (OD-17) is not implemented** | Verified, except OD-17 (A4) |
+| 5.3 Heartbeats, grace, resync, draining | `phase5.test.ts` lease expiry, grace resume, resync, drain; Phase 7 reload and resume tests | Verified |
+| 5.4 Presence (leases, epochs, debounce, Invisible filter, uniform availability) | `phase5.test.ts` parity tests (Invisible versus offline: same shape, timing class), flapping | Verified |
+| 5.5 Online counter (distinct identities, multi-tab counts once, production guard) | `phase5.test.ts` (second tab keeps the lease, recount); config guard test | Verified |
+| 5.6 Notifications (watcher index, dedup key, cooldown, re-check, recovery window, ack) | `phase5.test.ts`; real-backend e2e "saved user comes online" | Verified; the intermittent browser failure is explained by A10 (fixed), not reproduced itself |
+| 5.7 Client integration (one connection per page session, backoff, resync, counter, notification UI, multi-tab per OD-17) | e2e and unit tests | Verified, except multi-tab behaviour: **Open decision (OD-17)**; A10 fixed here (the socket now follows a session change at once) |
+| 5.8 Enforcement and observability (`session.revoked`, `account.deletion_requested`; deliberately no `block.created` presence handler, owner decision 2026-12-17) | tests for each consumer; block enforced at dispatch, fail-closed | Verified |
+| 5.9 WebSocket edge path bypasses EdgeFlow; EdgeFlow restart closes no socket | Playwright test restarts the EdgeFlow container with a live socket | Verified locally. Entry-proxy configuration and drain integration: **Deferred by plan (Phase 9, OD-35)** |
+| AC only age-confirmed sessions connect; revocation closes at once | as 5.1 | Verified |
+| AC cross-instance delivery, no sticky routing | as 5.2 | Verified |
+| AC no WebSocket through EdgeFlow | as 5.9 | Verified (local) |
+| AC no stale presence beyond lease TTL plus grace | `phase5.test.ts` gateway kill | Verified |
+| AC Invisible parity | as 5.4 | Verified |
+| AC notifications de-duplicated | as 5.6 | Verified |
+| AC real counter, placeholder impossible in production | as 5.5 | Verified |
+| D Performance: connections, heartbeat load, fan-out | baseline section 4: 160 connections held, request round trip p50 105 ms and p95 204 ms; heartbeat write load and notification fan-out were **not** measured | Partly measured; remainder deferred to Phase 9 load tests |
+| D Manual: several tabs and devices | counted once by the integration test; no manual device pass | Not verified here |
+
+## 3. Phase 6: matchmaking, reservation, requests
+
+| Req | Evidence | Status |
+|---|---|---|
+| 6.1 Participant state and atomic reservation | `phase6.test.ts` racing reservations, exactly two, hard constraints re-read; three concurrent workers | Verified |
+| 6.2 Queue admission and store (validation, one participation, cancel, indexes) | `phase6.test.ts`; preference limits (3 continents, keyword limits) in `validation.test.ts` and the admission tests | Verified (OD-33 media prerequisite is client-side only, provisional) |
+| 6.3 Keyword normalization and blocklist hook | unit and integration tests; blocklist content is Phase 8 | Verified |
+| 6.4 Candidate generation and hard constraints (blocks both ways, sanctions, tier eligibility both sides) | integration tests incl. stale block cache | Verified |
+| 6.5 Scoring and gender tracker (gender never a filter, unknown neutral, targets 60/40, 50/50) | 15 scoring unit tests with a convergence simulation; capacity run showed exactly-once matching | Verified |
+| 6.6 Relaxation at 45 s | integration (`relaxDue`, once) and **browser J6 (matched after 48 s)** | Verified (A6) |
+| 6.7 Workers (lease-based, correctness independent of count) | three concurrent workers over 30 and over 160 users, nobody reserved twice | Verified |
+| 6.8 Match delivery and cleanup (`match.found`, connect timeout, every path to IDLE) | integration; browser TURN-down test (`connect_timeout`); orphan reconciliation tests | Verified |
+| 6.9 Connection Requests (one per pair, uniform unavailable, expiry, atomic acceptance) | `phase6.test.ts`; real-backend request e2e | Verified |
+| 6.10 Client integration | e2e J2, cancel, J8, Invisible recipient, guest refusal | Verified |
+| 6.11 Enforcement and observability (block, sanction, deletion, revocation purge; reconciliation) | integration for each consumer | Verified; known conservative behaviour: `session.revoked` ends matching even if another session is live |
+| AC zero double reservations | concurrency suite and capacity run (`DISTINCT user_id` = users) | Verified |
+| AC soft preferences never filter, relax at 45 s | as 6.5, 6.6 | Verified |
+| AC gender convergence within the OD-06 tolerance | simulation passes; **the tolerance and weights are OD-06 values still provisional** | Verified against provisional values |
+| AC requests unique, expiring, limited, atomic, uniform | as 6.9 | Verified |
+| AC clean termination | as 6.8, plus A2 (reload) | Verified (A2 fixed) |
+| D Performance: time-to-match, worker throughput | baseline section 4 | Measured as a baseline |
+| D Manual: two or more browsers with different preferences | automated J6 and J2 browser tests; no manual device pass | Verified by automated browsers |
+| D Starvation of long-waiting users | oldest-first pass order and the wait bonus are tested separately; **no long-run starvation simulation exists** | Not verified here |
+
+## 4. Capacity baseline (a record, not a capacity claim)
+
+One Codespace (shared cores), PostgreSQL, Valkey, the gateway and three matching workers in one test process, `capacity-baseline.test.ts`.
+Numbers are in section 4a. They exist so a regression can be seen; Phase 9 measures the target host.
+
+## 4a. Verification of the audit fixes (Codespace `jingle-phase4`, real PostgreSQL 16 and Valkey, 2026-12-17 and 18)
+
+- `npm run ci` exit 0 (format, lint, typecheck, boundaries, unit tests 446 passed and 1 skipped, build; the skipped one is the opt-in benchmark); format, lint, typecheck and build each exit 0 on their own; `npm audit` 0 vulnerabilities.
+- Integration `npx vitest run --project integration`: 13 files, **283/283** (includes the reload tests, the OD-17 observation and the capacity baseline).
+- Real-backend Playwright, direct media, all specs (including the UDP blackhole test): **34 passed, 1 skipped** (the TURN-stopped test, which needs relay), run four times; the last run on the final clean files, with no firewall rule left behind (0 `DROP` rules after each run). The first three runs used a copy of `phase6.spec.ts` with temporary logging added for diagnosis; no assertion differed.
+- Forced relay (`ICE_RELAY_ONLY=true`, coturn on the host address) with the TURN-stopped test: **7 passed, 4 skipped by design**; coturn was running again afterwards.
+- Mock Playwright **23/23**.
+- Capacity baseline (one shared Codespace, not a capacity claim): 160 gateway connections held, simultaneous request round trip p50 about 104 ms and p95 about 202 ms, about 56 MiB process growth; 160 users matched exactly once each by three workers in about 10 s (8 matches per second), join to `match.found` p50 about 10.3 s.
+
+## 5. Phase 7: calls, enhancement, chat, Recent Users
+
+| Req | Evidence | Status |
+|---|---|---|
+| 7.1 Signaling relay and authorization (participant, role, state, size, no logging) | `phase7.test.ts` (role, foreign call, ended call, anonymous, malformed, no SDP in logs); browser calls | Verified |
+| 7.2 TURN credentials (per call and participant, expiry, refresh, private ranges denied, relay-only switch) | `ice.test.ts`; integration; coturn log shows `10.x` denied until one test address was allowed; forced-relay browser run | Verified (dev coturn). Production TURN placement (OD-30) and relay-only policy (OD-08) are open |
+| 7.3 Peer Connection Manager (role flow, TURN fallback, `call.connected`, ICE restart, teardown) | browser direct and relay calls; **browser ICE restart under a real blackhole (A7)** | Verified |
+| 7.4 Call lifecycle (`ACTIVE` on both, Next and End per OD-07, grace, symmetric end, enforcement) | integration; browser socket-drop-with-media-up; **reload (A2)**; block from the call | Verified (A2 fixed); OD-07 provisional |
+| 7.5 Media capture and permissions (explicit click, stop on leaving, denial, unplug) | browser denial test; unit test for device loss; `getUserMedia` counted | Verified. Real device unplug is a fake-device unit test, not a hardware test |
+| 7.6 Call controls (camera, mute, switch camera, fullscreen, status, quality) | browser test (no renegotiation, no new capture); unit tests | Verified. Fullscreen and camera switch on real phones: **Not verified here** |
+| 7.7 Live layouts (never touch the connection) | browser test counts peer connections and captures across layout switches | Verified |
+| 7.8 Camera enhancement (on device, adjustable, off, tiers and hysteresis, one track, skin-tone preservation, no lightening) | 22 unit tests on 7 reference tones; browser calls carry the processed track; **context loss (A3)**; pixel-stage cost measured (section 4) | Verified in tests. **Real-device frame budgets and a face-aware method are not done** (OD-23 provisional, classical only) |
+| 7.9 Live chat (membership, text only, limits, dedup, ordering, no storage, cleared at the end) | `phase7.test.ts` (no content in logs, Valkey or PostgreSQL); browser chat; retry and ack unit tests | Verified. Limits are OD-09 provisional |
+| 7.10 Recent Users (issued only for completed calls, in memory, cleared on refresh, invalidated on logout) | integration and browser tests | Verified, with one deviation: the reference is bound to the viewer and a per-viewer generation, **not to the page-session id** as the roadmap text says |
+| 7.11 Enforcement and observability (metrics, reconciliation) | integration; metrics registered and exercised | Verified |
+| AC direct and relayed calls, no media through application servers | direct and relay browser runs; frames to the gateway stay below 20 KB and carry no media | Verified |
+| AC signaling and chat only from participants | forgery tests | Verified |
+| AC every control works; layout switches never interrupt media | as 7.6, 7.7 | Verified (browser, Chromium) |
+| AC enhancement requirements | as 7.8 | Verified except device budgets |
+| AC chat lifecycle | as 7.9 | Verified |
+| AC Recent Users lifecycle | as 7.10 | Verified, with the deviation above |
+| D Cross-device manual (phone, tablet, laptop, desktop, common browsers) | not run | **Not verified here (needs the owner's devices)** |
+| D Performance: enhancement frame budget per tier on low, mid, high devices; TURN throughput | pixel-stage cost on this Codespace CPU measured (tier 3 p95 about 18 ms against a 20 ms budget: tight on a shared virtual CPU); **no reference devices, no TURN throughput** | Partly measured |
+
+## 6. What closing needs
+
+**Needs an owner decision (the build follows):**
+1. **OD-17 multiple tabs.** Recommended: the page session that starts the search or accepts the request owns the call; call-scoped events go only to it; other tabs of the same user show "You are in a call in another tab" (read-only). Without a decision, 5.2/5.7 stay open.
+2. **Deviation 7.10:** accept the viewer-plus-generation binding of Recent Users references, or require page-session binding.
+3. **Phase 5 toast test:** its most likely cause is A10 (a socket stuck anonymous after login for up to 30 s), now fixed and covered by a regression test. The toast test itself never failed again, so the link is an inference from the mechanism and from the equivalent request test, not a reproduction. Close Phase 5 on that basis, or keep it open until the test has run many more times in CI.
+4. **Provisional parameters** (OD-06, OD-16, OD-25, OD-33, OD-07, OD-09, OD-23): accept as launch-provisional defaults, or decide now.
+5. **Not verifiable here:** the cross-device matrix and device frame budgets (needs the owner's devices), and TURN production placement (OD-30). Accept as launch gates, or run them first.
+6. **GitHub Actions:** open a pull request from `phase7-implemented` into `main` (outward-facing; the workflow then runs on it). Not done without approval.
+
+**Not done and not planned inside these phases:** long-run starvation simulation, notification fan-out and heartbeat write-load measurement, real GPU context loss, browsers other than Chromium.

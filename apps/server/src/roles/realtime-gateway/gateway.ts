@@ -101,7 +101,9 @@ export interface CallHandlers {
     callId: string,
     payload: Record<string, unknown>,
   ): Promise<boolean>;
-  connected(userId: number, callId: string, key: string | undefined): Promise<boolean>;
+  connected(userId: number, callId: string, key: string | undefined, pageSessionId: string): Promise<boolean>;
+  /** The page session closed: after the presence grace the call it held ends unless the page resumed. */
+  pageClosed(userId: number, pageSessionId: string): void;
   quality(userId: number, report: CallQualityReport): Promise<boolean>;
   mediaState(userId: number, callId: string, state: { cameraOn: boolean; micOn: boolean }): Promise<boolean>;
   next(userId: number): Promise<void>;
@@ -503,7 +505,7 @@ export async function startGateway(settings: GatewaySettings, deps: GatewayDeps)
       }
       case 'call.connected': {
         const p = connectedData.safeParse(data);
-        if (!p.success || !(await call.connected(userId, p.data.callId, p.data.key))) return drop();
+        if (!p.success || !(await call.connected(userId, p.data.callId, p.data.key, conn.pageSessionId))) return drop();
         break;
       }
       case 'call.media_state': {
@@ -637,6 +639,7 @@ export async function startGateway(settings: GatewaySettings, deps: GatewayDeps)
       settings.onConnectionCountChange?.(clients.size);
       void (async () => {
         await detachUser(conn);
+        if (conn.userId !== undefined) deps.call?.pageClosed(conn.userId, conn.pageSessionId);
         // During a drain the lease is left to the grace period too: the client resumes on another instance.
         await presence.disconnect(conn.subject, conn.id).catch((error: unknown) => {
           logger.warn({ error: error instanceof Error ? error.name : 'unknown' }, 'presence disconnect failed');

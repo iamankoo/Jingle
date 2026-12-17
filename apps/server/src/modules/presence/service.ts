@@ -11,6 +11,7 @@ import {
   CONNECT_SCRIPT,
   COUNT_SCRIPT,
   DISCONNECT_SCRIPT,
+  PAGE_LIVE_SCRIPT,
   SET_VISIBILITY_SCRIPT,
   SWEEP_SCRIPT,
   WITHDRAW_SCRIPT,
@@ -87,6 +88,8 @@ export interface PresenceService {
   connect(info: ConnectInfo): Promise<ConnectResult>;
   /** Removes a connection; the last one starts the grace period. Returns true when none is left. */
   disconnect(subject: Subject, connectionId: string): Promise<boolean>;
+  /** True while the identity has a live connection opened by that page session (a reload is a new page session). */
+  pageIsLive(userId: number, pageSessionId: string): Promise<boolean>;
   /** Visibility Filter: applies a visibility change to a live lease. */
   setVisibility(userId: number, visibility: Visibility): Promise<{ exists: boolean; changed: boolean; epoch: number }>;
   /** Presence withdrawal with no notification (account deletion). */
@@ -183,6 +186,11 @@ export function createPresenceService(
         [connectionId, settings.graceMs, id, now()],
       );
       return result === 1;
+    },
+    async pageIsLive(userId, pageSessionId) {
+      return (
+        (await ephemeral.runScript(PAGE_LIVE_SCRIPT, [connectionsByUserKey(String(userId))], [pageSessionId])) === 1
+      );
     },
     async setVisibility(userId, visibility) {
       const id = String(userId);

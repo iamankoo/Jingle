@@ -1,18 +1,35 @@
 /** The gateway's Phase 7 handlers (signaling, call controls, chat), shared by the gateway role and the tests. */
 import type { DurableStore } from '../../infra/durable/durable-store.js';
+import type { PresenceService } from '../../modules/presence/index.js';
 import type { ComposedServices } from '../compose.js';
 import type { CallHandlers, CallQualityReport } from './gateway.js';
 
 export function callHandlers(
   services: ComposedServices,
   durable: DurableStore,
-  options: { readonly onQuality?: (report: CallQualityReport) => void } = {},
+  options: {
+    readonly onQuality?: (report: CallQualityReport) => void;
+    /** The presence service this gateway uses (its grace period decides how long a closed page may come back). */
+    readonly presence?: Pick<PresenceService, 'settings' | 'pageIsLive'>;
+  } = {},
 ): CallHandlers {
   return {
     signal: (userId, kind, callId, payload) => services.orchestrator.relaySignal(userId, kind, callId, payload),
-    async connected(userId, callId, key) {
+    async connected(userId, callId, key, pageSessionId) {
       const r = await services.orchestrator.markConnected(userId, callId, key);
-      return r.result === 'ok';
+      if (r.result !== 'ok') return false;
+      await services.orchestrator.bindPage(userId, callId, pageSessionId);
+      return true;
+    },
+    pageClosed(userId, pageSessionId) {
+      const presence = options.presence ?? services.presence;
+      const wait = presence.settings.graceMs + 1000;
+      const timer = setTimeout(() => {
+        void services.orchestrator
+          .endIfPageGone(userId, pageSessionId, () => presence.pageIsLive(userId, pageSessionId))
+          .catch(() => undefined); // the presence sweep and the liveness backstop remain
+      }, wait);
+      timer.unref();
     },
     async quality(userId, report) {
       // Only a participant of that live call may report, and only the anonymous numbers are kept (as metrics).

@@ -100,6 +100,20 @@ describe('real-time connection manager', () => {
     expect(FakeSocket.instances).toHaveLength(2);
   });
 
+  it('reconnect after a session change replaces the socket at once (no wait for the 30 s re-validation)', () => {
+    const { manager } = make();
+    manager.reconnect(); // nothing wanted yet: no socket
+    expect(FakeSocket.instances).toHaveLength(0);
+    manager.connect();
+    const first = FakeSocket.instances[0]!;
+    first.emit('session.ready', { kind: 'anonymous' });
+    manager.reconnect();
+    expect(FakeSocket.instances).toHaveLength(2);
+    expect(first.readyState).toBe(3);
+    vi.advanceTimersByTime(5000);
+    expect(FakeSocket.instances).toHaveLength(2); // the old socket's close did not schedule a second retry
+  });
+
   it('disconnect stops reconnecting, clears the count and closes the socket', async () => {
     const { manager } = make();
     const counts: (number | null)[] = [];

@@ -194,6 +194,20 @@ export function createRealtimeManager(options: RealtimeOptions): RealtimeConnect
       refreshCount();
       open();
     },
+    reconnect() {
+      if (!wanted) return;
+      clearTimeout(retryTimer);
+      retryTimer = undefined;
+      clearInterval(beatTimer);
+      const old = socket;
+      socket = null;
+      if (old) {
+        old.onclose = null;
+        old.close(1000);
+      }
+      attempts = 0;
+      open();
+    },
     disconnect() {
       wanted = false;
       clearTimeout(retryTimer);

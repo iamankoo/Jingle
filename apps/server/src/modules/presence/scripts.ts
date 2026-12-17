@@ -50,6 +50,18 @@ return {created, epoch, flap, resumed, visibility}
  * the by-user set (connections of a crashed gateway whose key expired) are removed here.
  * Returns 1 when the identity has no connection left.
  */
+/** KEYS: 1 the user's connection set. ARGV: 1 page-session id. 1 when a live connection record has that page. */
+export const PAGE_LIVE_SCRIPT = `
+for _, id in ipairs(redis.call('SMEMBERS', KEYS[1])) do
+  local raw = redis.call('GET', 'connection:' .. id)
+  if raw then
+    local ok, rec = pcall(cjson.decode, raw)
+    if ok and rec.page == ARGV[1] then return 1 end
+  end
+end
+return 0
+`;
+
 export const DISCONNECT_SCRIPT = `
 redis.call('DEL', KEYS[1])
 redis.call('SREM', KEYS[2], ARGV[1])

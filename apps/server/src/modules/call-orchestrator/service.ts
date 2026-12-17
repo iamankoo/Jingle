@@ -97,6 +97,8 @@ export interface CallDeps {
 
 export const callActiveKey = (matchId: string) => `call:active:${matchId}`;
 export const reservationHintKey = (userId: number) => `match:reservation:user:${userId}`;
+/** The page session that holds a participant's media for a call (set when that page reports `call.connected`). */
+export const callPageKey = (matchId: string, userId: number) => `call:page:${matchId}:${userId}`;
 
 export function createCallOrchestrator(deps: CallDeps) {
   const { durable, ephemeral, bus, logger } = deps;
@@ -275,7 +277,13 @@ export function createCallOrchestrator(deps: CallDeps) {
       if (ended === null) return false;
       deps.metrics?.callEnded(reason);
       try {
-        await ephemeral.del(callActiveKey(matchId), reservationHintKey(ended.low), reservationHintKey(ended.high));
+        await ephemeral.del(
+          callActiveKey(matchId),
+          reservationHintKey(ended.low),
+          reservationHintKey(ended.high),
+          callPageKey(matchId, ended.low),
+          callPageKey(matchId, ended.high),
+        );
       } catch (error) {
         logger.warn({ error: error instanceof Error ? error.name : 'unknown' }, 'call hints not removed'); // TTL bounds them
       }
@@ -363,6 +371,24 @@ export function createCallOrchestrator(deps: CallDeps) {
         } else if (await service.endCall(m.match_id, 'ended')) ended += 1;
       }
       return ended;
+    },
+
+    /** Remembers which page session holds the media of this participant (a reload is a different page session). */
+    async bindPage(userId: number, matchId: string, page: string): Promise<void> {
+      await ephemeral.setWithTtl(callPageKey(matchId, userId), page, RECENT_TTL_MS);
+    },
+
+    /**
+     * The page that held a participant's call has closed. When it is still gone (`stillLive` false: the presence grace
+     * has passed and the page did not resume) the call ends: the media lived in that page and a reload cannot continue it.
+     * Another tab of the same user, or a reload of the page, does not keep the call alive.
+     */
+    async endIfPageGone(userId: number, page: string, stillLive: () => Promise<boolean>): Promise<boolean> {
+      const call = await service.liveCallOf(durable, userId);
+      if (call === null || call.state !== 'active') return false;
+      if ((await ephemeral.get(callPageKey(call.matchId, userId))) !== page) return false;
+      if (await stillLive()) return false;
+      return service.endCall(call.matchId, 'left', userId);
     },
 
     /** The matches of users whose connections are gone (the presence sweep reports them): ended at once. */

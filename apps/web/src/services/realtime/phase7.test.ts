@@ -24,6 +24,7 @@ function fakeRealtime() {
     onlineCount: { subscribe: () => () => undefined },
     connect: () => undefined,
     disconnect: () => undefined,
+    reconnect: () => undefined,
     send: (event, data) => void sent.push(data === undefined ? { event } : { event, data }),
     subscribe: (l) => (listeners.add(l), () => void listeners.delete(l)),
   };

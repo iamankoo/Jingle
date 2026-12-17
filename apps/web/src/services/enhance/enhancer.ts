@@ -5,7 +5,8 @@
  * Everything runs on this device. The only output is ONE processed video track (a canvas capture stream) that the page
  * previews and the peer connection sends, so what you see is what they get. Switching the camera swaps the SOURCE; the
  * processed track, and therefore the sender, never changes. The Adaptive Controller steps the tier down when frames cost too
- * much, down to passthrough, and a lost canvas context falls back to passthrough until it is restored.
+ * much, down to passthrough. If the browser reports a lost canvas context, processing pauses (the peer keeps the last
+ * frame; the camera is not swapped in) and resumes when the browser restores the context.
  */
 import { AdaptiveController, TIER_SETTINGS, type Tier } from './adaptive';
 import { analyse, enhanceFrame, type EnhanceParams } from './pixels';
@@ -56,7 +57,8 @@ export function createEnhancer(source: MediaStreamTrack, initial: EnhancementSet
   };
   forceFor();
 
-  // GPU-context-loss recovery: a lost canvas context falls back to passthrough and is recreated when restored.
+  // Context-loss recovery: while the context is lost nothing can be drawn, so frames pause; the context is recreated when
+  // the browser restores it. This is not a switch to the raw camera (documented limitation, Phases.md Phase 7).
   const onLost = (e: Event) => {
     e.preventDefault?.();
     lost = true;

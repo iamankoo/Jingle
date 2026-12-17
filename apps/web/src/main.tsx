@@ -28,7 +28,11 @@ const realServices = () => {
   const chat = createRealChat({ realtime });
   return {
     ...mocks,
-    api: createHttpApiClient({ fallback: mocks.api, onAccountSwitched: () => mocks.recent.clear() }),
+    api: createHttpApiClient({
+      fallback: mocks.api,
+      onAccountSwitched: () => mocks.recent.clear(),
+      onSessionChanged: () => realtime.reconnect(),
+    }),
     realtime,
     media,
     peer,

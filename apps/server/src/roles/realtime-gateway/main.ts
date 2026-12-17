@@ -73,6 +73,7 @@ await runRole('realtime-gateway', async (deps) => {
         },
       },
       call: callHandlers(services, durable, {
+        presence: services.presence,
         onQuality: (r) => {
           metrics.callPaths.inc({ path: r.path });
           metrics.callConnectSeconds.observe(r.connectMs / 1000);

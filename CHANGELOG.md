@@ -4,6 +4,34 @@ All notable changes to Jingle Mingle. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+### Closure audit of Phases 5, 6 and 7 (2026-12-17; closure awaits owner approval)
+
+Full report: [docs/closure-audit-phases-5-7.md](docs/closure-audit-phases-5-7.md).
+
+#### Fixed
+
+- **A page reload during an active call left the partner in a dead call** (the reloaded page is the same identity, so nothing ended the call). The page that reports `call.connected` is now recorded (`call:page:<call>:<user>`); when it closes and does not return within the presence grace period the call ends (`left` / `peer_left`). Integration tests and a browser test (the partner was told after 12 s).
+- **`identity.test.ts` "no response echoes a password..." flake** (failed in GitHub Actions on 2026-12-13 and once locally): the scan matched `pg_` inside random tokens (3.1% of simulated transcripts, 0% after the fix). Test-only change; real leaks are still caught.
+- Enhancer context-loss comments said "passthrough"; it pauses frames. Corrected and tested.
+
+- **A socket opened before login or registration stayed anonymous for up to 30 s** (until the gateway's periodic re-validation): no presence, notifications, requests or matching in that time. The client now reconnects at once after login, register, logout and a guest name. This is the most likely cause of the intermittent Phase 5 toast test failure (inferred from the mechanism; that test itself never reproduced). Regression test `phase5-session-change.spec.ts`.
+
+#### Verification of the audit fixes (Codespace `jingle-phase4`, real PostgreSQL 16 and Valkey, 2026-12-17 and 18)
+
+- `npm run ci` exit 0 (format, lint, typecheck, boundaries, unit tests 446 passed and 1 skipped, build; the skipped one is the opt-in benchmark); format, lint, typecheck and build each exit 0 on their own; `npm audit` 0 vulnerabilities.
+- Integration `npx vitest run --project integration`: 13 files, **283/283** (includes the reload tests, the OD-17 observation and the capacity baseline).
+- Real-backend Playwright, direct media, all specs (including the UDP blackhole test): **34 passed, 1 skipped** (the TURN-stopped test, which needs relay), run four times; the last run on the final clean files, with no firewall rule left behind (0 `DROP` rules after each run). The first three runs used a copy of `phase6.spec.ts` with temporary logging added for diagnosis; no assertion differed.
+- Forced relay (`ICE_RELAY_ONLY=true`, coturn on the host address) with the TURN-stopped test: **7 passed, 4 skipped by design**; coturn was running again afterwards.
+- Mock Playwright **23/23**.
+- Capacity baseline (one shared Codespace, not a capacity claim): 160 gateway connections held, simultaneous request round trip p50 about 104 ms and p95 about 202 ms, about 56 MiB process growth; 160 users matched exactly once each by three workers in about 10 s (8 matches per second), join to `match.found` p50 about 10.3 s.
+
+#### Added
+
+- Browser tests: ICE restart under a real UDP blackhole (media stopped, restart offer sent, media resumed, call never ended); TURN stopped with relay forced (`connect_timeout`, nobody stuck); reload during a call; canvas context loss and restore; J6 (different languages, matched after the 45-second relaxation, 48 s).
+- `capacity-baseline.test.ts`: 160 gateway connections (request round trip p50 about 105 ms, p95 about 204 ms; about 55 MiB process growth) and 160 users matched exactly once by three workers in about 10 s. A baseline on one shared Codespace, not a capacity claim.
+- `budget.test.ts` (run with `JINGLE_BENCH=true`): pixel-stage cost per tier, tier 3 about 15 to 18 ms at the 95th percentile against a 20 ms budget on the Codespace CPU.
+- A test recording that a second tab of the same identity receives call-scoped signaling (OD-17, owner decision open).
+
 ### Phase 7: WebRTC, Camera Enhancements, Live Chat and Recent Users (implemented and Codespace verified 2026-12-17; Implementation Complete, closure pending; provisional parameters; on branch `phase7-implemented`; GitHub Actions pending)
 
 #### Added

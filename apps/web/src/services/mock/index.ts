@@ -397,6 +397,7 @@ export function createMockServices(options: MockOptions = {}): Services {
       onlineCount,
       connect: () => realtimeStatus.set('connected'),
       disconnect: () => realtimeStatus.set('disconnected'),
+      reconnect: () => undefined,
       send: () => undefined,
       subscribe: () => () => undefined,
     },

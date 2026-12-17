@@ -130,6 +130,12 @@ export interface RealtimeConnectionManager {
   readonly onlineCount: OnlineCountSource;
   connect(): void;
   disconnect(): void;
+  /**
+   * Opens a fresh connection at once when one is wanted. Called when the session changed (login, registration, guest
+   * name, logout): a socket opened under the old cookie stays that identity until the gateway's periodic re-validation
+   * (up to 30 s), during which the person would have no presence, notifications or matching.
+   */
+  reconnect(): void;
   /** Sends a client event on the live socket (Phase 6: match.join, match.cancel, call.end). No-op while disconnected. */
   send(event: string, data?: Record<string, unknown>): void;
   /** Every server event, after the manager has handled its own (counts and notifications). */

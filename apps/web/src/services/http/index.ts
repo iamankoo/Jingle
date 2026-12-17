@@ -46,6 +46,8 @@ export interface HttpApiOptions {
   readonly fetchImpl?: typeof fetch;
   /** Called when the signed-in identity changed (login, register, logout) so in-memory Recent Users can be cleared. */
   readonly onAccountSwitched?: () => void;
+  /** Called after any change of the session cookie's identity (login, register, logout, a guest name), to reconnect the socket. */
+  readonly onSessionChanged?: () => void;
 }
 
 interface WireSession {
@@ -98,6 +100,7 @@ export function createHttpApiClient(options: HttpApiOptions): ApiClient {
     const data = await send<WireSession>(method, path, body);
     if (!data?.identity) throw new ApiError('unavailable', MESSAGES['unavailable'] as string);
     if (data.accountSwitched) options.onAccountSwitched?.();
+    if (data.accountSwitched || path === '/session/guest') options.onSessionChanged?.();
     return {
       ageConfirmed: data.ageConfirmed === true,
       ageBlocked: data.ageBlocked === true,
