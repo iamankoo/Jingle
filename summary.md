@@ -266,3 +266,38 @@ Details, defects found and fixed, and outstanding items: [Phases.md](Phases.md) 
 ### Outstanding
 
 The original logo file is not in the repository (the mark is a vector redraw of the owner's artwork); open decisions OD-03, 07, 09, 12, 21, 22, 23, 25, 32, 33 are provisional in the UI.
+
+### End-of-day housekeeping (2026-12-12)
+
+Updated `summary.md`, `memory.md` and `CHANGELOG.md` (already recorded Phase 2). These edits are uncommitted and wait for the owner's permission. Next step: review Phase 3 and its decisions (OD-02, OD-03, OD-21, plus OD-01 and OD-43 as the owner asked), then wait for the owner.
+
+---
+
+## 2026-12-18 — Phase 5–7 closure audit: handoff
+
+**State:** Phases 5, 6 and 7 are **Implementation Complete, closure pending**. Not formally closed. Phase 8 has not started and must not start until Phases 5–7 are formally closed on `main`.
+
+### Pull request
+- PR #1: https://github.com/iamankoo/Jingle/pull/1 (branch `phase5-7-closure-audit` into `main`).
+- Commit `adb5640`, authored and committed as `iamankoo`, no AI attribution. It includes the Phase 4–7 commits (`main` is still at Phase 3).
+- Do not merge until CI passes and the review is complete. At the last check: UI tests, format/lint/types/build/audit and the secret scan passed; the integration job was still running.
+
+### What the audit fixed
+- Client reconnects its realtime socket right after login, register, logout and guest creation (a pre-login socket stayed anonymous up to 30 s; likely cause of the intermittent Phase 5 toast test; an inference, not proven).
+- A call ends (`peer_left`) if the page holding the media closes and does not return within the presence grace period.
+- `identity.test.ts` password scan false positive (`pg_` inside random tokens) removed.
+- Enhancer context-loss comments corrected. New tests: ICE restart under UDP blackhole, TURN stopped, reload mid-call, canvas context loss, J6 relaxation, session change; capacity baseline (160 users) and opt-in enhancement budget test.
+- Verified in the Codespace (real PostgreSQL 16 and Valkey): `npm run ci` exit 0, integration 283/283, real-backend Playwright 34 passed and 1 skipped, forced relay 7 passed and 4 skipped by design, mock Playwright 23/23. Full report: [docs/closure-audit-phases-5-7.md](docs/closure-audit-phases-5-7.md).
+
+### Owner decisions (approved 2026-12-18)
+1. **OD-17:** the tab that starts the search owns the call; other tabs show "You are in a call in another tab" and receive no call-scoped signaling. **Decided, not built.**
+2. **Recent Users:** references bind to the page session, not only to user and generation counter. **Decided, not built.**
+
+### Closure conditions
+GitHub Actions passes; both decisions recorded in the documentation (done in the audit report §7); provisional parameters (OD-06, OD-07, OD-09, OD-16, OD-23, OD-25, OD-33) documented as provisional; cross-device testing and production TURN validation stay explicitly deferred and unverified; merge only after review and passing checks; formally close Phases 5–7 after the merge.
+
+### Preserved, uncommitted and not in the PR
+`memory.md`, `summary.md`, the regenerated Phase 2 screenshots, `apps/server/src/roles/realtime/outbox-handlers.ts`, `apps/web/e2e-real/phase5.spec.ts`, and the "Phase 5 toast test investigation" notes in `CHANGELOG.md` and `Phases.md`. The audit report §7 edit above is also uncommitted.
+
+### Housekeeping
+Codespace `jingle-phase4` is shut down. Local branch `phase5-7-closure-audit`. No further commit or push without approval.

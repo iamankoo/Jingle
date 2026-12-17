@@ -120,3 +120,15 @@ Numbers are in section 4a. They exist so a regression can be seen; Phase 9 measu
 6. **GitHub Actions:** open a pull request from `phase7-implemented` into `main` (outward-facing; the workflow then runs on it). Not done without approval.
 
 **Not done and not planned inside these phases:** long-run starvation simulation, notification fan-out and heartbeat write-load measurement, real GPU context loss, browsers other than Chromium.
+
+## 7. Owner decisions and closure conditions (recorded 2026-12-18)
+
+**Decisions (approved by the owner):**
+1. **OD-17 multiple tabs:** the tab that starts the search owns the call. Other tabs of the same user show "You are in a call in another tab" and receive no call-scoped signaling. **Status: decided, not yet built** (the observed behaviour in section 1, A4, is unchanged until it is built and tested).
+2. **Recent Users (deviation 7.10):** references are bound to the page session, not only to the user and the generation counter. **Status: decided, not yet built.**
+
+**Provisional parameters (OD-06, OD-07, OD-09, OD-16, OD-23, OD-25, OD-33 and the matching timeouts):** remain provisional launch values, not permanent product decisions; their current values and where they live are in the Phase 6 and Phase 7 records in `Phases.md`.
+
+**Explicitly deferred and unverified:** the cross-device matrix and real-device enhancement frame budgets; production TURN placement and throughput (OD-30) and the OD-08 relay policy; a real GPU context loss; browsers other than Chromium; long-run starvation; notification fan-out and heartbeat write-load measurement (Phase 9); the entry-proxy drain and edge configuration (Phase 9, OD-35).
+
+**Closure conditions:** (1) GitHub Actions passes on pull request 1 (`phase5-7-closure-audit`, commit `adb5640`); (2) both decisions above are recorded in the documentation; (3) the provisional parameters and the deferred items above stay documented; (4) the pull request is merged only after review and passing checks; (5) Phases 5, 6 and 7 are formally closed after the merge, on `main`. Phase 8 does not start before then.
