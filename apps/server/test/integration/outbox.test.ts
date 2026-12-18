@@ -98,10 +98,10 @@ describe('dispatcher', () => {
     const written = await write('agg-1', 1);
     await wakeDispatchers(eventBus);
     await eventually(
-      async () => seen.length,
-      (n) => n === 1,
+      async () => (await statusOf(written.eventId))?.status,
+      (s) => s === 'dispatched',
     );
-    expect(await statusOf(written.eventId)).toMatchObject({ status: 'dispatched' });
+    expect(seen).toHaveLength(1);
     const consumed = await app.query('SELECT 1 FROM platform.consumed_events WHERE event_id = $1', [written.eventId]);
     expect(consumed.rowCount).toBe(1);
     await d.stop();
