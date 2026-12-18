@@ -547,7 +547,7 @@ describe('6.1 atomic dual reservation', () => {
     expect(Object.keys(fa.data!).sort()).toEqual(['callId', 'ice', 'peer', 'role']);
     const wire = JSON.stringify([fa, fb]);
     expect(wire).not.toMatch(/ARIL|user_id|userId/i);
-    expect(wire).not.toContain(String(a.b.userId) + '"');
+    for (const id of [a.b.userId, b.b.userId]) expect(wire).not.toMatch(new RegExp(`"${id}"|:${id}[,}]`));
     expect(await cnt('SELECT count(*)::text AS n FROM matching.match_reservations')).toBe(2);
     expect(await matchesTotal()).toBe(1);
     expect(await searchCount(a.b.userId)).toBe(0);
