@@ -1,6 +1,6 @@
 # WebRTC Signaling and STUN/TURN Media
 
-> **Implementation status: Not implemented.**
+> **Implementation status: Implemented in Phase 7; closure pending.** Ending a call after 30 s of unrecoverable media is not built yet (see section 14 and [Phases.md](../Phases.md)).
 
 ## 1. Overview and Purpose
 

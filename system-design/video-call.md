@@ -1,6 +1,6 @@
 # Video-Call Lifecycle, Controls and Layout
 
-> **Implementation status: Not implemented.**
+> **Implementation status: Implemented in Phases 6 and 7; closure pending.** Single-tab call ownership (OD-17) is not built yet (see section 14 and [Phases.md](../Phases.md)).
 
 ## 1. Overview and Purpose
 

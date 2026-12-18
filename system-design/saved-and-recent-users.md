@@ -1,6 +1,6 @@
 # Saved Users, Recent Users and Connection Requests
 
-> **Implementation status: Saved users and blocks implemented in Phase 4 (2026-12-16), verified in a Codespace (GitHub Actions run pending).** Recent users, presence and notification delivery are not implemented (Phases 5 and 7). Saving needs no consent and sends no notification (DBD-75).
+> **Implementation status: Saved users and blocks (Phase 4), connection requests (Phase 6) and Recent Users (Phase 7) are implemented; closure of Phases 6 and 7 is pending.** Page-session binding of recent-entry references is decided but not built. Saving needs no consent and sends no notification (DBD-75).
 
 ## 1. Overview and Purpose
 

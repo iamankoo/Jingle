@@ -1,6 +1,6 @@
 # Frontend Architecture
 
-> **Implementation status: Not implemented.** No framework or library is selected (OD-31).
+> **Implementation status: this is a design document; what is built so far is recorded in [Phases.md](../Phases.md).**
 
 ## 1. Overview and Purpose
 
@@ -183,4 +183,4 @@ OD-07 (Next UX), OD-33 (media required to queue), OD-17 (multiple tabs), OD-22 (
 
 ## 14. Implementation Status
 
-**Not implemented.**
+See [Phases.md](../Phases.md) for the current implementation status.

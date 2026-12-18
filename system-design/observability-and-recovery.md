@@ -1,6 +1,6 @@
 # Observability, Failure Recovery and Disaster Recovery
 
-> **Implementation status: Not implemented.** No observability tooling is selected (OD-31).
+> **Implementation status: this is a design document; what is built so far is recorded in [Phases.md](../Phases.md).**
 
 ## 1. Overview and Purpose
 
@@ -125,4 +125,4 @@ OD-20 (telemetry retention), OD-27 (SLOs, RPO, RTO), OD-28 (ephemeral durability
 
 ## 14. Implementation Status
 
-**Not implemented.**
+See [Phases.md](../Phases.md) for the current implementation status.

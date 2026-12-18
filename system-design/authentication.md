@@ -1,6 +1,6 @@
 # Authentication and Guest Sessions
 
-> **Implementation status: Not implemented.**
+> **Implementation status: this is a design document; what is built so far is recorded in [Phases.md](../Phases.md).**
 
 ## 1. Overview and Purpose
 
@@ -171,4 +171,4 @@ Decided: OD-02 (DBD-55), OD-03 (DBD-69), OD-21 (DBD-70), and the Phase 3 retry r
 
 ## 14. Implementation Status
 
-**Not implemented.**
+See [Phases.md](../Phases.md) for the current implementation status.

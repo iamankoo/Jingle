@@ -1,6 +1,6 @@
 # Live Chat
 
-> **Implementation status: Not implemented.**
+> **Implementation status: Implemented in Phase 7; closure pending.** Delivery through the reconnect grace period is not built yet (see section 14 and [Phases.md](../Phases.md)).
 
 ## 1. Overview and Purpose
 

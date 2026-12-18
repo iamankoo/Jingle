@@ -4,7 +4,17 @@ All notable changes to Jingle Mingle. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
-### Closure audit of Phases 5, 6 and 7 (2026-12-17; closure awaits owner approval)
+### Closure work (2026-12-18)
+
+- Owner decisions D1 to D9 recorded (closure audit, section 8). Pull request 1 stays open until the remaining work is verified.
+- Fixed two racy integration tests (outbox wake-up status; internal-id check on `match.found`). Pull-request CI (run 50219075490 on `4a05260`) passed; CI on `main` has not run these changes.
+- Documentation status statements corrected.
+
+### Phase 5 toast test investigation (2026-12-17)
+
+- The intermittent failure of the real-backend "saved user comes online" test could not be reproduced (many repeated, throttled and delayed runs); the root cause is unconfirmed. The test now waits for the watcher's `session.ready`, and the worker logs notification skip reasons (counts only) for a visibility switch. See Phases.md Phase 6 section I.
+
+### Closure audit of Phases 5, 6 and 7 (2026-12-17 and 18; closure awaits the remaining work and owner approval)
 
 Full report: [docs/closure-audit-phases-5-7.md](docs/closure-audit-phases-5-7.md).
 
@@ -14,7 +24,7 @@ Full report: [docs/closure-audit-phases-5-7.md](docs/closure-audit-phases-5-7.md
 - **`identity.test.ts` "no response echoes a password..." flake** (failed in GitHub Actions on 2026-12-13 and once locally): the scan matched `pg_` inside random tokens (3.1% of simulated transcripts, 0% after the fix). Test-only change; real leaks are still caught.
 - Enhancer context-loss comments said "passthrough"; it pauses frames. Corrected and tested.
 
-- **A socket opened before login or registration stayed anonymous for up to 30 s** (until the gateway's periodic re-validation): no presence, notifications, requests or matching in that time. The client now reconnects at once after login, register, logout and a guest name. This is the most likely cause of the intermittent Phase 5 toast test failure (inferred from the mechanism; that test itself never reproduced). Regression test `phase5-session-change.spec.ts`.
+- **A socket opened before login or registration stayed anonymous for up to 30 s** (until the gateway's periodic re-validation): no presence, notifications, requests or matching in that time. The client now reconnects at once after login, register, logout and a guest name. It may explain the intermittent Phase 5 toast test failure, but that is an inference: the test failure was never reproduced and **its root cause is unconfirmed**. Regression test `phase5-session-change.spec.ts`.
 
 #### Verification of the audit fixes (Codespace `jingle-phase4`, real PostgreSQL 16 and Valkey, 2026-12-17 and 18)
 
@@ -30,9 +40,9 @@ Full report: [docs/closure-audit-phases-5-7.md](docs/closure-audit-phases-5-7.md
 - Browser tests: ICE restart under a real UDP blackhole (media stopped, restart offer sent, media resumed, call never ended); TURN stopped with relay forced (`connect_timeout`, nobody stuck); reload during a call; canvas context loss and restore; J6 (different languages, matched after the 45-second relaxation, 48 s).
 - `capacity-baseline.test.ts`: 160 gateway connections (request round trip p50 about 105 ms, p95 about 204 ms; about 55 MiB process growth) and 160 users matched exactly once by three workers in about 10 s. A baseline on one shared Codespace, not a capacity claim.
 - `budget.test.ts` (run with `JINGLE_BENCH=true`): pixel-stage cost per tier, tier 3 about 15 to 18 ms at the 95th percentile against a 20 ms budget on the Codespace CPU.
-- A test recording that a second tab of the same identity receives call-scoped signaling (OD-17, owner decision open).
+- A test recording that a second tab of the same identity receives call-scoped signaling (OD-17, open at the time; decided 2026-12-18, not yet built).
 
-### Phase 7: WebRTC, Camera Enhancements, Live Chat and Recent Users (implemented and Codespace verified 2026-12-17; Implementation Complete, closure pending; provisional parameters; on branch `phase7-implemented`; GitHub Actions pending)
+### Phase 7: WebRTC, Camera Enhancements, Live Chat and Recent Users (implemented and Codespace verified 2026-12-17; Implementation Complete, closure pending; provisional parameters; committed on branch `phase7-implemented`; as of 2026-12-17 GitHub Actions had not run; on 2026-12-18 GitHub Actions run 50219075490 on commit `4a05260` passed for pull request 1; this is pull-request CI, not CI on `main`)
 
 #### Added
 
@@ -50,7 +60,7 @@ Full report: [docs/closure-audit-phases-5-7.md](docs/closure-audit-phases-5-7.md
 
 - Enhancement frame budgets on real devices and the cross-device and cross-browser matrix; ICE restart after a real network change and canvas-context loss in a browser; TURN throughput and a separate TURN host; reconnect resume of a call after a reload; server-side Recent Users references are bound to the user, not a page-session id. See Phases.md Phase 7 section I. The Phase 5 toast test issue stays open, root cause unconfirmed.
 
-### Phase 6: Matchmaking, Call Reservation and Connection Requests (completed, Codespace verified 2026-12-17; interim parameters provisional; not committed; GitHub Actions pending)
+### Phase 6: Matchmaking, Call Reservation and Connection Requests (implemented, closure pending; Codespace verified 2026-12-17; interim parameters provisional; GitHub Actions passed later on pull request 1, not yet on `main`)
 
 #### Added
 
@@ -72,7 +82,7 @@ Full report: [docs/closure-audit-phases-5-7.md](docs/closure-audit-phases-5-7.md
 - Provisional owner decisions OD-06, OD-16, OD-25, OD-33 and the DBD-74 revisit (DBD-78, DBD-79); gender and geography scoring is neutral while own attributes are not collected.
 - No load measurement; reconnect resume of a reserved call and requeue after Next are Phase 7; see Phases.md Phase 6 section I.
 
-### Phase 5: Real-Time Infrastructure, Presence and Notifications (completed, Codespace verified 2026-12-17: integration 215/215, real-backend Playwright 17/17 three times, mock Playwright 23/23, `npm run ci` and `npm audit` clean; GitHub Actions pending)
+### Phase 5: Real-Time Infrastructure, Presence and Notifications (implemented, closure pending; Codespace verified 2026-12-17: integration 215/215, real-backend Playwright 17/17 three times, mock Playwright 23/23, `npm run ci` and `npm audit` clean; GitHub Actions passed later on pull request 1, not yet on `main`)
 
 #### Added
 
@@ -94,7 +104,7 @@ Full report: [docs/closure-audit-phases-5-7.md](docs/closure-audit-phases-5-7.md
 - Production Valkey ACLs must allow `~social:*` and `+@scripting`; documented in valkey-design.md and the deployment document, no production change made.
 - Entry-proxy configuration for `/ws` is Phase 9 (OD-35). Notifications are best effort. No load test of connection capacity.
 
-### Phase 4: User Profiles, Preferences, Social Graph and Account Lifecycle (completed, Codespace verified 2026-12-16, closed by the owner 2026-12-17: integration 170/170, real-backend Playwright 13/13, mock Playwright 23/23; GitHub Actions run pending)
+### Phase 4: User Profiles, Preferences, Social Graph and Account Lifecycle (completed, Codespace verified 2026-12-16, closed by the owner 2026-12-17: integration 170/170, real-backend Playwright 13/13, mock Playwright 23/23; as of 2026-12-17 GitHub Actions had not run; it passed on 2026-12-18 in pull request 1, not yet on `main`)
 
 #### Added
 

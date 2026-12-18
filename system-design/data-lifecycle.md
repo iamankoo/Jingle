@@ -1,6 +1,6 @@
 # Data Lifecycle: Storage Boundaries, Retention and Deletion
 
-> **Implementation status: Account deletion, 30-day recovery and purge implemented in Phase 4 (2026-12-16), verified in a Codespace (GitHub Actions run pending).** Retention sweeps for other data and the end-to-end deletion audit remain Phase 9 (DBD-76).
+> **Implementation status: Account deletion, 30-day recovery and purge implemented in Phase 4 (2026-12-16), verified in a Codespace (GitHub Actions passed later, on pull request 1).** Retention sweeps for other data and the end-to-end deletion audit remain Phase 9 (DBD-76).
 >
 > **Revised 2026-12-11 for G3. G3 was approved by the owner on 2026-12-11, with the mandatory review corrections incorporated** ([../database-decisions.md §4.1](../database-decisions.md#41-mandatory-g3-review-corrections)). This document now maps every data item to the concrete PostgreSQL tables and Valkey keys of the G3 design: [../database-design.md](../database-design.md), [../postgresql-schema.md](../postgresql-schema.md), [../valkey-design.md](../valkey-design.md) and [../database-decisions.md](../database-decisions.md). Retention **periods** remain open (OD-20). Only the owner's decisions recorded in [../database-decisions.md](../database-decisions.md) close open decisions.
 
@@ -270,4 +270,4 @@ OD-03 (username carry-over), OD-04, OD-05, OD-06, OD-09, OD-10, OD-11, OD-19, OD
 
 ## 14. Implementation Status
 
-**Not implemented.**
+See [Phases.md](../Phases.md) for the current implementation status.

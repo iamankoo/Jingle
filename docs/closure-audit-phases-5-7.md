@@ -21,8 +21,8 @@ plan** (the roadmap itself assigns it to a later phase).
 | A6 | Browser test for J6 (preferences relax after 45 s) did not exist; only an integration test that forces the relaxation. | Phase 6 section D | **Fixed in this audit**: `phase6-relaxation.spec.ts` (English and French speakers with no shared keyword are not matched for 20 s, `match.relaxed` is delivered, the pair forms after about 48 s). |
 | A7 | Browser tests for an ICE restart after an interruption and for TURN unavailable did not exist (unit tests with fakes only). | Phase 7 section D | **Fixed in this audit**: UDP on loopback was blackholed for about 12 s with the firewall: media stopped (checked), the offerer sent a restart offer, media resumed, the call was never ended (`phase7-faults.spec.ts`). With relay forced and coturn stopped, the call ended with `connect_timeout` after about 37 s and nobody was left stuck. |
 | A8 | Status text in `Phases.md` was stale (Phase 6 said "not committed or pushed"; Phases 5 and 6 said "Completed" before this audit). | docs | **Fixed in this audit.** |
-| A9 | GitHub Actions has never run for Phases 4 to 7: the workflow runs on pushes to `main` and on pull requests only. The last run on `main` (Phase 3 docs commit) failed on A1. | CI | **Not verified here**: needs an owner-approved pull request (section 6). |
-| A10 | **A socket opened before login or registration stayed an anonymous connection for up to 30 s** (until the gateway's periodic re-validation), so the person had no presence, notifications, requests or matching in that time. Browser frames showed it: the page's socket reported `session.ready kind=anonymous` and only after the 30-second tick `session.revoked` then `session.ready kind=registered`. A request test (Phase 6) that was added next to the new J6 test failed 3 of 3 runs for exactly this reason (the target never became available within its 25-second retry window). This is the most likely cause of the intermittent Phase 5 "saved user comes online" toast failure (1 of 6 runs), which depends on the same timing. | Phase 5 task 5.7 (client integration), client comment "identity changes need no extra wiring" | **Fixed in this audit**: the client reconnects at once after login, register, logout and a guest name (`reconnect()`, called from the HTTP client's `onSessionChanged`). New browser test `phase5-session-change.spec.ts` (registered within about 1 s; logout gives anonymous); the request test now passes in 2.2 s (was 10 to 25 s); unit test for `reconnect`. The toast test itself was never reproduced, so its cause stays an inference from this mechanism: it is not asserted as proven. |
+| A9 | As of 2026-12-17, GitHub Actions had never run for Phases 4 to 7: the workflow runs on pushes to `main` and on pull requests only. The last run on `main` (Phase 3 docs commit) failed on A1. | CI | **Not verified here**: needs an owner-approved pull request (section 6). |
+| A10 | **A socket opened before login or registration stayed an anonymous connection for up to 30 s** (until the gateway's periodic re-validation), so the person had no presence, notifications, requests or matching in that time. Browser frames showed it: the page's socket reported `session.ready kind=anonymous` and only after the 30-second tick `session.revoked` then `session.ready kind=registered`. A request test (Phase 6) that was added next to the new J6 test failed 3 of 3 runs for exactly this reason (the target never became available within its 25-second retry window). This may explain the intermittent Phase 5 "saved user comes online" toast failure (1 of 6 runs), which depends on similar timing. | Phase 5 task 5.7 (client integration), client comment "identity changes need no extra wiring" | **Fixed in this audit**: the client reconnects at once after login, register, logout and a guest name (`reconnect()`, called from the HTTP client's `onSessionChanged`). New browser test `phase5-session-change.spec.ts` (registered within about 1 s; logout gives anonymous); the request test now passes in 2.2 s (was 10 to 25 s); unit test for `reconnect`. The toast test itself was never reproduced, so its cause stays an inference from this mechanism: it is not asserted as proven. |
 
 ## 2. Phase 5: realtime gateway, presence, notifications
 
@@ -33,7 +33,7 @@ plan** (the roadmap itself assigns it to a later phase).
 | 5.3 Heartbeats, grace, resync, draining | `phase5.test.ts` lease expiry, grace resume, resync, drain; Phase 7 reload and resume tests | Verified |
 | 5.4 Presence (leases, epochs, debounce, Invisible filter, uniform availability) | `phase5.test.ts` parity tests (Invisible versus offline: same shape, timing class), flapping | Verified |
 | 5.5 Online counter (distinct identities, multi-tab counts once, production guard) | `phase5.test.ts` (second tab keeps the lease, recount); config guard test | Verified |
-| 5.6 Notifications (watcher index, dedup key, cooldown, re-check, recovery window, ack) | `phase5.test.ts`; real-backend e2e "saved user comes online" | Verified; the intermittent browser failure is explained by A10 (fixed), not reproduced itself |
+| 5.6 Notifications (watcher index, dedup key, cooldown, re-check, recovery window, ack) | `phase5.test.ts`; real-backend e2e "saved user comes online" | Verified; the one intermittent browser failure was not reproduced and **its root cause is unconfirmed** (A10 is a possible explanation) |
 | 5.7 Client integration (one connection per page session, backoff, resync, counter, notification UI, multi-tab per OD-17) | e2e and unit tests | Verified, except multi-tab behaviour: **Open decision (OD-17)**; A10 fixed here (the socket now follows a session change at once) |
 | 5.8 Enforcement and observability (`session.revoked`, `account.deletion_requested`; deliberately no `block.created` presence handler, owner decision 2026-12-17) | tests for each consumer; block enforced at dispatch, fail-closed | Verified |
 | 5.9 WebSocket edge path bypasses EdgeFlow; EdgeFlow restart closes no socket | Playwright test restarts the EdgeFlow container with a live socket | Verified locally. Entry-proxy configuration and drain integration: **Deferred by plan (Phase 9, OD-35)** |
@@ -109,19 +109,19 @@ Numbers are in section 4a. They exist so a regression can be seen; Phase 9 measu
 | D Cross-device manual (phone, tablet, laptop, desktop, common browsers) | not run | **Not verified here (needs the owner's devices)** |
 | D Performance: enhancement frame budget per tier on low, mid, high devices; TURN throughput | pixel-stage cost on this Codespace CPU measured (tier 3 p95 about 18 ms against a 20 ms budget: tight on a shared virtual CPU); **no reference devices, no TURN throughput** | Partly measured |
 
-## 6. What closing needs
+## 6. What closing needed (as recorded 2026-12-17; since decided, see sections 7 and 8)
 
 **Needs an owner decision (the build follows):**
 1. **OD-17 multiple tabs.** Recommended: the page session that starts the search or accepts the request owns the call; call-scoped events go only to it; other tabs of the same user show "You are in a call in another tab" (read-only). Without a decision, 5.2/5.7 stay open.
 2. **Deviation 7.10:** accept the viewer-plus-generation binding of Recent Users references, or require page-session binding.
-3. **Phase 5 toast test:** its most likely cause is A10 (a socket stuck anonymous after login for up to 30 s), now fixed and covered by a regression test. The toast test itself never failed again, so the link is an inference from the mechanism and from the equivalent request test, not a reproduction. Close Phase 5 on that basis, or keep it open until the test has run many more times in CI.
+3. **Phase 5 toast test:** its root cause is unconfirmed. A10 (a socket stuck anonymous after login for up to 30 s) is a possible explanation; A10 itself is fixed and covered by a regression test. The toast test itself never failed again, so the link is an inference from the mechanism and from the equivalent request test, not a reproduction. Close Phase 5 on that basis, or keep it open until the test has run many more times in CI.
 4. **Provisional parameters** (OD-06, OD-16, OD-25, OD-33, OD-07, OD-09, OD-23): accept as launch-provisional defaults, or decide now.
 5. **Not verifiable here:** the cross-device matrix and device frame budgets (needs the owner's devices), and TURN production placement (OD-30). Accept as launch gates, or run them first.
 6. **GitHub Actions:** open a pull request from `phase7-implemented` into `main` (outward-facing; the workflow then runs on it). Not done without approval.
 
 **Not done and not planned inside these phases:** long-run starvation simulation, notification fan-out and heartbeat write-load measurement, real GPU context loss, browsers other than Chromium.
 
-## 7. Owner decisions and closure conditions (recorded 2026-12-18)
+## 7. Owner decisions and closure conditions (first round, 2026-12-18; closure conditions superseded by section 8)
 
 **Decisions (approved by the owner):**
 1. **OD-17 multiple tabs:** the tab that starts the search owns the call. Other tabs of the same user show "You are in a call in another tab" and receive no call-scoped signaling. **Status: decided, not yet built** (the observed behaviour in section 1, A4, is unchanged until it is built and tested).
@@ -132,3 +132,47 @@ Numbers are in section 4a. They exist so a regression can be seen; Phase 9 measu
 **Explicitly deferred and unverified:** the cross-device matrix and real-device enhancement frame budgets; production TURN placement and throughput (OD-30) and the OD-08 relay policy; a real GPU context loss; browsers other than Chromium; long-run starvation; notification fan-out and heartbeat write-load measurement (Phase 9); the entry-proxy drain and edge configuration (Phase 9, OD-35).
 
 **Closure conditions:** (1) GitHub Actions passes on pull request 1 (`phase5-7-closure-audit`, commit `adb5640`); (2) both decisions above are recorded in the documentation; (3) the provisional parameters and the deferred items above stay documented; (4) the pull request is merged only after review and passing checks; (5) Phases 5, 6 and 7 are formally closed after the merge, on `main`. Phase 8 does not start before then.
+
+## 8. Owner decisions of 2026-12-18 (second round) and remaining work
+
+This section supersedes sections 6 and 7 where they differ. In particular, pull request 1 is **not** merged, and Phases 5 to 7
+are not closed, until the remaining work is finished and verified. Phase 8 does not start before then.
+
+GitHub Actions passed all four checks on `4a05260` (run 50219075490), which resolves A9 for the pull request.
+
+| # | Decision | Built |
+|---|---|---|
+| D1 | Keep pull request 1 open; merge only after the remaining work and a final verification. | n/a |
+| D2 | A connection request's call is owned by the tab that **sent** the request. If that tab has closed before acceptance, the response is a generic `unavailable`: no call starts and ownership is not transferred. On the receiving side, the tab that clicks Accept owns that participant's call. Same ownership model as OD-17 (the searching tab owns the call). | No |
+| D3 | If the owner tab closes while searching, the search is cancelled. Search ownership is not transferred to another tab. | No |
+| D4 | Logging out ends only the search or call owned by the revoked session, for unmatched searches as well as active calls. Other sessions of the same identity are unaffected. | No |
+| D5 | A call whose media cannot recover ends after 30 seconds. | No |
+| D6 | Chat sent while the partner is disconnected stays ephemeral through the reconnect grace period and is delivered on reconnection; it is never stored permanently. If delivery becomes impossible it is marked failed and can be retried. | No |
+| D7 | On canvas context loss, send the raw camera at once and restore enhancement when the canvas recovers. | No |
+| D8 | OD-06, OD-07, OD-09, OD-16, OD-23, OD-25 and OD-33 values remain provisional launch values, configurable and documented. They are to become configurable, with documented defaults and validation, as bounded work in step 7. The scope is those provisional launch values; other internal constants are not exposed. | Partly: several are code constants |
+| D9 | Basic device and browser validation is required for closure. Production TURN and the IP-exposure policy are launch gates. GPU or face-aware enhancement is not required. | No |
+
+Recent Users references are bound to the page session (decided earlier, section 7). Not built.
+
+**Findings from the second read-only audit (code reading; not yet reproduced):**
+
+1. The web client never sends `match.state`, so a `match.found` or `call.ended` missed during a reconnect is not recovered.
+2. ICE restart is attempted only on a connection-state change, and nothing gives up (D5).
+3. A chat message to a briefly disconnected partner is acknowledged as sent and dropped (D6).
+4. A lost canvas context pauses the outgoing video (D7).
+5. `reconcileHints` has no production caller; stale hints expire by TTL.
+6. The outbox dispatcher ignores a wake-up hint that arrives during a pass; polling covers it.
+
+**Remaining steps, in order:** (1) documentation and repository cleanup; (2) state recovery after a reconnect; (3) tab
+ownership; (4) Recent Users page-session binding; (5) media recovery; (6) chat grace delivery and camera fallback;
+(7) outbox wake-up, hint cleanup and the bounded configuration work of D8; (8) starvation simulation, fan-out, heartbeat load and a real Valkey restart; (9) Firefox,
+Chromium and physical-device checks; (10) final audit, full regression, CI on `main` and owner approval.
+
+The questions that were open before step 3 (the closed sending tab, the accepting tab, unmatched searches under D4, and
+configurability under D8) were answered by the owner on 2026-12-18 and are part of D2, D3, D4 and D8 above.
+
+**Status words in sections 2, 3 and 5:** they record what was verified on 2026-12-17. Where this section lists a gap, this
+section applies: 5.2, 5.3 and 5.7; 6.8 to 6.11; 7.1, 7.3, 7.8, 7.9 and 7.10. The root cause of the toast failure is **unconfirmed**.
+
+**Still unverified or not available:** production TURN (OD-30), the IP-exposure policy (OD-08), a production Valkey ACL
+(documented only) and physical-device validation.

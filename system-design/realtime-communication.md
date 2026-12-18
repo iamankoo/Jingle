@@ -1,6 +1,6 @@
 # Real-Time Communication (WebSocket)
 
-> **Implementation status: Partially implemented in Phase 5** (handshake, registry, heartbeats, grace and resume, `session.*`, `presence.count`, `notification.*`, delivery across instances, rate limits, drain). Match, signaling and chat events arrive in Phases 6 and 7; they currently get a generic `error` reply. The WebSocket goes straight to the gateway and never through EdgeFlow; locally the Vite `/ws` proxy stands in for the entry proxy (OD-35, Phase 9). Close codes: 4401 session revoked or expired, 4408 idle, 1008 rate limited, 1009 oversized, 1012 draining.
+> **Implementation status: Implemented in Phases 5 to 7; closure pending.** Routing call-scoped events to the owning tab only (OD-17) is not built yet (see [Phases.md](../Phases.md)).
 
 ## 1. Overview and Purpose
 
@@ -181,4 +181,4 @@ OD-17 (multiple tabs), OD-28 (ephemeral durability), OD-31 (technology).
 
 ## 14. Implementation Status
 
-**Not implemented.**
+See [Phases.md](../Phases.md) for the current implementation status.

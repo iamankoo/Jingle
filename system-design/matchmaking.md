@@ -1,6 +1,6 @@
 # Matchmaking
 
-> **Implementation status: Not implemented.**
+> **Implementation status: Implemented in Phase 6; closure pending.** Tab ownership of searches is not built yet (see section 14 and [Phases.md](../Phases.md)).
 
 ## 1. Overview and Purpose
 
@@ -241,7 +241,7 @@ OD-04, OD-05, OD-06, OD-07, OD-11, OD-25, OD-28, OD-32.
 
 - **Where:** `modules/matchmaking` (admission `match.join` / `match.cancel`, Valkey queue store, scoring and the gender window, worker pass, relaxation, liveness sweep, reconcile), `modules/call-orchestrator` (the atomic reservation, call end, sweeps), gateway routing in `roles/realtime-gateway`, loops in `roles/workers`, enforcement consumers in `roles/realtime/matching-handlers.ts`.
 - **As designed:** participant state derived from rows; reservation in one PostgreSQL transaction under the participation locks with hard constraints (accounts, block in both directions, sanction, existing reservation) re-read there; the unique index on `match_reservations.user_id` as the final guard; oldest-first workers with bounded candidate generation (keyword and language indexes plus the oldest entries); mutual score with keyword dominance; one relaxation step at 45 s by compare-and-set on `row_version`, announced once with `match.relaxed`; a pair is tier-eligible only if both sides accept; Valkey rebuilt from PostgreSQL after a reset.
-- **Interim, provisional (owner decisions pending):** weights (keyword 1000, language 100, geography 200, gender 100, wait up to 100 over 5 minutes, relaxed factor 0.4); a shared keyword is a ranking factor, not a requirement (OD-06); gender window N = 20 (OD-06); rematch cooldown 5 minutes (OD-06); a failed connection requeues with the original `enqueued_at` and there is no maximum queue time (OD-06); connect timeout 30 s, liveness 60 s.
+- **Interim, provisional launch values (kept provisional by the owner, 2026-12-18):** weights (keyword 1000, language 100, geography 200, gender 100, wait up to 100 over 5 minutes, relaxed factor 0.4); a shared keyword is a ranking factor, not a requirement (OD-06); gender window N = 20 (OD-06); rematch cooldown 5 minutes (OD-06); a failed connection requeues with the original `enqueued_at` and there is no maximum queue time (OD-06); connect timeout 30 s, liveness 60 s.
 - **Inert until own attributes exist (DBD-74, OD-04, OD-05, OD-25):** a candidate's gender and location are unknown, so the gender and geography factors are neutral and never exclude; languages are matched by treating each user's selected languages as spoken and wanted. The scoring code already reads optional own attributes, so collecting them later needs no redesign.
 - **Not done here:** keyword moderation list (hook `isKeywordBlocked`, empty by default; Phase 8), requeue after Next (OD-07, Phase 7), media-permission precondition (OD-33, enforced on the client only).
 - **Evidence:** see Phases.md Phase 6 section I.

@@ -1,6 +1,6 @@
 # Open Architectural Decisions
 
-> **Implementation status: Not implemented.**
+> **Implementation status: this is a design document; what is built so far is recorded in [Phases.md](../Phases.md).**
 
 ## 1. Overview and Purpose
 
@@ -61,7 +61,7 @@ The register below.
 
 ## 14. Implementation Status
 
-**Not implemented.**
+See [Phases.md](../Phases.md) for the current implementation status.
 
 ---
 
@@ -118,6 +118,7 @@ The register below.
 - **Affects:** [matchmaking.md](matchmaking.md), [user-profile.md](user-profile.md), [security.md](security.md).
 
 #### OD-06 — Matchmaking scoring and relaxation parameters
+- **Owner decision (2026-12-18):** current values stay provisional launch values. Those provisional values are to become configurable, with documented defaults and validation (closure step 7, bounded to those values; not yet built).
 
 - **Question:**
   - What are the score weights for keywords, gender deficit, language and geography?
@@ -138,6 +139,7 @@ The register below.
 - **Affects:** [matchmaking.md](matchmaking.md), [reporting-and-moderation.md](reporting-and-moderation.md).
 
 #### OD-25 — Geographic reference data
+- **Owner decision (2026-12-18):** current values stay provisional launch values. Those provisional values are to become configurable, with documented defaults and validation (closure step 7, bounded to those values; not yet built).
 
 - **Question:** Which continent model is used (how many continents, how transcontinental countries are assigned)? What is the authoritative country list, and how are disputed territories handled? Who maintains it?
 - **Affects:** [matchmaking.md](matchmaking.md), [frontend-architecture.md](frontend-architecture.md).
@@ -145,7 +147,8 @@ The register below.
 ### Calls and media
 
 #### OD-07 — `Next` and connection-termination semantics
-- **Phase 7 provisional implementation (2026-12-17), not a decision:** Next ends the call with reason `next`; the user who pressed it searches again with the same preferences (sent from the client after the server confirms the end); the partner sees "partner left" and is not requeued; no confirmation step, no minimum duration; Next is disabled while still searching but allowed while a call is connecting; End Call and Next differ only in whether this side searches again; the previous partner is excluded only by the OD-06 rematch cooldown. Awaiting the owner.
+- **Owner decision (2026-12-18):** values stay provisional launch values. A call whose media cannot recover ends after 30 seconds (not yet built). Those provisional values are to become configurable, with documented defaults and validation (closure step 7, bounded to those values; not yet built).
+- **Phase 7 provisional implementation (2026-12-17), not a decision:** Next ends the call with reason `next`; the user who pressed it searches again with the same preferences (sent from the client after the server confirms the end); the partner sees "partner left" and is not requeued; no confirmation step, no minimum duration; Next is disabled while still searching but allowed while a call is connecting; End Call and Next differ only in whether this side searches again; the previous partner is excluded only by the OD-06 rematch cooldown. On 2026-12-18 the owner kept the values provisional (above).
 
 - **Question:** Required by section 3.5 as an interaction specification.
   - When user A presses Next, does A re-enter the queue automatically with the same preferences?
@@ -158,6 +161,7 @@ The register below.
 - **Affects:** [video-call.md](video-call.md), [matchmaking.md](matchmaking.md), [frontend-architecture.md](frontend-architecture.md).
 
 #### OD-08 — IP address exposure in peer-to-peer media
+- **Owner decision (2026-12-18):** a launch gate, not a condition for closing Phases 5 to 7.
 
 - **Question:** Direct peer-to-peer media reveals each participant's network address to a stranger. Options:
   - (a) Allow direct P2P, which follows the requirement literally and is the cheapest.
@@ -168,13 +172,15 @@ The register below.
 - **Affects:** [webrtc-and-media.md](webrtc-and-media.md), [security.md](security.md), [deployment-and-scalability.md](deployment-and-scalability.md).
 
 #### OD-23 — Camera enhancement techniques, device tiers and defaults
-- **Phase 7 provisional implementation (2026-12-17), not a decision:** classical on-device techniques only (no detection model); four tiers 3 to 0 with the budgets in `apps/web/src/services/enhance/adaptive.ts`; defaults are the existing profile settings (on, intensity 50, beauty mode off, beauty mode = stronger smoothing of the same kind); the local preview shows the processed image. Awaiting the owner; device budgets are unmeasured.
+- **Owner decision (2026-12-18):** values stay provisional launch values; GPU or face-aware processing is not required for closure; on canvas context loss the raw camera is sent until recovery (not yet built). Those provisional values are to become configurable, with documented defaults and validation (closure step 7, bounded to those values; not yet built).
+- **Phase 7 provisional implementation (2026-12-17), not a decision:** classical on-device techniques only (no detection model); four tiers 3 to 0 with the budgets in `apps/web/src/services/enhance/adaptive.ts`; defaults are the existing profile settings (on, intensity 50, beauty mode off, beauty mode = stronger smoothing of the same kind); the local preview shows the processed image. On 2026-12-18 the owner kept the values provisional (above); device budgets are unmeasured.
 
 - **Question:** Is face-aware smoothing done with an on-device detection model or with classical techniques? What are the device capability tiers and the default intensities? Exactly how does beauty mode differ from Smooth Skin? Does the local preview show the processed image?
 - **Constraint:** any model must run fully on the device. No external AI APIs.
 - **Affects:** [camera-enhancements.md](camera-enhancements.md).
 
 #### OD-33 — Media required to enter matchmaking
+- **Owner decision (2026-12-18):** current values stay provisional launch values. Those provisional values are to become configurable, with documented defaults and validation (closure step 7, bounded to those values; not yet built).
 
 - **Question:** Must both camera and microphone be granted before joining the queue? Can a user join or stay in a call with the camera off (camera on/off is a call control), or join audio-only?
 - **Interim assumption:** both permissions are required to join the queue. Turning the camera off during a call is allowed, because it is a finalized call control.
@@ -189,6 +195,7 @@ The register below.
 ### Chat and safety
 
 #### OD-09 — Chat limits and the abuse-prevention buffer
+- **Owner decision (2026-12-18):** limits stay provisional launch values. Messages for a briefly disconnected partner are held only through the reconnect grace period and delivered on reconnection, never stored permanently; otherwise they are marked failed with retry (not yet built). Those provisional values are to become configurable, with documented defaults and validation (closure step 7, bounded to those values; not yet built).
 - **Phase 7 provisional implementation (2026-12-17), not a decision:** at most 1,000 characters per message and 10 messages per 10 seconds per user; no buffer and no snapshot (as decided). Still open: the real limits.
 
 - **Question:**
@@ -242,6 +249,7 @@ The register below.
 - **Affects:** [presence-and-notifications.md](presence-and-notifications.md), [user-profile.md](user-profile.md).
 
 #### OD-16 — Connection-request parameters and scope
+- **Owner decision (2026-12-18):** current values stay provisional launch values. Those provisional values are to become configurable, with documented defaults and validation (closure step 7, bounded to those values; not yet built).
 
 - **Question:**
   - How long until a request expires?
@@ -255,6 +263,7 @@ The register below.
 - **Affects:** [saved-and-recent-users.md](saved-and-recent-users.md).
 
 #### OD-17 — Multiple tabs and devices per identity
+- **Decided (owner, 2026-12-18), not yet built:** the tab that starts the search, or sends the connection request, owns the call. Other tabs show "You are in a call in another tab" and receive no call-scoped signaling. If the sending tab has closed before acceptance, the response is a generic `unavailable`: no call starts and ownership is not transferred. On the receiving side, the tab that clicks Accept owns that participant's call. Closing the owner tab while searching cancels the search, and search ownership is not transferred. Logging out ends only the search or call owned by the revoked session; other sessions of the same identity are unaffected.
 
 - **Question:** Only one active participation per identity is allowed (AD-06). What should the other tabs or devices show: a read-only state, a "take over here" option, or automatic takeover?
 - **Affects:** [frontend-architecture.md](frontend-architecture.md), [realtime-communication.md](realtime-communication.md).
@@ -365,6 +374,7 @@ The register below.
 - **Affects:** [matchmaking.md](matchmaking.md), [video-call.md](video-call.md), [observability-and-recovery.md](observability-and-recovery.md).
 
 #### OD-30 — Initial deployment topology
+- **Owner decision (2026-12-18):** a launch gate, not a condition for closing Phases 5 to 7.
 
 - **Question:** Single region or multiple regions at launch? Where are TURN servers placed relative to the user population? Are there separate staging and production environments from day one? (Recommended.)
 - **Note (2026-12-11):** the revised [../techstack.md](../techstack.md) proposal (section 3.2) starts public deployment on one VPS, with TURN preferably on a separate host. That is a single point of failure, and it does not meet the launch shape in [deployment-and-scalability.md](deployment-and-scalability.md) §10 and §11.1: at least two instances per runtime role across failure domains, a durable-store replica, and a highly available ephemeral store. Before launch the owner must either provision that shape or explicitly accept the reduced availability, together with OD-27 (targets). The architecture requirements are unchanged until then.
