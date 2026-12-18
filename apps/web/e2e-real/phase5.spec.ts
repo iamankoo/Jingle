@@ -117,6 +117,9 @@ test('an opted-in watcher gets a toast when a saved user goes Online; nothing wh
       void watcherPage.reload();
     }),
   );
+  // The watcher is only reachable once the gateway has subscribed its delivery channel, which happens before `session.ready`.
+  // A notification published earlier is dropped by design (there is no inbox), so wait for readiness, not for the socket's creation.
+  await expect.poll(() => received.some((f) => f.includes('session.ready')), { timeout: 20_000 }).toBe(true);
   await setSwitch(targetPage, /Appear online/, '/v1/profile/visibility');
   await expect(watcherPage.getByText(`${targetName} is online.`)).toBeVisible({ timeout: 15_000 });
   await expect(watcherPage.getByText(`${targetName} is online.`)).toHaveCount(1);

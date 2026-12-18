@@ -53,10 +53,20 @@ export function realtimeOutboxHandlers(deps: RealtimeHandlerDeps): readonly Outb
         if (userId === undefined || (mode !== 'online' && mode !== 'invisible')) return;
         const result = await presence.setVisibility(userId, mode);
         // Switching to Invisible emits nothing: the user simply appears offline.
+        if (mode === 'online' && !(result.exists && result.changed)) {
+          logger.info(
+            { exists: result.exists, changed: result.changed },
+            'visibility switch to online: no transition to announce',
+          );
+        }
         if (result.exists && result.changed && mode === 'online') {
           // Invisible → Online while connected: a new epoch, so watchers may be told (eligibility is re-checked).
           const outcome = await notifications.onUserOnline(userId, result.epoch);
-          logger.debug({ delivered: outcome.delivered }, 'visibility switch to online dispatched');
+          // Skip reasons are counts only (no identity). They make a missing notification diagnosable after the fact.
+          logger.info(
+            { delivered: outcome.delivered, skipped: outcome.skipped },
+            'visibility switch to online dispatched',
+          );
         }
       },
     },
