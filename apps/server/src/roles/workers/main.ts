@@ -28,6 +28,7 @@ import { CHANNELS } from '../../infra/bus/event-bus.js';
 import { closeServer, Readiness, runRole, startOpsServer } from '../runtime.js';
 import { tunablesOf } from '../tunables.js';
 import { releaseGoneUsers } from './gone-users.js';
+import { createRebuildGuard } from './rebuild-guard.js';
 
 const ARIL_CHECK_INTERVAL_MS = 5_000;
 const EPOCH_CHECK_INTERVAL_MS = 10_000;
@@ -197,9 +198,12 @@ await runRole('workers', async (deps) => {
       logger.error({ error: errorClass(error) }, 'relaxation pass failed');
     }
   });
+  const presenceTrusted = createRebuildGuard(ephemeral);
   const matchSweeps = every(MATCH_SWEEP_INTERVAL_MS, async () => {
     try {
       await services.orchestrator.sweepConnectTimeouts();
+      // Everything below treats a missing presence entry as "gone", which a just-restarted store cannot support.
+      if (!(await presenceTrusted())) return;
       await services.orchestrator.sweepLiveness(isConnected);
       // A search lives only while the tab that owns it does (OD-17), even if the user has other tabs open.
       await services.matchmaking.sweepLiveness((userId, page) =>

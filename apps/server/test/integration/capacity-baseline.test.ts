@@ -602,3 +602,139 @@ describe('capacity baseline', () => {
     },
   );
 });
+
+// ----------------------------------------------------------------------------------------- starvation (closure step 8)
+
+/** A small seeded generator, so that a failing run can be repeated. */
+function seeded(seed: number): () => number {
+  let s = seed;
+  return () => {
+    s = (s * 48_271) % 2_147_483_647;
+    return s / 2_147_483_647;
+  };
+}
+
+const rowsOf = async <T extends Record<string, unknown>>(sql: string): Promise<T[]> => (await owner.query<T>(sql)).rows;
+const queuedIds = async (): Promise<number[]> =>
+  (await rowsOf<{ id: string }>('SELECT user_id::text AS id FROM matching.match_searches')).map((r) => Number(r.id));
+const pairKey = (a: number, b: number) => (a < b ? `${a}:${b}` : `${b}:${a}`);
+
+async function passesUntilIdle(instances: Instance[]): Promise<void> {
+  for (let i = 0; i < 50; i += 1) {
+    const out = await Promise.all(instances.map((w) => w.services.matchmaking.runPass()));
+    if (out.every((o) => o.reserved === 0)) return;
+  }
+  throw new Error('matching never settled');
+}
+
+describe('starvation and churn', () => {
+  it(
+    'the longest waiter is served as soon as anyone compatible arrives, however many keep arriving',
+    {
+      timeout: 120_000,
+    },
+    async () => {
+      const waiter = await Browser.registered();
+      await enqueue(waiter, { keywords: ['rare-interest'] });
+      const popular: Browser[] = [];
+      for (let i = 0; i < 12; i += 1) popular.push(await Browser.registered());
+      // Everyone else shares a keyword, which outranks any waiting time. The oldest search still picks first.
+      await enqueue(popular[0]!, { keywords: ['popular'] });
+      await enqueue(popular[1]!, { keywords: ['popular'] });
+      await passesUntilIdle([primary]);
+      expect(await queuedIds()).not.toContain(waiter.userId);
+    },
+  );
+
+  it(
+    'under random joining, leaving, ending and blocking, no compatible pair is ever left waiting',
+    {
+      timeout: 300_000,
+    },
+    async () => {
+      const random = seeded(Number(process.env['CHURN_SEED'] ?? 20_261_218));
+      const users: Browser[] = [];
+      for (let i = 0; i < 40; i += 1) users.push(await Browser.registered());
+      const workers = [primary, await startInstance('churn-b'), await startInstance('churn-c')];
+      const words = ['music', 'films', 'games', 'travel'];
+      const blocked = new Set<string>();
+      const met = new Set<string>(); // the rematch cooldown may keep these apart
+      const seen = new Set<string>();
+      const waited = new Map<number, number>();
+      let restricted = 0;
+      for (let round = 0; round < 30; round += 1) {
+        const busy = new Set([
+          ...(await queuedIds()),
+          ...(await rowsOf<{ id: string }>('SELECT user_id::text AS id FROM matching.match_reservations')).map((r) =>
+            Number(r.id),
+          ),
+        ]);
+        for (const u of users) {
+          if (!busy.has(u.userId) && random() < 0.5) {
+            await enqueue(u, random() < 0.7 ? { keywords: [words[Math.floor(random() * words.length)]!] } : {}).catch(
+              (e: { code?: string }) => {
+                if (e.code !== 'restricted') throw e;
+              },
+            );
+          } else if (random() < 0.08) {
+            await mm().cancel(u.userId);
+          }
+        }
+        if (round % 5 === 2) {
+          const [x, y] = [users[Math.floor(random() * 40)]!, users[Math.floor(random() * 40)]!];
+          if (x !== y) {
+            await primary.services.social.blockUser(x.userId, y.userId);
+            blocked.add(pairKey(x.userId, y.userId));
+          }
+        }
+        if (round === 10) {
+          restricted = users[0]!.userId;
+          await primary.services.safety.applySanction({
+            userId: restricted,
+            type: 'matchmaking_restriction',
+            reasonCode: 'test_reason',
+            endsAt: new Date(Date.now() + 3_600_000),
+            issuedBy: { kind: 'system' },
+          });
+          await eventually(
+            () => cnt('SELECT count(*)::text AS n FROM platform.outbox_events WHERE status = $1', ['pending']),
+            (n) => n === 0,
+          );
+        }
+        await passesUntilIdle(workers);
+
+        const reservations = await rowsOf<{ m: string; id: string }>(
+          'SELECT match_id::text AS m, user_id::text AS id FROM matching.match_reservations',
+        );
+        expect(new Set(reservations.map((r) => r.id)).size).toBe(reservations.length); // one call per user
+        const calls = new Map<string, number[]>();
+        for (const r of reservations) calls.set(r.m, [...(calls.get(r.m) ?? []), Number(r.id)]);
+        for (const [id, members] of calls) {
+          expect(members).toHaveLength(2);
+          if (seen.has(id)) continue;
+          seen.add(id);
+          const key = pairKey(members[0]!, members[1]!);
+          expect(blocked.has(key)).toBe(false);
+          if (restricted) expect(members).not.toContain(restricted);
+          met.add(key);
+        }
+        const queued = await queuedIds();
+        if (restricted) expect(queued).not.toContain(restricted);
+        for (const a of queued) {
+          for (const b of queued) {
+            if (a < b) expect([a, b, blocked.has(pairKey(a, b)) || met.has(pairKey(a, b))]).toEqual([a, b, true]);
+          }
+        }
+        for (const id of [...waited.keys()]) if (!queued.includes(id)) waited.delete(id);
+        for (const id of queued) waited.set(id, (waited.get(id) ?? 0) + 1);
+        expect(Math.max(0, ...waited.values())).toBeLessThanOrEqual(8);
+
+        for (const id of calls.keys()) {
+          if (random() < 0.6) await primary.services.orchestrator.endCall(id, 'ended');
+        }
+      }
+      console.log('CHURN ' + JSON.stringify({ calls: seen.size, blockedPairs: blocked.size }));
+      expect(seen.size).toBeGreaterThan(100);
+    },
+  );
+});

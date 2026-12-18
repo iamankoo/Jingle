@@ -39,6 +39,20 @@ test('two users connect with live video and audio; the path is direct, or relaye
   const path = await selectedPath(a);
   if (RELAY) expect(path).toBe('relay');
   else expect(['host', 'srflx', 'prflx']).toContain(path);
+  // What each side learns about the other's network (OD-08): every candidate travels to the partner, in the SDP or alone.
+  const candidates = frames.flatMap((f) => f.match(/candidate:[^"\\]+/g) ?? []).map((c) => c.split(' '));
+  expect(candidates.length).toBeGreaterThan(0);
+  const types = [...new Set(candidates.map((c) => c[c.indexOf('typ') + 1]))].sort();
+  const related = [...new Set(candidates.flatMap((c) => (c.includes('raddr') ? [c[c.indexOf('raddr') + 1]] : [])))];
+  const hidden = candidates.filter((c) => c[4]?.endsWith('.local')).length;
+  console.log(
+    `ICE types=${types.join(',')} candidates=${candidates.length} mdns=${hidden} relatedAddresses=${related.length}`,
+  );
+  if (RELAY) {
+    // Relay only: the partner gets relay candidates and no related address that would give the real one away.
+    expect(types).toEqual(['relay']);
+    expect(related.filter((address) => address !== '0.0.0.0')).toEqual([]);
+  }
   // Media never passes through the application: the only page-to-server socket carries signaling, never a frame of media.
   expect(frames.every((f) => f.length < 20_000)).toBe(true);
   expect(frames.join('\n')).not.toMatch(/ARIL|user_?id|password/i);
@@ -74,8 +88,8 @@ test('camera and microphone chosen while searching carry into the match and swit
   browser,
 }) => {
   const keyword = `od33${unique()}`;
-  const ca = await browser.newContext({ permissions: ['camera', 'microphone'] });
-  const cb = await browser.newContext({ permissions: ['camera', 'microphone'] });
+  const ca = await browser.newContext();
+  const cb = await browser.newContext();
   const a = await ca.newPage();
   const b = await cb.newPage();
   await a.addInitScript(INSPECT);

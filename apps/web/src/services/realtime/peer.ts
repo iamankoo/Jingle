@@ -214,9 +214,25 @@ export function createPeerConnectionManager(options: PeerOptions): PeerConnectio
     }
   }
 
+  /**
+   * WebKit can leave `connectionState` at "connecting" while media already plays, and the server would end that call at
+   * its connect timeout. RTP that was received (so decrypted) proves the path is up.
+   */
+  async function reportIfMediaArrives(conn: RTCPeerConnection): Promise<void> {
+    if (reportedConnected || (conn.iceConnectionState !== 'connected' && conn.iceConnectionState !== 'completed'))
+      return;
+    let bytes = 0;
+    (await conn.getStats()).forEach((r) => {
+      const report = r as Record<string, unknown>;
+      if (report['type'] === 'inbound-rtp') bytes += Number(report['bytesReceived'] ?? 0);
+    });
+    if (bytes > 0 && pc === conn) reportConnected();
+  }
+
   async function sampleStats(): Promise<void> {
     const conn = pc;
-    if (!conn || conn.connectionState !== 'connected') return;
+    if (!conn) return;
+    if (conn.connectionState !== 'connected') return reportIfMediaArrives(conn);
     let rtt: number | null = null;
     let lost = 0;
     let received = 0;

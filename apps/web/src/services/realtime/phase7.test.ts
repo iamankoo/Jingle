@@ -122,8 +122,10 @@ class FakePc {
   setConfiguration(c: RTCConfiguration) {
     this.config = c;
   }
+  iceConnectionState = 'new';
+  stats = new Map<string, unknown>();
   async getStats() {
-    return new Map<string, unknown>();
+    return this.stats;
   }
   close() {
     this.closed = true;
@@ -295,6 +297,29 @@ describe('peer connection manager (7.3)', () => {
     expect(qualityOf(300, 0)).toBe('fair');
     expect(qualityOf(900, 0)).toBe('poor');
     expect(qualityOf(40, 0.2)).toBe('poor');
+  });
+});
+
+describe('a connection state that lags behind the media (WebKit)', () => {
+  it('reports the call connected once media has arrived, and only then', async () => {
+    const f = fakeRealtime();
+    const peer = createPeerConnectionManager({
+      realtime: f.realtime,
+      media: localMedia(),
+      createConnection: (c) => new FakePc(c) as never,
+      statsIntervalMs: 1_000,
+    });
+    peer.connect(PEER, { callId: CALL, role: 'answerer', ice: ICE });
+    FakePc.last.connectionState = 'connecting';
+    FakePc.last.iceConnectionState = 'connected';
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(f.sentOf('call.connected')).toHaveLength(0); // ICE alone is not media
+    FakePc.last.stats.set('in', { type: 'inbound-rtp', bytesReceived: 1200 });
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(f.sentOf('call.connected')).toHaveLength(1);
+    FakePc.last.setState('connected');
+    expect(f.sentOf('call.connected')).toHaveLength(1);
+    peer.close();
   });
 });
 

@@ -12,9 +12,18 @@ import { RELAY, expectPlaying, matchedPair } from './phase7-support';
  */
 const NETFAULT = process.env['JINGLE_E2E_NETFAULT'] === 'true';
 const TURN_DOWN = process.env['JINGLE_E2E_TURN_DOWN'] === 'true';
+const TURN_CONTAINER = process.env['JINGLE_TURN_CONTAINER'] ?? 'jingle-local-turn-1';
 
+/** Frames received and decoded from the peer. WebRTC statistics: Firefox counts none on the video element. */
 const decodedFrames = (page: Page) =>
-  page.getByTestId('video-remote').evaluate((v: HTMLVideoElement) => v.getVideoPlaybackQuality().totalVideoFrames);
+  page.evaluate(async () => {
+    const pc = (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs.at(-1);
+    let frames = 0;
+    (await pc?.getStats())?.forEach((r: { type: string; kind?: string; framesDecoded?: number }) => {
+      if (r.type === 'inbound-rtp' && r.kind === 'video') frames += r.framesDecoded ?? 0;
+    });
+    return frames;
+  });
 
 test('an interruption of the media path is repaired by an ICE restart from the offerer, inside the same call', async ({
   browser,
@@ -84,7 +93,7 @@ test('with TURN stopped and relay forced, the call ends with the connection time
 }) => {
   test.skip(!TURN_DOWN || !RELAY, 'needs JINGLE_E2E_TURN_DOWN=true with the forced-relay configuration');
   test.setTimeout(120_000);
-  execFileSync('docker', ['stop', 'jingle-local-turn-1']);
+  execFileSync('docker', ['stop', TURN_CONTAINER]);
   try {
     const { ca, cb, a, b, frames } = await matchedPair(browser);
     await expect.poll(() => frames.some((f) => f.includes('connect_timeout')), { timeout: 60_000 }).toBe(true);
@@ -97,7 +106,7 @@ test('with TURN stopped and relay forced, the call ends with the connection time
     await ca.close();
     await cb.close();
   } finally {
-    execFileSync('docker', ['start', 'jingle-local-turn-1']);
+    execFileSync('docker', ['start', TURN_CONTAINER]);
   }
 });
 
@@ -139,7 +148,8 @@ test('a lost and restored canvas context does not end the call and sending resum
     a.evaluate(() => {
       const pcs = (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs;
       const sender = pcs[pcs.length - 1]?.getSenders().find((s) => s.track?.kind === 'video');
-      return sender?.track?.constructor.name === 'CanvasCaptureMediaStreamTrack';
+      const canvas = (window as unknown as { __canvasTracks: MediaStreamTrack[] }).__canvasTracks;
+      return sender?.track ? canvas.includes(sender.track) : false;
     });
   expect(await sendsCanvas()).toBe(true);
   await a.evaluate(() => {

@@ -9,5 +9,14 @@
     "noEmit": true,
     "allowImportingTsExtensions": true
   },
-  "include": ["src", "test", "e2e", "e2e-real", "vite.config.ts", "playwright.config.ts", "playwright.real.config.ts"]
+  "include": [
+    "src",
+    "test",
+    "e2e",
+    "e2e-real",
+    "vite.config.ts",
+    "playwright.config.ts",
+    "playwright.real.config.ts",
+    "playwright.browsers.config.ts"
+  ]
 }

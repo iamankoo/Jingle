@@ -19,9 +19,14 @@ export const INSPECT = () => {
   const canvases: HTMLCanvasElement[] = [];
   (w as unknown as { __canvases: HTMLCanvasElement[] }).__canvases = canvases;
   const capture = HTMLCanvasElement.prototype.captureStream;
+  // The tracks themselves too: only Chromium gives canvas tracks a class of their own.
+  const canvasTracks: MediaStreamTrack[] = [];
+  (w as unknown as { __canvasTracks: MediaStreamTrack[] }).__canvasTracks = canvasTracks;
   HTMLCanvasElement.prototype.captureStream = function (this: HTMLCanvasElement, fps?: number) {
     canvases.push(this);
-    return capture.call(this, fps);
+    const stream = capture.call(this, fps);
+    canvasTracks.push(...stream.getVideoTracks());
+    return stream;
   };
   const Native = window.RTCPeerConnection;
   window.RTCPeerConnection = class extends Native {
