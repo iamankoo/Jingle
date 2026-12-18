@@ -159,6 +159,8 @@ Owner: Chat. **No chat history and no evidence buffer** (owner decision; the ear
 - Typing indicators are never stored.
 - **All three keys are deleted at call end** (section 8).
 
+**As built (closure step 6, 2026-12-18):** there is no pending list, so no message text reaches Valkey. The keys are `chat:seq:<callId>` and, per message, `chat:dedup:`, `chat:slot:` and `chat:delivered:<callId>:<sender>:<clientMsgId>` (ID markers that expire by TTL: relay count, one relay per 2 s, confirmed by the recipient). The sender's client retransmits until it is confirmed.
+
 ### 4.8 `rate_limit:*`
 
 Owner: the module that owns each limited operation.

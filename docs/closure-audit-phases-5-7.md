@@ -52,7 +52,7 @@ plan** (the roadmap itself assigns it to a later phase).
 | Req | Evidence | Status |
 |---|---|---|
 | 6.1 Participant state and atomic reservation | `phase6.test.ts` racing reservations, exactly two, hard constraints re-read; three concurrent workers | Verified |
-| 6.2 Queue admission and store (validation, one participation, cancel, indexes) | `phase6.test.ts`; preference limits (3 continents, keyword limits) in `validation.test.ts` and the admission tests | Verified (OD-33 media prerequisite is client-side only, provisional) |
+| 6.2 Queue admission and store (validation, one participation, cancel, indexes) | `phase6.test.ts`; preference limits (3 continents, keyword limits) in `validation.test.ts` and the admission tests | Verified (OD-33 media prerequisite is client-side only; decided 2026-12-18) |
 | 6.3 Keyword normalization and blocklist hook | unit and integration tests; blocklist content is Phase 8 | Verified |
 | 6.4 Candidate generation and hard constraints (blocks both ways, sanctions, tier eligibility both sides) | integration tests incl. stale block cache | Verified |
 | 6.5 Scoring and gender tracker (gender never a filter, unknown neutral, targets 60/40, 50/50) | 15 scoring unit tests with a convergence simulation; capacity run showed exactly-once matching | Verified |
@@ -146,10 +146,10 @@ GitHub Actions passed all four checks on `4a05260` (run 50219075490), which reso
 | D2 | A connection request's call is owned by the tab that **sent** the request. If that tab has closed before acceptance, the response is a generic `unavailable`: no call starts and ownership is not transferred. On the receiving side, the tab that clicks Accept owns that participant's call. Same ownership model as OD-17 (the searching tab owns the call). | Yes |
 | D3 | If the owner tab closes while searching, the search is cancelled. Search ownership is not transferred to another tab. | Yes |
 | D4 | Logging out ends only the search or call owned by the revoked session, for unmatched searches as well as active calls. Other sessions of the same identity are unaffected. | Yes |
-| D5 | A call whose media cannot recover ends after 30 seconds. | No |
-| D6 | Chat sent while the partner is disconnected stays ephemeral through the reconnect grace period and is delivered on reconnection; it is never stored permanently. If delivery becomes impossible it is marked failed and can be retried. | No |
-| D7 | On canvas context loss, send the raw camera at once and restore enhancement when the canvas recovers. | No |
-| D8 | OD-06, OD-07, OD-09, OD-16, OD-23, OD-25 and OD-33 values remain provisional launch values, configurable and documented. They are to become configurable, with documented defaults and validation, as bounded work in step 7. The scope is those provisional launch values; other internal constants are not exposed. | Partly: several are code constants |
+| D5 | A call whose media cannot recover ends after 30 seconds. | Yes |
+| D6 | Chat sent while the partner is disconnected stays ephemeral through the reconnect grace period and is delivered on reconnection; it is never stored permanently. If delivery becomes impossible it is marked failed and can be retried. | Yes |
+| D7 | On canvas context loss, send the raw camera at once and restore enhancement when the canvas recovers. | Yes |
+| D8 | OD-06, OD-07, OD-09, OD-16, OD-23, OD-25 and OD-33 values remain provisional launch values, configurable and documented. They are to become configurable, with documented defaults and validation, as bounded work in step 7. The scope is those provisional launch values; other internal constants are not exposed. | Yes: numeric values and the geography placeholder. OD-33 has since been decided as fixed behaviour |
 | D9 | Basic device and browser validation is required for closure. Production TURN and the IP-exposure policy are launch gates. GPU or face-aware enhancement is not required. | No |
 
 Recent Users references are bound to the page session (decided earlier, section 7). Built, as is OD-17 (on the
@@ -169,7 +169,7 @@ forced-relay (TURN) run was not repeated, and physical-device testing is still o
 - A sending tab whose socket is briefly down at the moment of acceptance counts as closed: the request fails as `unavailable`.
 - Logout still invalidates the user's Recent Users references in every session (AD-15, existing behaviour; D4 covers searches and calls).
 
-**Findings from the second read-only audit (code reading; not yet reproduced):**
+**Findings from the second read-only audit (code reading). All six are addressed by steps 2, 5, 6 and 7:**
 
 1. The web client never sends `match.state`, so a `match.found` or `call.ended` missed during a reconnect is not recovered.
 2. ICE restart is attempted only on a connection-state change, and nothing gives up (D5).
@@ -177,6 +177,22 @@ forced-relay (TURN) run was not repeated, and physical-device testing is still o
 4. A lost canvas context pauses the outgoing video (D7).
 5. `reconcileHints` has no production caller; stale hints expire by TTL.
 6. The outbox dispatcher ignores a wake-up hint that arrives during a pass; polling covers it.
+
+**Steps 5 to 7 (2026-12-18, on the pull request branch, not on `main`):**
+
+- **D5:** after media that had connected stays down for 30 seconds (ICE restart retried every 10 seconds), the client ends the call with `media_failed`; both sides see "Connection lost".
+- **D6:** a message is `sent` only when the partner's client confirms it. Until then the sender retransmits (every 3 seconds, up to 20 seconds, and after a reconnect), then marks it failed with retry. No message text is stored on the server.
+- **D7:** on canvas context loss the raw camera track replaces the processed one (no renegotiation), and the processed one returns after the canvas draws again.
+- **Outbox:** a wake-up hint that arrives during a pass starts another pass. **Reservation hints:** a failed removal is retried while the hint can still exist, and the presence sweep repairs hints of users who dropped out. A process that dies between the commit and the removal, while both users stay connected, still relies on the TTL.
+- **D8:** the server values are environment variables with defaults, ranges and startup validation (`.env.example`, "Provisional launch values"). The web values (`JINGLE_PUBLIC_*`: chat length, default enhancement intensity, tier frame budgets, geography placeholder) are read and validated at build time; chat length and intensity must be set to match the server.
+
+Verification of steps 5 to 7 and OD-33 (Codespace `jingle-phase4`, separate clone of `a6daf13` with the changes applied): integration 13 files, 298/298; real-backend Playwright with `JINGLE_E2E_NETFAULT=true`, 37 passed and 1 skipped (TURN stopped); without it, 35 passed and 3 skipped; mock Playwright 23/23. Locally: typecheck, lint, format, module boundaries and build passed; unit and web tests 512 passed, 1 skipped. One network-fault test failed once: it lifted the blocked media path after a fixed wait, before the offerer had always asked for the ICE restart. It now waits for the restart offer itself, with the same assertions, and passed three times in a row and in the full run. Forced-relay TURN was not repeated and physical devices are untested.
+
+**Not configurable, on purpose or still open:**
+
+- **OD-33:** decided on 2026-12-18 as fixed behaviour, so it is not a setting: both permissions are needed to enter matchmaking, and camera and microphone are then switched independently while searching and in a call (`open-decisions.md`). Built with this: a lost device is reopened by its button and never shown as on while dead; each device error has its own message; a device delivered after the call screen was left is closed at once; the current choice is told to the partner again after a reconnect.
+- **OD-07:** only the connection timeout is a setting. The 30-second media limit is the decided D5 value, and the other `Next` and End rules are behaviour.
+- Internal constants (delivery window, retransmit and retry intervals, liveness deadlines, queue bounds) are not exposed (D8 scope).
 
 **Remaining steps, in order:** (1) documentation and repository cleanup; (2) state recovery after a reconnect; (3) tab
 ownership; (4) Recent Users page-session binding; (5) media recovery; (6) chat grace delivery and camera fallback;

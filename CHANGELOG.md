@@ -10,6 +10,8 @@ All notable changes to Jingle Mingle. The format follows [Keep a Changelog](http
 - Fixed two racy integration tests (outbox wake-up status; internal-id check on `match.found`). Pull-request CI (run 50219075490 on `4a05260`) passed; CI on `main` has not run these changes.
 - Documentation status statements corrected.
 - Steps 2 to 4 (pull request 1, not yet on `main`): recovery of a missed `match.found` or `call.ended` through `match.state` after a reconnect; one tab owns a search, call and connection request (OD-17, D2 to D4, migration 0012); Recent Users references are bound to the tab they were issued to. The page-session id is now sent as `x-page-session` on state-changing HTTP requests, and `call:page:*` is replaced by ownership columns in PostgreSQL and `call:ended:*`.
+- Steps 5 to 7: calls end after 30 s of unrecoverable media (`media_failed`); chat messages are confirmed by the recipient (`chat.delivered`) and retransmitted through a reconnect; the raw camera is sent on canvas context loss; outbox wake-up and reservation-hint cleanup fixed; provisional launch values are configurable with validation (`.env.example`).
+- OD-33 decided and built: camera and microphone are switched independently while searching and in calls; lost or revoked devices show as off and are reopened by their button; device errors are explained; a permission answered after leaving the call screen no longer leaves the camera on.
 
 ### Phase 5 toast test investigation (2026-12-17)
 

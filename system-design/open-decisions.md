@@ -118,7 +118,7 @@ See [Phases.md](../Phases.md) for the current implementation status.
 - **Affects:** [matchmaking.md](matchmaking.md), [user-profile.md](user-profile.md), [security.md](security.md).
 
 #### OD-06 — Matchmaking scoring and relaxation parameters
-- **Owner decision (2026-12-18):** current values stay provisional launch values. Those provisional values are to become configurable, with documented defaults and validation (closure step 7, bounded to those values; not yet built).
+- **Owner decision (2026-12-18):** current values stay provisional launch values. Configurable since closure step 7: `MATCH_*` (defaults and ranges in `.env.example`; startup refuses a keyword weight that does not exceed the sum of the other weights).
 
 - **Question:**
   - What are the score weights for keywords, gender deficit, language and geography?
@@ -139,7 +139,7 @@ See [Phases.md](../Phases.md) for the current implementation status.
 - **Affects:** [matchmaking.md](matchmaking.md), [reporting-and-moderation.md](reporting-and-moderation.md).
 
 #### OD-25 — Geographic reference data
-- **Owner decision (2026-12-18):** current values stay provisional launch values. Those provisional values are to become configurable, with documented defaults and validation (closure step 7, bounded to those values; not yet built).
+- **Owner decision (2026-12-18):** current values stay provisional launch values. Since closure step 7 the web build accepts a validated replacement dataset in `JINGLE_PUBLIC_GEOGRAPHY_JSON`; the built-in sample is still a placeholder.
 
 - **Question:** Which continent model is used (how many continents, how transcontinental countries are assigned)? What is the authoritative country list, and how are disputed territories handled? Who maintains it?
 - **Affects:** [matchmaking.md](matchmaking.md), [frontend-architecture.md](frontend-architecture.md).
@@ -147,7 +147,7 @@ See [Phases.md](../Phases.md) for the current implementation status.
 ### Calls and media
 
 #### OD-07 — `Next` and connection-termination semantics
-- **Owner decision (2026-12-18):** values stay provisional launch values. A call whose media cannot recover ends after 30 seconds (not yet built). Those provisional values are to become configurable, with documented defaults and validation (closure step 7, bounded to those values; not yet built).
+- **Owner decision (2026-12-18):** values stay provisional launch values. A call whose media cannot recover ends after 30 seconds. Configurable since closure step 7: `CALL_CONNECT_TIMEOUT_S` (30; 5 to 120). The 30-second media limit (D5) and the Next/End behaviour are fixed.
 - **Phase 7 provisional implementation (2026-12-17), not a decision:** Next ends the call with reason `next`; the user who pressed it searches again with the same preferences (sent from the client after the server confirms the end); the partner sees "partner left" and is not requeued; no confirmation step, no minimum duration; Next is disabled while still searching but allowed while a call is connecting; End Call and Next differ only in whether this side searches again; the previous partner is excluded only by the OD-06 rematch cooldown. On 2026-12-18 the owner kept the values provisional (above).
 
 - **Question:** Required by section 3.5 as an interaction specification.
@@ -172,7 +172,7 @@ See [Phases.md](../Phases.md) for the current implementation status.
 - **Affects:** [webrtc-and-media.md](webrtc-and-media.md), [security.md](security.md), [deployment-and-scalability.md](deployment-and-scalability.md).
 
 #### OD-23 — Camera enhancement techniques, device tiers and defaults
-- **Owner decision (2026-12-18):** values stay provisional launch values; GPU or face-aware processing is not required for closure; on canvas context loss the raw camera is sent until recovery (not yet built). Those provisional values are to become configurable, with documented defaults and validation (closure step 7, bounded to those values; not yet built).
+- **Owner decision (2026-12-18):** values stay provisional launch values; GPU or face-aware processing is not required for closure; on canvas context loss the raw camera is sent until recovery. Configurable since closure step 7: `ENHANCEMENT_DEFAULT_INTENSITY` and `JINGLE_PUBLIC_ENHANCE_INTENSITY` (50; keep equal) and `JINGLE_PUBLIC_ENHANCE_BUDGET_MS` (20,18,14).
 - **Phase 7 provisional implementation (2026-12-17), not a decision:** classical on-device techniques only (no detection model); four tiers 3 to 0 with the budgets in `apps/web/src/services/enhance/adaptive.ts`; defaults are the existing profile settings (on, intensity 50, beauty mode off, beauty mode = stronger smoothing of the same kind); the local preview shows the processed image. On 2026-12-18 the owner kept the values provisional (above); device budgets are unmeasured.
 
 - **Question:** Is face-aware smoothing done with an on-device detection model or with classical techniques? What are the device capability tiers and the default intensities? Exactly how does beauty mode differ from Smooth Skin? Does the local preview show the processed image?
@@ -180,10 +180,13 @@ See [Phases.md](../Phases.md) for the current implementation status.
 - **Affects:** [camera-enhancements.md](camera-enhancements.md).
 
 #### OD-33 — Media required to enter matchmaking
-- **Owner decision (2026-12-18):** current values stay provisional launch values. Those provisional values are to become configurable, with documented defaults and validation (closure step 7, bounded to those values; not yet built).
-
-- **Question:** Must both camera and microphone be granted before joining the queue? Can a user join or stay in a call with the camera off (camera on/off is a call control), or join audio-only?
-- **Interim assumption:** both permissions are required to join the queue. Turning the camera off during a call is allowed, because it is a finalized call control.
+- **Decided by the owner (2026-12-18), final. This is fixed product behaviour, not a setting:**
+  1. Both camera and microphone permission are required to enter matchmaking. They are requested only after the user's action.
+  2. Once granted, both are on. Each can be switched off and on independently, while searching and during a call, and the choice carries into the match.
+  3. Switching either off does not cancel the search or end the call, and needs no renegotiation.
+  4. A device that is unplugged or revoked shows as off. Switching it on asks the browser for it again; it shows as on only once it is delivered.
+  5. Denied permission, a missing device, a device in use and other device errors are each explained to the user.
+- **Enforced by:** the web client only; the server never sees the media.
 - **Affects:** [frontend-architecture.md](frontend-architecture.md), [matchmaking.md](matchmaking.md), [video-call.md](video-call.md).
 
 #### OD-24 — Meaning of "no recording by default"
@@ -195,7 +198,7 @@ See [Phases.md](../Phases.md) for the current implementation status.
 ### Chat and safety
 
 #### OD-09 — Chat limits and the abuse-prevention buffer
-- **Owner decision (2026-12-18):** limits stay provisional launch values. Messages for a briefly disconnected partner are held only through the reconnect grace period and delivered on reconnection, never stored permanently; otherwise they are marked failed with retry (not yet built). Those provisional values are to become configurable, with documented defaults and validation (closure step 7, bounded to those values; not yet built).
+- **Owner decision (2026-12-18):** limits stay provisional launch values. Messages for a briefly disconnected partner are held only through the reconnect grace period and delivered on reconnection, never stored permanently; otherwise they are marked failed with retry. Configurable since closure step 7: `CHAT_MAX_CHARS` (1000; 1 to 1000; web build `JINGLE_PUBLIC_CHAT_MAX_CHARS` must match), `CHAT_MESSAGES_PER_WINDOW` (10; 1 to 15) and `CHAT_WINDOW_S` (10; 1 to 60).
 - **Phase 7 provisional implementation (2026-12-17), not a decision:** at most 1,000 characters per message and 10 messages per 10 seconds per user; no buffer and no snapshot (as decided). Still open: the real limits.
 
 - **Question:**
@@ -249,7 +252,7 @@ See [Phases.md](../Phases.md) for the current implementation status.
 - **Affects:** [presence-and-notifications.md](presence-and-notifications.md), [user-profile.md](user-profile.md).
 
 #### OD-16 — Connection-request parameters and scope
-- **Owner decision (2026-12-18):** current values stay provisional launch values. Those provisional values are to become configurable, with documented defaults and validation (closure step 7, bounded to those values; not yet built).
+- **Owner decision (2026-12-18):** current values stay provisional launch values. Configurable since closure step 7: `REQUEST_TTL_S` (120), `REQUEST_MAX_PER_SENDER_PER_HOUR` (10), `REQUEST_MAX_PER_PAIR_PER_HOUR` (3) and `REQUEST_DECLINE_COOLDOWN_S` (600).
 
 - **Question:**
   - How long until a request expires?
