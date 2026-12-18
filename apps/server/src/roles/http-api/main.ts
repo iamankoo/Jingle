@@ -5,20 +5,19 @@
  */
 import { buildHttpApi } from '../../http/app.js';
 import { wakeDispatchers } from '../../infra/outbox/outbox-writer.js';
-import {
-  createArgon2Hasher,
-  createIdentityService,
-  createKeyedHash,
-  policyFromConfig,
-} from '../../modules/identity-access/index.js';
+import { createArgon2Hasher, createKeyedHash, policyFromConfig } from '../../modules/identity-access/index.js';
+import { composeServices, iceSettingsOf } from '../compose.js';
 import { closeServer, Readiness, runRole, startOpsServer } from '../runtime.js';
+import { tunablesOf } from '../tunables.js';
 
 await runRole('http-api', async (deps) => {
   const { config, logger, metrics, durable, ephemeral, bus } = deps;
   const readiness = new Readiness('http-api', deps);
-  const service = createIdentityService({
+  const services = composeServices({
+    tunables: tunablesOf(config),
     durable,
     ephemeral,
+    bus,
     policy: policyFromConfig(config),
     hasher: createArgon2Hasher({
       memoryKiB: config.ARGON2_MEMORY_KIB,
@@ -27,6 +26,7 @@ await runRole('http-api', async (deps) => {
       maxConcurrency: config.ARGON2_MAX_CONCURRENCY,
     }),
     keyedHash: createKeyedHash(config.secrets.KEYED_HASH_SECRET),
+    ice: iceSettingsOf(config),
     logger,
     metrics,
     wakeOutbox: () => wakeDispatchers(bus),
@@ -37,8 +37,17 @@ await runRole('http-api', async (deps) => {
     metrics,
     readiness,
     identity: {
-      service,
+      service: services.identity,
       durable,
+      account: {
+        profiles: services.profiles,
+        social: services.social,
+        references: services.references,
+        presence: services.presence,
+        lifecycleHooks: services.lifecycleHooks,
+        requests: services.requests,
+        calls: services.orchestrator,
+      },
       cookieSecure: config.SESSION_COOKIE_SECURE,
       under18CookieTtlS: config.UNDER18_COOKIE_TTL_S,
     },

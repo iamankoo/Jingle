@@ -18,10 +18,13 @@ export type GuestEndReason = 'logout' | 'expired' | 'replaced_by_login';
  * identity is no longer an active guest. Locks the identity row first, so it serializes with a
  * concurrent promotion of the same guest.
  */
+export type GuestRetiredHook = (tx: Queryable, userId: number) => Promise<void>;
+
 export async function retireGuest(
   tx: Queryable,
   userId: number,
   reason: GuestEndReason,
+  onRetired?: GuestRetiredHook,
 ): Promise<{ readonly tokenHash: Buffer | null } | null> {
   const locked = await tx.query(
     `SELECT 1 FROM identity.users
@@ -41,6 +44,8 @@ export async function retireGuest(
       WHERE user_id = $1 AND identity_kind = 'guest' AND account_status = 'active'`,
     [userId],
   );
+  // Phase 4: other modules delete what depends on the retired identity (blocks against it), same transaction.
+  if (onRetired) await onRetired(tx, userId);
   if (session) {
     await writeOutboxEvent(tx, {
       aggregateType: 'user',
@@ -68,7 +73,11 @@ export interface SweepResult {
  * (reconciliation, postgresql-schema.md §2.5). Every guest is its own short transaction, so a
  * failure affects one guest, and several workers may run it at once (the row lock decides).
  */
-export async function sweepExpiredGuests(durable: DurableStore, limit: number): Promise<SweepResult> {
+export async function sweepExpiredGuests(
+  durable: DurableStore,
+  limit: number,
+  onRetired?: GuestRetiredHook,
+): Promise<SweepResult> {
   const due = await durable.query<{ user_id: string }>(
     `SELECT user_id FROM identity.guest_sessions WHERE expires_at <= now() ORDER BY expires_at LIMIT $1`,
     [limit],
@@ -83,7 +92,7 @@ export async function sweepExpiredGuests(durable: DurableStore, limit: number): 
   const hashes: Buffer[] = [];
   let retired = 0;
   for (const row of [...due.rows, ...orphans.rows]) {
-    const done = await durable.transaction((tx) => retireGuest(tx, Number(row.user_id), 'expired'));
+    const done = await durable.transaction((tx) => retireGuest(tx, Number(row.user_id), 'expired', onRetired));
     if (done) {
       retired += 1;
       if (done.tokenHash) hashes.push(done.tokenHash);

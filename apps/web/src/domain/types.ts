@@ -1,3 +1,5 @@
+import { TUNABLES } from '../config';
+
 export type GenderPreference = 'any' | 'female' | 'male';
 
 /** `all` = no geography preference; otherwise 1-3 continents, each with its selected countries. */
@@ -75,5 +77,5 @@ export const DEFAULT_ENHANCEMENTS: EnhancementSettings = {
   autoLighting: true,
   exposureCorrection: true,
   beautyMode: false,
-  intensity: 50,
+  intensity: TUNABLES.enhanceIntensity,
 };

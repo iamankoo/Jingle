@@ -1,6 +1,6 @@
 # Security Architecture
 
-> **Implementation status: Not implemented.**
+> **Implementation status: this is a design document; what is built so far is recorded in [Phases.md](../Phases.md).**
 
 ## 1. Overview and Purpose
 
@@ -160,4 +160,4 @@ OD-08, OD-11, OD-12, OD-14, OD-18, OD-21 (future email verification only), OD-26
 
 ## 14. Implementation Status
 
-**Not implemented.**
+See [Phases.md](../Phases.md) for the current implementation status.

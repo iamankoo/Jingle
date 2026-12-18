@@ -1,6 +1,6 @@
 # User Profile
 
-> **Implementation status: Not implemented.**
+> **Implementation status: Implemented in Phase 4 (2026-12-16), verified in a Codespace (GitHub Actions passed later, on pull request 1).** Profile, visibility, notification opt-in, enhancement and Find People preferences, keywords. Own gender, language and country are not collected (DBD-74); the public profile is the username only. See [Phases.md](../Phases.md) Phase 4.
 
 ## 1. Overview and Purpose
 
@@ -93,4 +93,4 @@ OD-04, OD-05, OD-14 (default visibility and eligibility), OD-15, OD-22. (OD-03 i
 
 ## 14. Implementation Status
 
-**Not implemented.**
+See [Phases.md](../Phases.md) for the current implementation status.

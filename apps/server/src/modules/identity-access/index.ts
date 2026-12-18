@@ -46,18 +46,33 @@ export {
   type ReferenceScope,
   type ReferenceService,
 } from './references.js';
-export { type ResolvedSession } from './session-store.js';
+export { sessionKey as sessionCacheKey, type ResolvedSession } from './session-store.js';
 export {
   createIdentityService,
   type ConfirmAgeResult,
   type IdentityDeps,
+  type AccountTransitionHooks,
   type IdentityService,
   type Issued,
   type RegisterInput,
   type RegistrationHook,
   type RegistrationHookContext,
 } from './identity-service.js';
-export { sweepEndedSessions, sweepExpiredGuests } from './guests.js';
+export { sweepEndedSessions, sweepExpiredGuests, type GuestRetiredHook } from './guests.js';
+
+// ---- Phase 4: account state transitions, identity facts for other modules
+export {
+  beginDeletion,
+  completePurge,
+  endDeletion,
+  findPurgeDue,
+  guestUsernames,
+  identityFacts,
+  RECOVERY_PERIOD_DAYS,
+  revokeAllSessions,
+  type IdentityFacts,
+  type RevokedSession,
+} from './account-state.js';
 export { backoffDelayS, type SourceId } from './throttle.js';
 export { csrfMatches, createKeyedHash, parseSessionToken, type KeyedHash, type SessionKind } from './tokens.js';
 export { normalizeUsernameDisplay, USERNAME_MAX, USERNAME_MIN, usernameKey, validateUsername } from './username.js';

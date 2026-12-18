@@ -1,14 +1,14 @@
 /**
  * Durable domain event catalogue (postgresql-schema.md §8.1, DBD-59).
  *
- * Only these fifteen event types may be written to the transactional outbox.
+ * Only these seventeen event types may be written to the transactional outbox.
  * The list must stay identical to the database constraint ck_outbox_events_type
- * (a unit test compares them).
+ * (migrations 0002 and 0010; a unit test compares them).
  *
  * The payload field allow-list of each type is defined by the phase that implements
  * its owning module (no G3 or system-design document fixes the fields, so a phase adds
  * them with its module). Until then the outbox writer refuses the type. Phase 3 defines
- * the three identity events below.
+ * the identity events; Phase 4 the profile, social, sanction and account events.
  */
 import { z } from 'zod';
 
@@ -28,6 +28,8 @@ export const DURABLE_EVENT_TYPES = [
   'account.restored',
   'account.purged',
   'config.changed',
+  'profile.updated',
+  'visibility.changed',
 ] as const;
 
 export type DurableEventType = (typeof DURABLE_EVENT_TYPES)[number];
@@ -114,4 +116,31 @@ export const EVENT_PAYLOAD_SCHEMAS: EventPayloadSchemas = {
     session_id: z.uuid(),
     reason: z.enum(['logout', 'expired', 'replaced_by_login', 'rotated', 'sanction', 'deletion_requested', 'admin']),
   }),
+
+  // ---- Phase 4. Every id is the internal counter value as a decimal string (never an ARIL ID, never sent to a client).
+  'profile.updated': z.strictObject({
+    user_id: userIdSchema,
+    fields: z
+      .array(z.enum(['enhancement', 'matchmaking', 'keywords', 'notifications']))
+      .min(1)
+      .max(4),
+  }),
+  'visibility.changed': z.strictObject({ user_id: userIdSchema, visibility_mode: z.enum(['online', 'invisible']) }),
+  'saved.created': z.strictObject({ user_id: userIdSchema, saved_user_id: userIdSchema }),
+  'saved.removed': z.strictObject({ user_id: userIdSchema, saved_user_id: userIdSchema }),
+  'block.created': z.strictObject({ user_id: userIdSchema, blocked_user_id: userIdSchema }),
+  'block.removed': z.strictObject({ user_id: userIdSchema, blocked_user_id: userIdSchema }),
+  'sanction.applied': z.strictObject({
+    sanction_id: userIdSchema,
+    user_id: userIdSchema,
+    sanction_type: z.enum(['warning', 'matchmaking_restriction', 'temporary_suspension', 'permanent_ban']),
+  }),
+  'sanction.lifted': z.strictObject({
+    sanction_id: userIdSchema,
+    user_id: userIdSchema,
+    sanction_type: z.enum(['warning', 'matchmaking_restriction', 'temporary_suspension', 'permanent_ban']),
+  }),
+  'account.deletion_requested': z.strictObject({ user_id: userIdSchema, purge_after: z.iso.datetime() }),
+  'account.restored': z.strictObject({ user_id: userIdSchema }),
+  'account.purged': z.strictObject({ user_id: userIdSchema }),
 };

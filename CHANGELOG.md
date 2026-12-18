@@ -4,6 +4,132 @@ All notable changes to Jingle Mingle. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+### Closure work (2026-12-18)
+
+- Steps 8 to 10 (pull request 1, not yet on `main`): cleanup of calls and searches now waits for presence to be rebuilt after a Valkey restart; a call is reported connected when media arrives even if the browser's connection state lags (WebKit); added a load and recovery exercise, a starvation simulation, a cross-browser Playwright configuration and a physical-device test plan. Details: closure audit, section 9.
+- Owner decisions D1 to D9 recorded (closure audit, section 8). Pull request 1 stays open until the remaining work is verified.
+- Fixed two racy integration tests (outbox wake-up status; internal-id check on `match.found`). Pull-request CI (run 50219075490 on `4a05260`) passed; CI on `main` has not run these changes.
+- Documentation status statements corrected.
+- Steps 2 to 4 (pull request 1, not yet on `main`): recovery of a missed `match.found` or `call.ended` through `match.state` after a reconnect; one tab owns a search, call and connection request (OD-17, D2 to D4, migration 0012); Recent Users references are bound to the tab they were issued to. The page-session id is now sent as `x-page-session` on state-changing HTTP requests, and `call:page:*` is replaced by ownership columns in PostgreSQL and `call:ended:*`.
+- Steps 5 to 7: calls end after 30 s of unrecoverable media (`media_failed`); chat messages are confirmed by the recipient (`chat.delivered`) and retransmitted through a reconnect; the raw camera is sent on canvas context loss; outbox wake-up and reservation-hint cleanup fixed; provisional launch values are configurable with validation (`.env.example`).
+- OD-33 decided and built: camera and microphone are switched independently while searching and in calls; lost or revoked devices show as off and are reopened by their button; device errors are explained; a permission answered after leaving the call screen no longer leaves the camera on.
+
+### Phase 5 toast test investigation (2026-12-17)
+
+- The intermittent failure of the real-backend "saved user comes online" test could not be reproduced (many repeated, throttled and delayed runs); the root cause is unconfirmed. The test now waits for the watcher's `session.ready`, and the worker logs notification skip reasons (counts only) for a visibility switch. See Phases.md Phase 6 section I.
+
+### Closure audit of Phases 5, 6 and 7 (2026-12-17 and 18; closure awaits the remaining work and owner approval)
+
+Full report: [docs/closure-audit-phases-5-7.md](docs/closure-audit-phases-5-7.md).
+
+#### Fixed
+
+- **A page reload during an active call left the partner in a dead call** (the reloaded page is the same identity, so nothing ended the call). The page that reports `call.connected` is now recorded (`call:page:<call>:<user>`); when it closes and does not return within the presence grace period the call ends (`left` / `peer_left`). Integration tests and a browser test (the partner was told after 12 s).
+- **`identity.test.ts` "no response echoes a password..." flake** (failed in GitHub Actions on 2026-12-13 and once locally): the scan matched `pg_` inside random tokens (3.1% of simulated transcripts, 0% after the fix). Test-only change; real leaks are still caught.
+- Enhancer context-loss comments said "passthrough"; it pauses frames. Corrected and tested.
+
+- **A socket opened before login or registration stayed anonymous for up to 30 s** (until the gateway's periodic re-validation): no presence, notifications, requests or matching in that time. The client now reconnects at once after login, register, logout and a guest name. It may explain the intermittent Phase 5 toast test failure, but that is an inference: the test failure was never reproduced and **its root cause is unconfirmed**. Regression test `phase5-session-change.spec.ts`.
+
+#### Verification of the audit fixes (Codespace `jingle-phase4`, real PostgreSQL 16 and Valkey, 2026-12-17 and 18)
+
+- `npm run ci` exit 0 (format, lint, typecheck, boundaries, unit tests 446 passed and 1 skipped, build; the skipped one is the opt-in benchmark); format, lint, typecheck and build each exit 0 on their own; `npm audit` 0 vulnerabilities.
+- Integration `npx vitest run --project integration`: 13 files, **283/283** (includes the reload tests, the OD-17 observation and the capacity baseline).
+- Real-backend Playwright, direct media, all specs (including the UDP blackhole test): **34 passed, 1 skipped** (the TURN-stopped test, which needs relay), run four times; the last run on the final clean files, with no firewall rule left behind (0 `DROP` rules after each run). The first three runs used a copy of `phase6.spec.ts` with temporary logging added for diagnosis; no assertion differed.
+- Forced relay (`ICE_RELAY_ONLY=true`, coturn on the host address) with the TURN-stopped test: **7 passed, 4 skipped by design**; coturn was running again afterwards.
+- Mock Playwright **23/23**.
+- Capacity baseline (one shared Codespace, not a capacity claim): 160 gateway connections held, simultaneous request round trip p50 about 104 ms and p95 about 202 ms, about 56 MiB process growth; 160 users matched exactly once each by three workers in about 10 s (8 matches per second), join to `match.found` p50 about 10.3 s.
+
+#### Added
+
+- Browser tests: ICE restart under a real UDP blackhole (media stopped, restart offer sent, media resumed, call never ended); TURN stopped with relay forced (`connect_timeout`, nobody stuck); reload during a call; canvas context loss and restore; J6 (different languages, matched after the 45-second relaxation, 48 s).
+- `capacity-baseline.test.ts`: 160 gateway connections (request round trip p50 about 105 ms, p95 about 204 ms; about 55 MiB process growth) and 160 users matched exactly once by three workers in about 10 s. A baseline on one shared Codespace, not a capacity claim.
+- `budget.test.ts` (run with `JINGLE_BENCH=true`): pixel-stage cost per tier, tier 3 about 15 to 18 ms at the 95th percentile against a 20 ms budget on the Codespace CPU.
+- A test recording that a second tab of the same identity receives call-scoped signaling (OD-17, open at the time; decided 2026-12-18, not yet built).
+
+### Phase 7: WebRTC, Camera Enhancements, Live Chat and Recent Users (implemented and Codespace verified 2026-12-17; Implementation Complete, closure pending; provisional parameters; committed on branch `phase7-implemented`; as of 2026-12-17 GitHub Actions had not run; on 2026-12-18 GitHub Actions run 50219075490 on commit `4a05260` passed for pull request 1; this is pull-request CI, not CI on `main`)
+
+#### Added
+
+- Server: signaling relay with participant and role authorization; per-call per-participant short-lived TURN credentials and STUN list in `match.found`, refresh over `call.ice_refresh`, relay-only capability (off); `call.connected` to `call.active`; `call.next`; `call.media_state`; `call.quality` (anonymous metrics); Recent Users references in `call.ended`; `modules/chat` (no storage); block from inside a call with the call-participant reference; Reference Service `revokeAll` on logout, login and register; metrics for signals, chat, call path and relay share, connect time, RTT, loss and enhancement tier; optional `STUN_URLS`, `TURN_URLS`, `TURN_CREDENTIAL_TTL_S`, `ICE_RELAY_ONLY`, `TURN_SHARED_SECRET`.
+- Infrastructure: a pinned coturn in the local Compose stack with private ranges denied as relay peers.
+- Web (real mode): media pipeline, peer connection manager, chat, call controller; on-device enhancement pipeline (lighting, white balance, skin smoothing, adaptive tiers, passthrough); peer camera and microphone state; device-lost notice; real Block in the chat panel.
+- Tests: `phase7.test.ts` (20 integration tests), unit tests for credentials, chat validation, references, the enhancement pixels and controller (skin-tone preservation on seven reference tones), the peer manager, chat, call controller and media pipeline (25), and 7 real-browser tests (`phase7.spec.ts`).
+
+#### Verification (Codespace, real PostgreSQL and Valkey, two real Chromium contexts)
+
+- Integration 278/278 (`npx vitest run --project integration`); `npm run ci` exit 0 (format, lint, typecheck, boundaries, unit 445/445 in 35 files, build); `npm audit` 0 vulnerabilities; real-backend Playwright 29/29 with direct media (22 earlier tests plus 7 new), run four times in the final sessions, all passing; forced relay (`ICE_RELAY_ONLY=true`, coturn): the 6 relevant Phase 7 tests passed and 1 is skipped by design, with the selected candidate pair asserted to be `relay`; mock Playwright 23/23.
+- One earlier full integration run showed one failure in `identity.test.ts` (a Phase 3 transcript scan); it passed alone (57/57) and in the next full run. Cause unconfirmed.
+
+#### Not done or not verified
+
+- Enhancement frame budgets on real devices and the cross-device and cross-browser matrix; ICE restart after a real network change and canvas-context loss in a browser; TURN throughput and a separate TURN host; reconnect resume of a call after a reload; server-side Recent Users references are bound to the user, not a page-session id. See Phases.md Phase 7 section I. The Phase 5 toast test issue stays open, root cause unconfirmed.
+
+### Phase 6: Matchmaking, Call Reservation and Connection Requests (implemented, closure pending; Codespace verified 2026-12-17; interim parameters provisional; GitHub Actions passed later on pull request 1, not yet on `main`)
+
+#### Added
+
+- Migration `0011`: `matching.match_searches`, `matches`, `match_reservations`, `match_events` and `social.connection_requests`, `connection_request_events` (applies cleanly; a second run applies nothing).
+- Call Orchestrator core: atomic dual reservation (participation locks, hard constraints re-read in PostgreSQL, unique reservation per user), call end that deletes its rows, connect-timeout and liveness sweeps, hint reconciliation.
+- Matchmaking: `match.join` / `match.cancel` / `match.state`, Valkey candidate indexes, mutual scoring with keyword dominance, rolling gender window, 45 s relaxation announced once, rematch cooldown, oldest-first concurrent workers, reconciliation after a store reset.
+- Connection Requests: send, respond, cancel, list, expiry job; uniform `unavailable` answers; `request.received` and `request.updated` deliveries.
+- Enforcement consumers for `block.created`, `sanction.applied`, `account.deletion_requested` and `session.revoked`; account-purge hooks; metrics.
+- Web: real call controller for matching (media stays mock until Phase 7), "Ask to connect", incoming-request toast, redirect to the call screen after an accepted request.
+- Tests: 42 integration tests (`phase6.test.ts`), 15 scoring unit tests with a convergence simulation, 5 real-backend Playwright tests.
+
+#### Verification (Codespace, real PostgreSQL and Valkey)
+
+- Integration 258/258; unit 389/389; `npm audit` 0 vulnerabilities; mock Playwright 23/23; real-backend Playwright 22/22 in the final runs.
+- One real-backend run out of six showed a failure in the existing Phase 5 saved-user toast test (21/22); it passed in every other run. Not diagnosed beyond that; recorded as a possible flake.
+
+#### Decisions and known limits
+
+- Provisional owner decisions OD-06, OD-16, OD-25, OD-33 and the DBD-74 revisit (DBD-78, DBD-79); gender and geography scoring is neutral while own attributes are not collected.
+- No load measurement; reconnect resume of a reserved call and requeue after Next are Phase 7; see Phases.md Phase 6 section I.
+
+### Phase 5: Real-Time Infrastructure, Presence and Notifications (implemented, closure pending; Codespace verified 2026-12-17: integration 215/215, real-backend Playwright 17/17 three times, mock Playwright 23/23, `npm run ci` and `npm audit` clean; GitHub Actions passed later on pull request 1, not yet on `main`)
+
+#### Added
+
+- Realtime Gateway: WebSocket handshake (session cookie, age flag, Origin, page session), connection registry, heartbeats, idle and session re-validation, grace period and resume, `session.ready`, `session.resync`, `session.revoked`, `presence.count`, `notification.*`, rate limits, cross-instance delivery over Valkey Pub/Sub, draining (1012).
+- Presence module (leases, epochs, flap debounce, Visibility Filter, sweep, counter) using Valkey Lua scripts, and Notifications module (watcher lookup, de-duplication, cooldown, eligibility re-check, store-reset suppression).
+- Worker loops for the counter broadcast and the presence sweep; outbox consumers for session revocation, visibility change and account deletion.
+- `GET /v1/presence/count`; web Realtime Connection Manager, live counter and saved-user toasts; Vite `/ws` proxy for local use.
+- Tests: 45 integration tests (`phase5.test.ts`), 20 gateway unit tests, web manager tests, 4 real-backend Playwright tests.
+- No migration.
+
+#### Changed
+
+- The real counter replaces the placeholder in real mode; the toast area is a landmark only while it has content.
+- Integration helpers clear id-keyed Valkey state on database reset (ids restart on every reset).
+
+#### Decisions and known limits
+
+- Owner decisions 2026-12-17: timings approved as provisional defaults (lease 45 s, grace 10 s, debounce 5 s, cooldown 60 s, reset window 30 s, heartbeat 15 s, 300 messages per minute); no `block.created` presence handler (it would leak the block), blocks enforced silently at dispatch in both directions and failing closed; OD-13: Invisible registered users are not counted (anonymous, guest and visible users are); OD-35 stays in Phase 9.
+- Production Valkey ACLs must allow `~social:*` and `+@scripting`; documented in valkey-design.md and the deployment document, no production change made.
+- Entry-proxy configuration for `/ws` is Phase 9 (OD-35). Notifications are best effort. No load test of connection capacity.
+
+### Phase 4: User Profiles, Preferences, Social Graph and Account Lifecycle (completed, Codespace verified 2026-12-16, closed by the owner 2026-12-17: integration 170/170, real-backend Playwright 13/13, mock Playwright 23/23; as of 2026-12-17 GitHub Actions had not run; it passed on 2026-12-18 in pull request 1, not yet on `main`)
+
+#### Added
+
+- Migrations 0007 to 0010: saved users, blocks, block-set versions, matchmaking preferences, keywords, sanctions registry, 17-type outbox constraint.
+- Modules `profile-preferences`, `social-graph`, `safety-policy` (sanctions core, login gate), `account-lifecycle`; account deletion with a 30-day recovery (restore by login with the current password), a purge job in the workers, versioned fail-closed block cache.
+- Routes `/v1/profile`, `/v1/saved`, `/v1/blocked`, `/v1/account/delete`, `/v1/account/restore`.
+- Web: Settings (visibility, notification opt-in, enhancements, deletion and restoration), Saved, Blocked and Recent screens wired to the real client, registration carries a guest's preferences over.
+- Tests: 57 integration tests in `phase4.test.ts` (including `trg_users_transitions`), unit tests for validation, the public projection, lifecycle hooks, the block cache and sanction input, web tests and `e2e-real/phase4.spec.ts`.
+
+#### Changed
+
+- A new account's default visibility is `invisible`. Account deletion now revokes every session and leaves the browser anonymous.
+
+#### Decisions (owner-approved 2026-12-16; DBD-76 with a legal-retention review condition for sanctions)
+
+- DBD-74 to DBD-77: own gender, language and country are not collected (OD-04, OD-05); in-app opt-in notifications (OD-14, OD-15); deletion and purge rules (OD-19); public profile is the username only (OD-22).
+
+#### Known limits
+
+- Production Valkey ACLs must allow the key group `social:*`. No rate limits on the new write routes; sanction FKs to reports and admins wait for Phase 8; unblocking restores earlier saved entries.
+
 ### Phase 3: Authentication, Guest Sessions and ARIL Identity (completed and verified in CI, 2026-12-13; commit `beb8184`, Actions run `49135138151`)
 
 #### Added

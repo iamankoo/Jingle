@@ -11,3 +11,6 @@ export const chatModule: ModuleDescriptor = {
   name: 'chat',
   layer: 4,
 };
+
+export { CHAT_LIMITS, chatSeqKey, createChat, validateChatText } from './service.js';
+export type { Chat, ChatAck, ChatDeps, ChatRejection } from './service.js';

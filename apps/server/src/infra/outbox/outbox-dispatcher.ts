@@ -119,6 +119,8 @@ export class OutboxDispatcher {
   private running = false;
   private loop: Promise<void> | undefined;
   private wake: (() => void) | undefined;
+  /** A hint that arrived while a pass was running: its event may be newer than the claim, so another pass follows. */
+  private hinted = false;
   private unsubscribe: (() => Promise<void>) | undefined;
 
   constructor(
@@ -238,11 +240,17 @@ export class OutboxDispatcher {
     if (this.running) return;
     this.running = true;
     if (this.deps.bus) {
-      this.unsubscribe = await this.deps.bus.subscribe(CHANNELS.wakeOutbox, () => this.wake?.()).catch(() => undefined); // Valkey down: polling still dispatches
+      this.unsubscribe = await this.deps.bus
+        .subscribe(CHANNELS.wakeOutbox, () => {
+          this.hinted = true;
+          this.wake?.();
+        })
+        .catch(() => undefined); // Valkey down: polling still dispatches
     }
     this.loop = (async () => {
       while (this.running) {
         let claimed = 0;
+        this.hinted = false;
         try {
           claimed = await this.runOnce();
           await this.refreshGauges();
@@ -250,7 +258,7 @@ export class OutboxDispatcher {
           this.deps.logger.warn({ error: errorClass(error) }, 'outbox dispatch pass failed');
         }
         if (!this.running) break;
-        if (claimed >= this.settings.batchSize) continue; // backlog: go again at once
+        if (claimed >= this.settings.batchSize || this.hinted) continue; // backlog or a new hint: go again at once
         await new Promise<void>((resolve) => {
           const timer = setTimeout(resolve, this.settings.pollIntervalMs);
           this.wake = () => {

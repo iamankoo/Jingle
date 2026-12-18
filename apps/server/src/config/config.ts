@@ -27,7 +27,14 @@ export class ConfigError extends Error {
 }
 
 /** Secret names. Values never appear in logs, errors or the example file. */
-export const SECRET_NAMES = ['DATABASE_PASSWORD', 'VALKEY_PASSWORD', 'KEYED_HASH_SECRET'] as const;
+export const SECRET_NAMES = [
+  'DATABASE_PASSWORD',
+  'VALKEY_PASSWORD',
+  'KEYED_HASH_SECRET',
+  'TURN_SHARED_SECRET',
+] as const;
+/** Secrets that may be absent: without TURN_SHARED_SECRET no TURN credential is issued (STUN-only ICE, Phase 7). */
+export const OPTIONAL_SECRET_NAMES: readonly (typeof SECRET_NAMES)[number][] = ['TURN_SHARED_SECRET'];
 export type SecretName = (typeof SECRET_NAMES)[number];
 
 /** The development-only online-count placeholder value (AD-22). */
@@ -102,6 +109,15 @@ const EnvSchema = z.object({
    * value below is PROVISIONAL until the owner sets it. Cookie "Secure" may be
    * false only in development and test (plain-HTTP localhost).
    */
+  /**
+   * Phase 7 (webrtc-and-media.md section 8; AD-11), all PROVISIONAL. Comma-separated URL lists; empty = none.
+   * The TURN credentials are derived from the optional secret TURN_SHARED_SECRET (shared only with the TURN service).
+   */
+  STUN_URLS: z.string(),
+  TURN_URLS: z.string(),
+  TURN_CREDENTIAL_TTL_S: int(60, 86_400),
+  /** The per-call relay-only capability (OD-08 undecided): off unless the owner decides otherwise. */
+  ICE_RELAY_ONLY: bool,
   SESSION_COOKIE_SECURE: bool,
   SESSION_ANON_TTL_S: int(60, 31_536_000),
   SESSION_GUEST_TTL_S: int(60, 31_536_000),
@@ -129,6 +145,30 @@ const EnvSchema = z.object({
   LIMIT_GUEST_PER_SOURCE_HOUR: int(1, 10_000),
   LIMIT_REGISTER_PER_SOURCE_HOUR: int(1, 10_000),
 
+  /**
+   * Provisional launch values of the open decisions (closure decision D8). The defaults are the values the product runs
+   * with today; the ranges keep them within what the rest of the system can carry. Not every internal constant is here.
+   */
+  MATCH_WEIGHT_KEYWORD: int(1, 100_000), // OD-06
+  MATCH_MAX_GENDER: int(0, 10_000), // OD-06
+  MATCH_MAX_LANGUAGE: int(0, 10_000), // OD-06
+  MATCH_MAX_GEOGRAPHY: int(0, 10_000), // OD-06
+  MATCH_MAX_WAIT: int(0, 10_000), // OD-06
+  MATCH_WAIT_SATURATION_S: int(10, 3_600), // OD-06
+  MATCH_RELAX_AFTER_S: int(5, 600), // OD-06
+  MATCH_RELAXED_FACTOR: z.coerce.number().min(0).max(1), // OD-06
+  MATCH_GENDER_WINDOW: int(1, 200), // OD-06
+  MATCH_REMATCH_COOLDOWN_S: int(1, 86_400), // OD-06
+  CALL_CONNECT_TIMEOUT_S: int(5, 120), // OD-07; at most the lifetime of the reservation hints
+  CHAT_MAX_CHARS: int(1, 1_000), // OD-09; the client and the frame limit are sized for the launch value
+  CHAT_MESSAGES_PER_WINDOW: int(1, 15), // OD-09; at most the gateway's burst for chat
+  CHAT_WINDOW_S: int(1, 60), // OD-09
+  REQUEST_TTL_S: int(30, 3_600), // OD-16
+  REQUEST_MAX_PER_SENDER_PER_HOUR: int(1, 1_000), // OD-16
+  REQUEST_MAX_PER_PAIR_PER_HOUR: int(1, 100), // OD-16
+  REQUEST_DECLINE_COOLDOWN_S: int(0, 86_400), // OD-16
+  ENHANCEMENT_DEFAULT_INTENSITY: int(0, 100), // OD-23
+
   DEV_ONLINE_COUNT_PLACEHOLDER: bool,
 });
 
@@ -140,6 +180,10 @@ export interface AppConfig extends EnvValues {
 
 const CODE_DEFAULTS: Record<string, string> = {
   LOG_LEVEL: 'info',
+  STUN_URLS: '',
+  TURN_URLS: '',
+  TURN_CREDENTIAL_TTL_S: '3600',
+  ICE_RELAY_ONLY: 'false',
   HTTP_API_HOST: '127.0.0.1',
   HTTP_API_PORT: '3000',
   REALTIME_GATEWAY_HOST: '127.0.0.1',
@@ -191,6 +235,26 @@ const CODE_DEFAULTS: Record<string, string> = {
   LIMIT_AGE_PER_SOURCE_10MIN: '30',
   LIMIT_GUEST_PER_SOURCE_HOUR: '20',
   LIMIT_REGISTER_PER_SOURCE_HOUR: '10',
+  // [provisional, D8] see the schema
+  MATCH_WEIGHT_KEYWORD: '1000',
+  MATCH_MAX_GENDER: '100',
+  MATCH_MAX_LANGUAGE: '100',
+  MATCH_MAX_GEOGRAPHY: '200',
+  MATCH_MAX_WAIT: '100',
+  MATCH_WAIT_SATURATION_S: '300',
+  MATCH_RELAX_AFTER_S: '45',
+  MATCH_RELAXED_FACTOR: '0.4',
+  MATCH_GENDER_WINDOW: '20',
+  MATCH_REMATCH_COOLDOWN_S: '300',
+  CALL_CONNECT_TIMEOUT_S: '30',
+  CHAT_MAX_CHARS: '1000',
+  CHAT_MESSAGES_PER_WINDOW: '10',
+  CHAT_WINDOW_S: '10',
+  REQUEST_TTL_S: '120',
+  REQUEST_MAX_PER_SENDER_PER_HOUR: '10',
+  REQUEST_MAX_PER_PAIR_PER_HOUR: '3',
+  REQUEST_DECLINE_COOLDOWN_S: '600',
+  ENHANCEMENT_DEFAULT_INTENSITY: '50',
 };
 
 const PROFILE_DEFAULTS: Record<AppEnv, Record<string, string>> = {
@@ -300,9 +364,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, options: LoadOp
       problems.push(`${issue.path.join('.')}: ${issue.message}`);
     }
   }
-  const required = new Set(options.requiredSecrets ?? SECRET_NAMES);
+  const required = new Set(options.requiredSecrets ?? SECRET_NAMES.filter((n) => !OPTIONAL_SECRET_NAMES.includes(n)));
+  const present = (name: SecretName) => (env[name] ?? '') !== '' || (env[`${name}_FILE`] ?? '') !== '';
   const secrets = Object.fromEntries(
-    SECRET_NAMES.map((name) => [name, required.has(name) ? readSecret(name, env, appEnv, problems, readFile) : '']),
+    SECRET_NAMES.map((name) => [
+      name,
+      required.has(name) || (OPTIONAL_SECRET_NAMES.includes(name) && present(name))
+        ? readSecret(name, env, appEnv, problems, readFile)
+        : '',
+    ]),
   ) as Record<SecretName, string>;
 
   if (parsed.success) problems.push(...profileGuards(parsed.data));
@@ -318,6 +388,12 @@ function profileGuards(c: EnvValues): string[] {
   }
   if (c.THROTTLE_BASE_DELAY_S > c.THROTTLE_MAX_DELAY_S) {
     problems.push('THROTTLE_BASE_DELAY_S: must not exceed THROTTLE_MAX_DELAY_S');
+  }
+  if (c.MATCH_MAX_GENDER + c.MATCH_MAX_LANGUAGE + c.MATCH_MAX_GEOGRAPHY + c.MATCH_MAX_WAIT >= c.MATCH_WEIGHT_KEYWORD) {
+    problems.push('MATCH_WEIGHT_KEYWORD: must exceed the sum of the other four MATCH_MAX_* values (keyword dominance)');
+  }
+  if (c.REQUEST_MAX_PER_PAIR_PER_HOUR > c.REQUEST_MAX_PER_SENDER_PER_HOUR) {
+    problems.push('REQUEST_MAX_PER_PAIR_PER_HOUR: must not exceed REQUEST_MAX_PER_SENDER_PER_HOUR');
   }
   if (c.APP_ENV === 'staging' || c.APP_ENV === 'production') {
     if (c.DATABASE_SSL === 'disable') problems.push(`DATABASE_SSL: must not be "disable" in ${c.APP_ENV}`);

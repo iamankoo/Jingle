@@ -2,7 +2,7 @@
 
 **Meet Strangers. Make Connections.** An 18+ random video-chat platform.
 
-> **Status: Phase 1 completed and verified in CI (2026-12-11). Phase 2 (Frontend Foundation and User Interface) completed and verified in CI (2026-12-12); Phase 3 has not started.** The screens exist with mock data only; no backend feature works yet. See [Phases.md](Phases.md) for the roadmap and progress, [architecture.md](architecture.md) for the approved architecture (G0) and requirements (G1), [techstack.md](techstack.md) (G2) and [database-design.md](database-design.md) (G3).
+> **Status (2026-12-18): Phases 1 to 4 are complete. Phases 5 (real time and presence), 6 (matchmaking) and 7 (calls, camera enhancement, chat, Recent Users) are implemented and not yet closed; Phases 8 to 10 have not started.** Nothing is deployed to production. See [Phases.md](Phases.md) for the roadmap and progress, [architecture.md](architecture.md) for the approved architecture (G0) and requirements (G1), [techstack.md](techstack.md) (G2) and [database-design.md](database-design.md) (G3).
 
 ## Repository layout
 

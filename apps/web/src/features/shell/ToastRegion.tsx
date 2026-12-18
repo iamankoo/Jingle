@@ -13,6 +13,8 @@ export function ToastRegion() {
   const visible = registered ? items.filter((n) => (n.kind === 'saved-user-online' ? onlineOpt : requestsOpt)) : [];
   return (
     <div
+      // A landmark only while there is something in it: the live region itself is always present so it is announced.
+      {...(visible.length > 0 ? { role: 'region', 'aria-label': 'Live alerts' } : {})}
       aria-live="polite"
       className="pointer-events-none fixed inset-x-0 top-14 z-30 flex flex-col items-center gap-2 px-4"
     >

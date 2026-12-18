@@ -1,6 +1,6 @@
 # Live Chat
 
-> **Implementation status: Not implemented.**
+> **Implementation status: Implemented in Phase 7; closure pending.** Delivery through the reconnect grace period was added in closure step 6 (see section 14).
 
 ## 1. Overview and Purpose
 
@@ -62,8 +62,8 @@ sequenceDiagram
     end
 ```
 
-- **De-duplication:** `clientMsgId` is unique per sender per call. A retry after a lost acknowledgement does not produce a duplicate delivery.
-- **Failure state:** if no acknowledgement arrives within a timeout, the client marks the message `failed` and offers a retry with the same `clientMsgId`.
+- **De-duplication:** `clientMsgId` is unique per sender per call. The receiving client shows each ID once, so a retransmission never produces a duplicate message.
+- **Delivery and failure state:** `chat.ack` means the server accepted and relayed the message. The receiving client answers `chat.delivered {callId, clientMsgId}`, which reaches the sender as `chat.delivered`; only then is the message `sent`. Until then the sender retransmits the same `clientMsgId` (every 3 seconds and after a reconnect). After 20 seconds it marks the message `failed` and offers a retry. The server stores no text: only short-lived ID markers (relayed, throttled, delivered).
 - **Ordering:** server timestamps and per-call sequence numbers give a single order shown to both participants.
 - **Call end:** the client clears its in-memory transcript. The server deletes the buffer, unless a report snapshot is taken (OD-09).
 
@@ -88,7 +88,7 @@ sequenceDiagram
 
 | Failure | Handling |
 |---|---|
-| Gateway disconnect | The client queues outgoing messages as `sending` until it reconnects or the call ends, then marks them `failed`. |
+| Gateway disconnect | The client keeps outgoing messages as `sending` and retransmits them after it reconnects; after the delivery window or the end of the call they are `failed`. |
 | Buffer write failure | Delivery still happens (the buffer exists only for evidence). The event is logged as a metric. |
 | Peer offline in grace period | Deliveries to the peer are retried until the grace period ends. If the peer never returns, the call ends. |
 | Ephemeral store loss | Chat for affected calls fails, and the calls are treated as ended (see [video-call.md](video-call.md)). |
@@ -111,4 +111,6 @@ OD-09 (limits and buffer retention), OD-20 (retention of report snapshots).
 
 ## 14. Implementation Status
 
-**Not implemented.**
+**Implemented in Phase 7 (2026-12-17).** `modules/chat`: `chat.send` (validated text, at most 1,000 characters, no control or bidirectional-override characters; at most 10 messages per 10 s per user; both PROVISIONAL, OD-09), `chat.ack`, `chat.message` and throttled `chat.typing`. The server checks membership through the Call Orchestrator on every message, de-duplicates by `clientMsgId` (a retry is acknowledged, not relayed twice), numbers messages per call, and relays to the peer's delivery channel. Nothing of a message is stored: there is no buffer and no snapshot (OD-09 owner decision of 2026-12-11); Valkey holds only the per-call counter (destroyed at call end), content-free duplicate markers and rate counters. The client shows `sending`, `sent` and `failed` with retry (the same client id), clears the transcript at call end, and renders text as text. **Evidence:** integration tests (ordering, de-duplication, flood, stranger, chat after the call, content absent from logs, Valkey and PostgreSQL) and the real-browser chat test. Report intake with evidence is Phase 8.
+
+**Closure step 6 (2026-12-18):** delivery confirmation and retransmission as described in section 8. The limits are configurable (`CHAT_*`, closure step 7); `chat.message` also carries `clientMsgId`.

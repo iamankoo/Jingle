@@ -6,7 +6,11 @@
  * usernames (OD-03), keywords (OD-32) and chat messages (OD-09). The server is the
  * authority and enforces its own limits in later phases.
  */
+import { parseTunables } from './tunables';
+
 export const MAX_CONTINENTS = 3;
+
+export const TUNABLES = parseTunables(import.meta.env);
 
 export const LIMITS = {
   /** Provisional, OD-03. */
@@ -19,7 +23,7 @@ export const LIMITS = {
   /** Provisional, OD-32. */
   keywordLength: 30,
   /** Provisional, OD-09. */
-  chatMessageMax: 1000,
+  chatMessageMax: TUNABLES.chatMaxChars,
 } as const;
 
 /**

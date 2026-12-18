@@ -21,6 +21,7 @@ export function VideoTile({
   placement,
   muted,
   cameraOff,
+  micOff,
 }: {
   video: 'local' | 'remote';
   label: string;
@@ -28,6 +29,7 @@ export function VideoTile({
   placement: Placement;
   muted?: boolean;
   cameraOff?: boolean;
+  micOff?: boolean;
 }) {
   const ref = useRef<HTMLVideoElement>(null);
   const native = stream?.native ?? null;
@@ -58,13 +60,18 @@ export function VideoTile({
       <span className="absolute left-2 top-2 rounded-full bg-ink/70 px-2 py-0.5 text-xs font-semibold text-white">
         {label}
       </span>
+      {micOff ? (
+        <span className="absolute right-2 top-2 rounded-full bg-ink/70 px-2 py-0.5 text-xs font-semibold text-white">
+          Muted
+        </span>
+      ) : null}
       {placement === 'pip' ? null : cameraOff ? (
         <span className="absolute inset-0 flex items-center justify-center text-white">Camera is off</span>
-      ) : native && video === 'remote' ? (
+      ) : stream?.mock && video === 'remote' ? (
         <span className="absolute inset-0 flex items-center justify-center px-4 text-center text-sm text-white/80">
           Mock video: no real media in this prototype
         </span>
-      ) : native ? (
+      ) : stream?.mock ? (
         <span className="absolute inset-0 flex items-center justify-center px-4 text-center text-sm text-white/80">
           Mock preview: your camera is not on
         </span>

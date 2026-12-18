@@ -1,6 +1,6 @@
 # Jingle Mingle — System Design Index
 
-> **Implementation status: Not implemented.** Every document in this folder describes the target architecture only. No application code, schema, dependency or infrastructure exists yet.
+> **Implementation status: these documents describe the target architecture. What is built so far is recorded in [Phases.md](../Phases.md).**
 
 ## 1. Overview and Purpose
 
@@ -88,7 +88,7 @@ All open questions are registered as **OD-01 … OD-42** in [open-decisions.md](
 
 ## 14. Implementation Status
 
-**Not implemented.**
+See [Phases.md](../Phases.md) for the current implementation status.
 
 ---
 

@@ -1,9 +1,9 @@
 /**
  * Profile & Preferences: layer 2 module (public interface only; AD-02).
  *
- * Phase 3 implements only what registration needs: creating the profile row (the username)
- * inside the registration transaction, and reading a registered user's username. The rest of
- * the module (preferences, attributes, keywords) arrives in Phase 4.
+ * Phase 3: creating the profile row (the username) inside the registration transaction.
+ * Phase 4: GetProfile, UpdateProfile, SetVisibility, UpdateNotificationPreferences, the public
+ * projection and the purge of the module's personal data.
  * Other modules may import this file and nothing else inside this directory.
  */
 import type { Queryable } from '../../infra/durable/durable-store.js';
@@ -15,9 +15,8 @@ export const profilePreferencesModule: ModuleDescriptor = {
 };
 
 /**
- * [provisional, OD-14] The default presence mode of a new account is undecided. The most
- * private value is used until the owner decides: nobody sees the user online unless they
- * choose to be visible.
+ * OD-14 (decided for Phase 4, recommended default): a new account is `invisible`. Nobody sees
+ * the user online unless they choose to be visible. Revisited with Phase 5 (presence).
  */
 export const DEFAULT_VISIBILITY_MODE = 'invisible' as const;
 
@@ -50,3 +49,73 @@ export async function getUsername(db: Queryable, userId: number): Promise<string
   );
   return result.rows[0]?.username ?? null;
 }
+
+/** Usernames of registered users, for composing lists (saved users, blocked users). Missing ids are absent. */
+export async function getUsernames(db: Queryable, userIds: readonly number[]): Promise<Map<number, string>> {
+  const out = new Map<number, string>();
+  if (userIds.length === 0) return out;
+  const rows = (
+    await db.query<{ user_id: string; username: string }>(
+      'SELECT user_id, username FROM profiles.user_profiles WHERE user_id = ANY($1::bigint[])',
+      [userIds],
+    )
+  ).rows;
+  for (const r of rows) out.set(Number(r.user_id), r.username);
+  return out;
+}
+
+/** The stored visibility mode of a registered user; null when there is no profile (guests, purged users). */
+export async function readVisibility(db: Queryable, userId: number): Promise<'online' | 'invisible' | null> {
+  const r = await db.query<{ visibility_mode: 'online' | 'invisible' }>(
+    'SELECT visibility_mode FROM profiles.user_profiles WHERE user_id = $1',
+    [userId],
+  );
+  return r.rows[0]?.visibility_mode ?? null;
+}
+
+/** The users, among `userIds`, who switched on the global saved-user online notification (OD-15). */
+export async function usersWithSavedNotifications(db: Queryable, userIds: readonly number[]): Promise<Set<number>> {
+  if (userIds.length === 0) return new Set();
+  const rows = (
+    await db.query<{ user_id: string }>(
+      'SELECT user_id FROM profiles.user_profiles WHERE user_id = ANY($1::bigint[]) AND saved_user_notifications_enabled',
+      [userIds],
+    )
+  ).rows;
+  return new Set(rows.map((r) => Number(r.user_id)));
+}
+
+/**
+ * Deletes everything this module holds about a user (the purge, OD-19; data-lifecycle.md §6.3).
+ * Runs in the purge transaction. Idempotent.
+ */
+export async function purgeUserData(tx: Queryable, userId: number): Promise<void> {
+  await tx.query('DELETE FROM profiles.user_keywords WHERE user_id = $1', [userId]);
+  await tx.query('DELETE FROM profiles.matchmaking_preferences WHERE user_id = $1', [userId]);
+  await tx.query('DELETE FROM profiles.user_profiles WHERE user_id = $1', [userId]);
+}
+
+export {
+  createProfileService,
+  readOwnProfile,
+  type OwnProfile,
+  type ProfilePatch,
+  type ProfileService,
+} from './service.js';
+export { toPublicProfile, type PublicProfile } from './public-profile.js';
+export {
+  DEFAULT_ENHANCEMENT_PREFERENCES,
+  DEFAULT_MATCHMAKING_PREFERENCES,
+  isVisibilityMode,
+  keywordKey,
+  KEYWORD_MAX_COUNT,
+  KEYWORD_MAX_LENGTH,
+  validateEnhancements,
+  validateKeywords,
+  validateMatchmaking,
+  ValidationError,
+  type EnhancementPreferences,
+  type GenderPreference,
+  type MatchmakingPreferences,
+  type VisibilityMode,
+} from './validation.js';

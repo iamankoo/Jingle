@@ -17,7 +17,7 @@ import {
   type OutboxHandler,
 } from '../../src/infra/outbox/outbox-dispatcher.js';
 import { wakeDispatchers, writeOutboxEvent } from '../../src/infra/outbox/outbox-writer.js';
-import { appStore, bus, eventually, resetDatabase, valkey } from './helpers.js';
+import { appStore, bus, eventually, sleep, resetDatabase, valkey } from './helpers.js';
 
 const schemas: EventPayloadSchemas = {
   'config.changed': z.strictObject({ seq: z.number().int() }),
@@ -98,12 +98,71 @@ describe('dispatcher', () => {
     const written = await write('agg-1', 1);
     await wakeDispatchers(eventBus);
     await eventually(
-      async () => seen.length,
-      (n) => n === 1,
+      async () => (await statusOf(written.eventId))?.status,
+      (s) => s === 'dispatched',
     );
-    expect(await statusOf(written.eventId)).toMatchObject({ status: 'dispatched' });
+    expect(seen).toHaveLength(1);
     const consumed = await app.query('SELECT 1 FROM platform.consumed_events WHERE event_id = $1', [written.eventId]);
     expect(consumed.rowCount).toBe(1);
+    await d.stop();
+    await eventBus.close();
+    await store.close();
+  });
+
+  it('a hint that arrives during a pass starts another pass instead of being dropped', async () => {
+    const store = valkey('outbox-rewake');
+    const eventBus = bus(store);
+    let hints = 0;
+    await eventBus.subscribe(CHANNELS.wakeOutbox, () => (hints += 1));
+    const seen: string[] = [];
+    let second: string | undefined;
+    const handler: OutboxHandler = {
+      name: 'test.rewake',
+      eventTypes: ['config.changed'],
+      async handle(event) {
+        seen.push(event.aggregateId);
+        if (second !== undefined) return;
+        second = (await write('agg-late', 2)).eventId; // committed after this pass claimed its batch
+        await wakeDispatchers(eventBus);
+        await eventually(
+          async () => hints,
+          (n) => n === 1,
+        );
+      },
+    };
+    const d = new OutboxDispatcher(settings('d1', { pollIntervalMs: 60_000 }), { store: app, bus: eventBus, logger }, [
+      handler,
+    ]);
+    await write('agg-first', 1);
+    await d.start();
+    await eventually(
+      async () => seen.length,
+      (n) => n === 2,
+    ); // far sooner than the 60 s poll
+    expect(seen).toEqual(['agg-first', 'agg-late']);
+    await d.stop();
+    await eventBus.close();
+    await store.close();
+  });
+
+  it('duplicate, late and lost wake-up hints change nothing about what takes effect', async () => {
+    const { seen, handler } = recorder();
+    const store = valkey('outbox-hints');
+    const eventBus = bus(store);
+    const d = new OutboxDispatcher(settings('d1', { pollIntervalMs: 200 }), { store: app, bus: eventBus, logger }, [
+      handler,
+    ]);
+    await d.start();
+    const hinted = await write('agg-dup', 1);
+    for (let i = 0; i < 20; i += 1) await wakeDispatchers(eventBus); // duplicates
+    const lost = await write('agg-lost', 2); // no hint at all: polling finds it
+    await eventually(
+      async () => [(await statusOf(hinted.eventId))?.status, (await statusOf(lost.eventId))?.status],
+      (s) => s.every((x) => x === 'dispatched'),
+    );
+    for (let i = 0; i < 5; i += 1) await wakeDispatchers(eventBus); // late: nothing left to do
+    await sleep(500);
+    expect(seen.map((s) => s.aggregate).sort()).toEqual(['agg-dup', 'agg-lost']);
     await d.stop();
     await eventBus.close();
     await store.close();

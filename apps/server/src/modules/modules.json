@@ -30,7 +30,7 @@
       "name": "social-graph",
       "title": "Social Graph",
       "layer": 2,
-      "tables": ["social.saved_users", "social.blocked_users"]
+      "tables": ["social.saved_users", "social.blocked_users", "social.block_set_versions"]
     },
     { "name": "safety-policy", "title": "Safety Policy", "layer": 2, "tables": ["moderation.user_sanctions"] },
     { "name": "account-lifecycle", "title": "Account Lifecycle", "layer": 2, "tables": [] },

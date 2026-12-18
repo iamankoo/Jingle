@@ -62,9 +62,21 @@ function Bubble({ message, onRetry }: { message: ChatMessage; onRetry: () => voi
   );
 }
 
-function SafetyDialog({ kind, onClose }: { kind: 'report' | 'block' | null; onClose: () => void }) {
+function SafetyDialog({
+  kind,
+  onClose,
+  onBlock,
+}: {
+  kind: 'report' | 'block' | null;
+  onClose: () => void;
+  onBlock: () => Promise<void>;
+}) {
   const [done, setDone] = useState(false);
-  useEffect(() => setDone(false), [kind]);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setDone(false);
+    setFailed(false);
+  }, [kind]);
   return (
     <Modal
       open={kind !== null}
@@ -73,16 +85,32 @@ function SafetyDialog({ kind, onClose }: { kind: 'report' | 'block' | null; onCl
       description={
         kind === 'report'
           ? 'Tell us what went wrong. Prototype: reports are not sent anywhere yet.'
-          : 'Blocking stops you from being matched with this person. Prototype: nothing is blocked yet.'
+          : 'Blocking ends this call and stops you from being matched with this person again.'
       }
     >
       {done ? (
         <p role="status" className="text-ink-soft">
-          Noted for this prototype only. The real {kind} flow arrives in a later phase.
+          {kind === 'block'
+            ? 'Blocked.'
+            : 'Noted for this prototype only. The real report flow arrives in a later phase.'}
         </p>
       ) : (
         <div className="flex flex-col gap-3">
-          <Button variant={kind === 'block' ? 'danger' : 'primary'} onClick={() => setDone(true)}>
+          {failed ? (
+            <p role="alert" className="text-danger">
+              That did not work. Please try again.
+            </p>
+          ) : null}
+          <Button
+            variant={kind === 'block' ? 'danger' : 'primary'}
+            onClick={() => {
+              if (kind !== 'block') return setDone(true);
+              onBlock().then(
+                () => setDone(true),
+                () => setFailed(true),
+              );
+            }}
+          >
             {kind === 'report' ? 'Submit report' : 'Block user'}
           </Button>
           <Button variant="ghost" onClick={onClose}>
@@ -96,7 +124,7 @@ function SafetyDialog({ kind, onClose }: { kind: 'report' | 'block' | null; onCl
 
 /** Text-only chat for a call (requirement 3.5). No attachments. The transcript lives in memory only. */
 export function ChatPanel({ peerName }: { peerName: string }) {
-  const { chat } = useServices();
+  const { chat, call, api } = useServices();
   const messages = useObservable(chat.messages);
   const typing = useObservable(chat.peerTyping);
   const [draft, setDraft] = useState('');
@@ -217,7 +245,14 @@ export function ChatPanel({ peerName }: { peerName: string }) {
           Send
         </Button>
       </form>
-      <SafetyDialog kind={safety} onClose={() => setSafety(null)} />
+      <SafetyDialog
+        kind={safety}
+        onClose={() => setSafety(null)}
+        onBlock={async () => {
+          const who = call.state.get().peer;
+          if (who) await api.blockUser(who.ref);
+        }}
+      />
     </section>
   );
 }

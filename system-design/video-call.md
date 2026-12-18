@@ -1,6 +1,6 @@
 # Video-Call Lifecycle, Controls and Layout
 
-> **Implementation status: Not implemented.**
+> **Implementation status: Implemented in Phases 6 and 7; closure pending.** Single-tab call ownership (OD-17) is implemented (see section 14 and [Phases.md](../Phases.md)).
 
 ## 1. Overview and Purpose
 
@@ -112,7 +112,8 @@ If any check fails, nothing changes and the caller gets a conflict. After succes
 
 - **WebSocket lost while media continues:** the call stays `ACTIVE` through the gateway disconnect grace period. When the client reconnects with the same page-session ID, its participation is restored.
 - **Grace expires:** the call ends with `peer_disconnected`, and the remaining participant is notified.
-- **Both sides lose media but keep signaling:** clients attempt an ICE restart. If that fails, the client sends `call.end` with a failure reason.
+- **A reload or a closed page (implemented, closure audit 2026-12-17):** the page that owns the call is the page that holds the media (`owner_page` on the participation row in PostgreSQL, removed with the call). When that page closes and the same page-session id has not returned after the presence grace period, the call ends: `left` for that user, `peer_left` for the partner. A new page of the same user (a reload) or another tab does not keep the call alive, because the media lived in the closed page. Resuming a call in a new page is not supported.
+- **Media lost while signaling works:** the offerer restarts ICE every 10 seconds; after 30 seconds without recovery the client sends `call.end` with reason `media_failed`, and both participants receive `call.ended` with that reason (D5).
 
 ## 7. API / Event Boundaries
 
@@ -159,4 +160,6 @@ OD-07 (Next and termination semantics), OD-17 (participation-holding connection)
 
 ## 14. Implementation Status
 
-**Not implemented.**
+**Phase 7 (2026-12-17) completes the call lifecycle:** `call.connected` from both participants moves the call from `connecting` to `active` (`call.active` is delivered, the move is idempotent); `call.next` ends the call with reason `next` for the presser and `peer_left` for the other (OD-07, provisional: the presser searches again from the client with its preferences, the partner is not requeued, no confirmation step and no minimum duration); simultaneous Next or End ends the call once; enforcement (block, sanction, deletion, revocation) still ends calls with the neutral reason `ended`; `call.media_state` is relayed as `call.peer_media_state`; a block from inside a call uses the call-participant reference and ends the call. The disconnect grace period is the existing liveness window: a call whose participants both lose their sockets ends after the liveness deadline (60 s, provisional), and is kept while either holds a connection. Reconnect resume of a reserved call after a page reload is NOT built (the call ends).
+
+**Partly implemented (Phase 6, 2026-12-17): the Call Orchestrator core.** Participant states, the atomic dual reservation, `match.found` (call id, role, peer username, participant reference), the connection-establishment timeout (`connect_timeout`), the liveness backstop, `call.end` and neutral `call.ended` are real and tested against PostgreSQL and Valkey. `match.found` has no TURN credentials. Signaling, WebRTC media, chat, `participant_connected` reporting from clients and Next/requeue (OD-07) are **not implemented** (Phase 7). No call, chat, signaling or media content is stored: ending a call deletes its rows.

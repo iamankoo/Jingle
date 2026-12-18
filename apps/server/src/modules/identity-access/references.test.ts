@@ -25,6 +25,19 @@ describe('Reference Service (AD-04)', () => {
     }
   });
 
+  it('revokeAll invalidates everything issued to a viewer so far, and nothing issued after', async () => {
+    const { refs } = setup();
+    const before = await refs.issue({ scope: 'recent-entry', viewer: 'user:1', target: '2', ttlMs: 60_000 });
+    const other = await refs.issue({ scope: 'recent-entry', viewer: 'user:9', target: '2', ttlMs: 60_000 });
+    await refs.revokeAll('user:1');
+    expect(await refs.resolve({ scope: 'recent-entry', viewer: 'user:1', reference: before })).toBeNull();
+    const after = await refs.issue({ scope: 'recent-entry', viewer: 'user:1', target: '3', ttlMs: 60_000 });
+    expect(await refs.resolve({ scope: 'recent-entry', viewer: 'user:1', reference: after })).toBe('3');
+    expect(await refs.resolve({ scope: 'recent-entry', viewer: 'user:9', reference: other })).toBe('2'); // another viewer is unaffected
+    await refs.revokeAll('user:1');
+    expect(await refs.resolve({ scope: 'recent-entry', viewer: 'user:1', reference: after })).toBeNull();
+  });
+
   it('expires and can be revoked', async () => {
     const { store, refs } = setup();
     const ref = await refs.issue({ scope: 'request', viewer: 'v', target: 't', ttlMs: 1_000 });

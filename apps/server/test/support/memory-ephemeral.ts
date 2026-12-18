@@ -105,6 +105,10 @@ export function createMemoryEphemeral(): MemoryEphemeral {
       guard();
       return { epoch: 'memory', reset: false };
     },
+    async runScript() {
+      guard();
+      throw new Error('server-side scripts need a real Valkey (the memory store cannot run them)');
+    },
     async ping() {
       guard();
     },
