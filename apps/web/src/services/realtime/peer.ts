@@ -47,6 +47,9 @@ export function qualityOf(rttMs: number | null, lossRatio: number): NetworkQuali
   return 'good';
 }
 
+const OFFER_REPEAT_MS = 3_000;
+const OFFER_REPEATS = 10;
+
 export function createPeerConnectionManager(options: PeerOptions): PeerConnectionManager {
   const { realtime, media } = options;
   const remoteStream = createObservable<StreamHandle | null>(null);
@@ -64,6 +67,7 @@ export function createPeerConnectionManager(options: PeerOptions): PeerConnectio
   let statsTimer: ReturnType<typeof setInterval> | undefined;
   let refreshTimer: ReturnType<typeof setTimeout> | undefined;
   let restartTimer: ReturnType<typeof setTimeout> | undefined;
+  let offerTimer: ReturnType<typeof setInterval> | undefined;
   let connectStartedAt = 0;
   let connectedAt = 0;
   let qualitySent = false;
@@ -96,7 +100,18 @@ export function createPeerConnectionManager(options: PeerOptions): PeerConnectio
     const offer = await conn.createOffer(restart ? { iceRestart: true } : undefined);
     if (mine !== generation) return;
     await conn.setLocalDescription(offer);
-    send('signal.offer', { callId: current.callId, sdp: offer.sdp ?? '', ...(restart ? { restart: true } : {}) });
+    const extra = restart ? { restart: true } : {};
+    send('signal.offer', { callId: current.callId, sdp: offer.sdp ?? '', ...extra });
+    // Either side may be reconnecting and miss the offer or the answer: repeat it until the answer arrives.
+    clearInterval(offerTimer);
+    let repeats = 0;
+    offerTimer = setInterval(() => {
+      if (mine !== generation || conn.signalingState !== 'have-local-offer' || ++repeats > OFFER_REPEATS) {
+        clearInterval(offerTimer);
+        return;
+      }
+      send('signal.offer', { callId: current.callId, sdp: conn.localDescription?.sdp ?? offer.sdp ?? '', ...extra });
+    }, OFFER_REPEAT_MS);
   }
 
   async function onOffer(sdp: string): Promise<void> {
@@ -246,6 +261,7 @@ export function createPeerConnectionManager(options: PeerOptions): PeerConnectio
     clearInterval(statsTimer);
     clearTimeout(refreshTimer);
     clearTimeout(restartTimer);
+    clearInterval(offerTimer);
     unsubscribe?.();
     unsubscribe = null;
     unwatchMedia.forEach((u) => u());
@@ -310,5 +326,10 @@ export function createPeerConnectionManager(options: PeerOptions): PeerConnectio
       if (callSession.role === 'offerer') void makeOffer(false).catch(() => undefined);
     },
     close,
+    resume() {
+      if (pc?.connectionState !== 'connected') return;
+      reportedConnected = false;
+      reportConnected();
+    },
   };
 }

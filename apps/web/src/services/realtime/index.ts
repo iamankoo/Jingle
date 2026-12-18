@@ -181,6 +181,7 @@ export function createRealtimeManager(options: RealtimeOptions): RealtimeConnect
 
   return {
     status,
+    pageSessionId: pageSession,
     onlineCount,
     send,
     subscribe(listener) {

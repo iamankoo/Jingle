@@ -143,16 +143,31 @@ GitHub Actions passed all four checks on `4a05260` (run 50219075490), which reso
 | # | Decision | Built |
 |---|---|---|
 | D1 | Keep pull request 1 open; merge only after the remaining work and a final verification. | n/a |
-| D2 | A connection request's call is owned by the tab that **sent** the request. If that tab has closed before acceptance, the response is a generic `unavailable`: no call starts and ownership is not transferred. On the receiving side, the tab that clicks Accept owns that participant's call. Same ownership model as OD-17 (the searching tab owns the call). | No |
-| D3 | If the owner tab closes while searching, the search is cancelled. Search ownership is not transferred to another tab. | No |
-| D4 | Logging out ends only the search or call owned by the revoked session, for unmatched searches as well as active calls. Other sessions of the same identity are unaffected. | No |
+| D2 | A connection request's call is owned by the tab that **sent** the request. If that tab has closed before acceptance, the response is a generic `unavailable`: no call starts and ownership is not transferred. On the receiving side, the tab that clicks Accept owns that participant's call. Same ownership model as OD-17 (the searching tab owns the call). | Yes |
+| D3 | If the owner tab closes while searching, the search is cancelled. Search ownership is not transferred to another tab. | Yes |
+| D4 | Logging out ends only the search or call owned by the revoked session, for unmatched searches as well as active calls. Other sessions of the same identity are unaffected. | Yes |
 | D5 | A call whose media cannot recover ends after 30 seconds. | No |
 | D6 | Chat sent while the partner is disconnected stays ephemeral through the reconnect grace period and is delivered on reconnection; it is never stored permanently. If delivery becomes impossible it is marked failed and can be retried. | No |
 | D7 | On canvas context loss, send the raw camera at once and restore enhancement when the canvas recovers. | No |
 | D8 | OD-06, OD-07, OD-09, OD-16, OD-23, OD-25 and OD-33 values remain provisional launch values, configurable and documented. They are to become configurable, with documented defaults and validation, as bounded work in step 7. The scope is those provisional launch values; other internal constants are not exposed. | Partly: several are code constants |
 | D9 | Basic device and browser validation is required for closure. Production TURN and the IP-exposure policy are launch gates. GPU or face-aware enhancement is not required. | No |
 
-Recent Users references are bound to the page session (decided earlier, section 7). Not built.
+Recent Users references are bound to the page session (decided earlier, section 7). Built, as is OD-17 (on the
+pull request branch, not on `main`).
+
+**Steps 2 to 4 (2026-12-18, verified in a Codespace; on the pull request branch, not on `main`):** the client asks `match.state` after a
+reconnect and applies a missed `match.found` or `call.ended`; a search, call and connection request belong to one tab
+(migration 0012), other tabs are only told the call is elsewhere; a recent entry works only for the tab it was issued to.
+Finding 1 below is resolved by this work.
+
+Verification (Codespace `jingle-phase4`, separate clone of `8f131eb` with the changes applied): integration 13 files,
+291/291; real-backend Playwright, direct media, 34 passed and 2 skipped (network fault and TURN stopped, both opt-in),
+twice; the network-fault specs with `JINGLE_E2E_NETFAULT=true`, 3 passed and 1 skipped; mock Playwright 23/23. The
+forced-relay (TURN) run was not repeated, and physical-device testing is still outstanding. Limits:
+
+- A search or call with no recorded owner is unrestricted (service-level callers only; the gateway and HTTP routes always record one).
+- A sending tab whose socket is briefly down at the moment of acceptance counts as closed: the request fails as `unavailable`.
+- Logout still invalidates the user's Recent Users references in every session (AD-15, existing behaviour; D4 covers searches and calls).
 
 **Findings from the second read-only audit (code reading; not yet reproduced):**
 

@@ -9,6 +9,7 @@ All notable changes to Jingle Mingle. The format follows [Keep a Changelog](http
 - Owner decisions D1 to D9 recorded (closure audit, section 8). Pull request 1 stays open until the remaining work is verified.
 - Fixed two racy integration tests (outbox wake-up status; internal-id check on `match.found`). Pull-request CI (run 50219075490 on `4a05260`) passed; CI on `main` has not run these changes.
 - Documentation status statements corrected.
+- Steps 2 to 4 (pull request 1, not yet on `main`): recovery of a missed `match.found` or `call.ended` through `match.state` after a reconnect; one tab owns a search, call and connection request (OD-17, D2 to D4, migration 0012); Recent Users references are bound to the tab they were issued to. The page-session id is now sent as `x-page-session` on state-changing HTTP requests, and `call:page:*` is replaced by ownership columns in PostgreSQL and `call:ended:*`.
 
 ### Phase 5 toast test investigation (2026-12-17)
 

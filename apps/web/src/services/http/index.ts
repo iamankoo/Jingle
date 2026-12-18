@@ -44,6 +44,8 @@ export interface HttpApiOptions {
   readonly fallback: ApiClient;
   readonly baseUrl?: string;
   readonly fetchImpl?: typeof fetch;
+  /** The tab's page-session id, so that the server can tie a request or a reference to this tab. */
+  readonly pageSession?: string | undefined;
   /** Called when the signed-in identity changed (login, register, logout) so in-memory Recent Users can be cleared. */
   readonly onAccountSwitched?: () => void;
   /** Called after any change of the session cookie's identity (login, register, logout, a guest name), to reconnect the socket. */
@@ -70,6 +72,7 @@ export function createHttpApiClient(options: HttpApiOptions): ApiClient {
     const headers: Record<string, string> = {};
     if (body !== undefined) headers['content-type'] = 'application/json';
     if (csrf && method !== 'GET') headers['x-csrf-token'] = csrf;
+    if (options.pageSession && method !== 'GET') headers['x-page-session'] = options.pageSession;
     let response: Response;
     try {
       response = await doFetch(`${base}${path}`, {

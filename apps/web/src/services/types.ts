@@ -127,6 +127,8 @@ export interface OnlineCountSource {
 
 export interface RealtimeConnectionManager {
   readonly status: Observable<ConnectionStatus>;
+  /** This tab's random id: the server gives a search, a call and Recent Users references to one tab. */
+  readonly pageSessionId?: string;
   readonly onlineCount: OnlineCountSource;
   connect(): void;
   disconnect(): void;
@@ -200,11 +202,14 @@ export interface PeerConnectionManager {
   readonly peerMedia: Observable<PeerMediaState>;
   connect(peer: UserRef, session?: CallSession): void;
   close(): void;
+  /** After a signaling reconnect: tells the server again that media is connected. */
+  resume?(): void;
 }
 
 // ---------------------------------------------------------------- call lifecycle
 
-export type CallStatus = 'idle' | 'searching' | 'active' | 'ended';
+/** `elsewhere`: another tab of this person holds the search or call (OD-17). */
+export type CallStatus = 'idle' | 'searching' | 'active' | 'ended' | 'elsewhere';
 
 export interface CallState {
   readonly status: CallStatus;

@@ -36,9 +36,9 @@ import { readVisibility } from '../../src/modules/profile-preferences/index.js';
 import { createLogger } from '../../src/observability/logger.js';
 import { composeServices, type ComposedServices } from '../../src/roles/compose.js';
 import { DEFAULT_GATEWAY_TIMING, startGateway, type Gateway } from '../../src/roles/realtime-gateway/gateway.js';
+import { matchHandlers } from '../../src/roles/realtime-gateway/match-handlers.js';
 import { realtimeOutboxHandlers } from '../../src/roles/realtime/outbox-handlers.js';
 import { matchingOutboxHandlers } from '../../src/roles/realtime/matching-handlers.js';
-import { JoinError } from '../../src/modules/matchmaking/index.js';
 import { RequestError } from '../../src/modules/connection-requests/index.js';
 import { ReservationError } from '../../src/modules/call-orchestrator/index.js';
 import { appStore, bus, eventually, ownerStore, resetDatabase, sleep, valkey } from './helpers.js';
@@ -159,30 +159,7 @@ async function startInstance(name: string, over: Partial<Parameters<typeof start
       bus: eventBus,
       ephemeral: eph,
       logger,
-      match: {
-        async join(userId, data) {
-          try {
-            await services.matchmaking.join(userId, data);
-            return null;
-          } catch (error) {
-            if (error instanceof JoinError)
-              return error.code === 'inactive' || error.code === 'restricted' ? 'forbidden' : error.code;
-            throw error;
-          }
-        },
-        async cancel(userId) {
-          await services.matchmaking.cancel(userId);
-        },
-        async endCall(userId) {
-          await services.orchestrator.endCallOf(userId, 'left', userId);
-        },
-        async state(userId) {
-          const call = await services.orchestrator.liveCallOf(app, userId);
-          if (call) return { state: call.state === 'active' ? 'in_call' : 'reserved' };
-          const stage = await services.matchmaking.currentStage(userId);
-          return stage ? { state: 'queued', stage } : { state: 'idle' };
-        },
-      },
+      match: matchHandlers(services, app, presence),
     },
   );
   const instance: Instance = {
@@ -210,6 +187,8 @@ class Browser {
   email = '';
   username = '';
   userId = 0;
+  /** The tab that sends this browser's HTTP requests (the last one connected, unless a test sets it). */
+  page = '';
   readonly ip = `10.${(nextIp >> 16) & 255}.${(nextIp >> 8) & 255}.${nextIp++ & 255}`;
 
   async request(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, body?: unknown) {
@@ -217,6 +196,7 @@ class Browser {
     if (body !== undefined) headers['content-type'] = 'application/json';
     if (this.jar.size > 0) headers['cookie'] = [...this.jar].map(([k, v]) => `${k}=${v}`).join('; ');
     if (this.csrf) headers['x-csrf-token'] = this.csrf;
+    if (this.page) headers['x-page-session'] = this.page;
     const res = await api.inject({
       method,
       url,
@@ -341,6 +321,7 @@ function connect(
     const headers: Record<string, string> = {};
     if (browser.cookie) headers['cookie'] = `${COOKIE}=${browser.cookie}`;
     const ps = opts.ps ?? `page-${process.pid}-${++pageCounter}`;
+    if (browser instanceof Browser) browser.page = ps;
     const ws = new WebSocket(`ws://127.0.0.1:${inst.port}/ws?ps=${ps}`, {
       headers,
       origin: opts.origin === null ? undefined : (opts.origin ?? ORIGIN),

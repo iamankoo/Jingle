@@ -30,6 +30,7 @@ const realServices = () => {
     ...mocks,
     api: createHttpApiClient({
       fallback: mocks.api,
+      pageSession: realtime.pageSessionId,
       onAccountSwitched: () => mocks.recent.clear(),
       onSessionChanged: () => realtime.reconnect(),
     }),

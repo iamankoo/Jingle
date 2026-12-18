@@ -33,6 +33,8 @@ export interface ChatDeps {
   readonly logger: Logger;
   /** The peer of the caller in the call they name, or null (unknown, foreign or ended call). Never from the client. */
   readonly peerOf: (userId: number, callId: string) => Promise<number | null>;
+  /** The tab of the peer that owns its side of the call (OD-17), so that only it receives the message. */
+  readonly peerPageOf?: (userId: number, callId: string) => Promise<string | null>;
   readonly metrics?: { readonly message: (outcome: 'sent' | 'duplicate' | ChatRejection) => void };
   readonly now?: () => number;
 }
@@ -91,10 +93,11 @@ export function createChat(deps: ChatDeps) {
       }
       const seq = await ephemeral.incr(chatSeqKey(callId), CHAT_LIMITS.seqTtlMs);
       const messageId = String(seq);
+      const page = (await deps.peerPageOf?.(userId, callId)) ?? undefined;
       try {
         await bus.publish(
           CHANNELS.deliverUser(peer),
-          JSON.stringify({ t: 'event', name: 'chat.message', data: { callId, messageId, text, serverTs } }),
+          JSON.stringify({ t: 'event', name: 'chat.message', data: { callId, messageId, text, serverTs }, page }),
         );
       } catch (error) {
         logger.warn({ error: error instanceof Error ? error.name : 'unknown' }, 'chat relay failed'); // never the text
@@ -112,9 +115,10 @@ export function createChat(deps: ChatDeps) {
         return false;
       const peer = await deps.peerOf(userId, callId);
       if (peer === null) return false;
+      const page = (await deps.peerPageOf?.(userId, callId)) ?? undefined;
       await bus.publish(
         CHANNELS.deliverUser(peer),
-        JSON.stringify({ t: 'event', name: 'chat.typing', data: { callId } }),
+        JSON.stringify({ t: 'event', name: 'chat.typing', data: { callId }, page }),
       );
       return true;
     },

@@ -140,7 +140,7 @@ Owner: Call Orchestrator.
 | Key | Type | Contents | TTL | If lost |
 |---|---|---|---|---|
 | `call:active:<matchId>` | Hash | `state`, the two `user_id`s, each participant's `participant_ref`, `connect_deadline_at`, `row_version` | Connect deadline while `connecting`; then refreshed while active [provisional: 2 min] | Rebuilt from `matching.matches` and `match_reservations` on the next signaling or chat message (cache miss) |
-| `call:page:<matchId>:<userId>` | String | the page-session id that reported `call.connected` (the page that holds the media); content-free | 6 hours; deleted when the call ends. Read when that page closes: if it has not returned after the presence grace period the call ends | The reload rule cannot fire; the connect timeout, the liveness backstop and the presence sweep still end the call |
+| `call:ended:<matchId>:<userId>` | String (JSON) | `reason`, the page session that owned that side, and the Recent Users reference and username if one was issued | 10 minutes | A missed `call.ended` is not recovered after a reconnect |
 
 - Used to authorize every signaling and chat message without a PostgreSQL round trip (AD-09). A miss reads PostgreSQL. If PostgreSQL has no match, the message is rejected and the stale key is deleted. **Fail closed.**
 - **Signaling is never stored**: SDP and ICE messages are relayed through Pub/Sub only (section 4.10).
@@ -241,7 +241,7 @@ Server-side scripts run atomically in Valkey [verify script and function support
 | `token_bucket` | `rate_limit:*` | Refill, test and consume in one step |
 | `chat_accept` | `chat:session:<m>:seq`, `…:dedup` | Reject a duplicate `clientMsgId`; otherwise assign the next sequence number |
 | `notify_once` | `notification:dedup:*`, `notification:cooldown:*` | Succeed only if neither key exists, then set both |
-| `call_end_cleanup` | `call:active:<m>`, `call:page:<m>:*`, `chat:session:<m>:*`, `match:reservation:user:<a>`, `match:reservation:user:<b>` | Delete every transient key of the call |
+| `call_end_cleanup` | `call:active:<m>`, `chat:session:<m>:*`, `match:reservation:user:<a>`, `match:reservation:user:<b>` | Delete every transient key of the call |
 
 Single commands cover the rest: `SET NX PX` for leases and attempt markers, `INCR` for counters, `DEL` for revocation.
 

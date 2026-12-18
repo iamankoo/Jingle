@@ -37,9 +37,9 @@ import { createLogger } from '../../src/observability/logger.js';
 import { composeServices, type ComposedServices } from '../../src/roles/compose.js';
 import { DEFAULT_GATEWAY_TIMING, startGateway, type Gateway } from '../../src/roles/realtime-gateway/gateway.js';
 import { callHandlers } from '../../src/roles/realtime-gateway/call-handlers.js';
+import { matchHandlers } from '../../src/roles/realtime-gateway/match-handlers.js';
 import { realtimeOutboxHandlers } from '../../src/roles/realtime/outbox-handlers.js';
 import { matchingOutboxHandlers } from '../../src/roles/realtime/matching-handlers.js';
-import { JoinError } from '../../src/modules/matchmaking/index.js';
 import { verifyTurnCredential, type IceSettings } from '../../src/modules/call-orchestrator/index.js';
 import { appStore, bus, eventually, ownerStore, resetDatabase, sleep, valkey } from './helpers.js';
 
@@ -169,30 +169,7 @@ async function startInstance(name: string, over: Partial<Parameters<typeof start
       bus: eventBus,
       ephemeral: eph,
       logger,
-      match: {
-        async join(userId, data) {
-          try {
-            await services.matchmaking.join(userId, data);
-            return null;
-          } catch (error) {
-            if (error instanceof JoinError)
-              return error.code === 'inactive' || error.code === 'restricted' ? 'forbidden' : error.code;
-            throw error;
-          }
-        },
-        async cancel(userId) {
-          await services.matchmaking.cancel(userId);
-        },
-        async endCall(userId) {
-          await services.orchestrator.endCallOf(userId, 'left', userId);
-        },
-        async state(userId) {
-          const call = await services.orchestrator.liveCallOf(app, userId);
-          if (call) return { state: call.state === 'active' ? 'in_call' : 'reserved' };
-          const stage = await services.matchmaking.currentStage(userId);
-          return stage ? { state: 'queued', stage } : { state: 'idle' };
-        },
-      },
+      match: matchHandlers(services, app, presence),
       call: callHandlers(services, app, { presence }),
     },
   );
@@ -221,6 +198,8 @@ class Browser {
   email = '';
   username = '';
   userId = 0;
+  /** The tab that sends this browser's HTTP requests (the last one connected, unless a test sets it). */
+  page = '';
   readonly ip = `10.${(nextIp >> 16) & 255}.${(nextIp >> 8) & 255}.${nextIp++ & 255}`;
 
   async request(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, body?: unknown) {
@@ -228,6 +207,7 @@ class Browser {
     if (body !== undefined) headers['content-type'] = 'application/json';
     if (this.jar.size > 0) headers['cookie'] = [...this.jar].map(([k, v]) => `${k}=${v}`).join('; ');
     if (this.csrf) headers['x-csrf-token'] = this.csrf;
+    if (this.page) headers['x-page-session'] = this.page;
     const res = await api.inject({
       method,
       url,
@@ -352,6 +332,7 @@ function connect(
     const headers: Record<string, string> = {};
     if (browser.cookie) headers['cookie'] = `${COOKIE}=${browser.cookie}`;
     const ps = opts.ps ?? `page-${process.pid}-${++pageCounter}`;
+    if (browser instanceof Browser) browser.page = ps;
     const ws = new WebSocket(`ws://127.0.0.1:${inst.port}/ws?ps=${ps}`, {
       headers,
       origin: opts.origin === null ? undefined : (opts.origin ?? ORIGIN),
@@ -714,7 +695,7 @@ describe('7.4 call lifecycle', () => {
     await quiet();
     expect(m.a.c.count('call.active')).toBe(1); // announced once
     m.a.c.send('match.state');
-    expect((await m.a.c.waitFor('match.state')).data).toEqual({ state: 'in_call' });
+    expect((await m.a.c.waitFor('match.state')).data).toMatchObject({ state: 'in_call', match: { callId: m.callId } });
   });
 
   it('relays camera and microphone state to the peer only', async () => {
@@ -773,7 +754,8 @@ describe('7.10 Recent Users references', () => {
     expect(ra.username).toBe(m.b.b.username);
     expect(rb.username).toBe(m.a.b.username);
     const refs = primary.services.references;
-    expect(await refs.resolve({ scope: 'recent-entry', viewer: `user:${m.a.b.userId}`, reference: ra.ref })).toBe(
+    const page = m.a.b.page;
+    expect(await refs.resolve({ scope: 'recent-entry', viewer: `user:${m.a.b.userId}`, reference: ra.ref, page })).toBe(
       String(m.b.b.userId),
     );
     // Bound to its viewer: the partner cannot use it, and it is not a saved or blocked entry.
@@ -792,9 +774,10 @@ describe('7.10 Recent Users references', () => {
     const ra = (await m.a.c.waitFor('call.ended')).data!['recent'] as { ref: string };
     const refs = primary.services.references;
     const viewer = `user:${m.a.b.userId}`;
-    expect(await refs.resolve({ scope: 'recent-entry', viewer, reference: ra.ref })).not.toBeNull();
+    const page = m.a.b.page;
+    expect(await refs.resolve({ scope: 'recent-entry', viewer, reference: ra.ref, page })).not.toBeNull();
     expect((await m.a.b.request('POST', '/v1/account/logout')).status).toBe(200);
-    expect(await refs.resolve({ scope: 'recent-entry', viewer, reference: ra.ref })).toBeNull();
+    expect(await refs.resolve({ scope: 'recent-entry', viewer, reference: ra.ref, page })).toBeNull();
   });
 
   it('a call that never became ACTIVE, and an enforcement end, yield no recent entry', async () => {
@@ -953,24 +936,6 @@ describe('7.4 a page that held the media goes away', () => {
   });
 });
 
-describe('OD-17 multiple tabs: observed behaviour (owner decision still open)', () => {
-  it('records which connections of a participant receive call-scoped events', async () => {
-    const m = await matched();
-    const second = await ready(primary, m.answerer.b, { ps: 'second-tab-0000000000000001' });
-    keepAlive(second);
-    m.offerer.c.send('signal.offer', { callId: m.callId, sdp: SDP });
-    await nth(m.answerer.c, 'signal.offer', 1);
-    await quiet();
-    const received = {
-      firstTab: m.answerer.c.count('signal.offer'),
-      secondTab: second.count('signal.offer'),
-      secondTabMatchFound: second.count('match.found'),
-    };
-    console.log('OD-17 observation', JSON.stringify(received));
-    expect(received.firstTab).toBe(1);
-  });
-});
-
 describe('block from inside a call and anonymous quality reports', () => {
   it('the call-participant reference blocks the peer and ends the call; another user cannot use it', async () => {
     const m = await matched();
@@ -999,5 +964,269 @@ describe('block from inside a call and anonymous quality reports', () => {
     await quiet();
     expect(errorsOf(m.a.c)).toEqual(['invalid']);
     expect(errorsOf(x.c)).toEqual(['invalid']);
+  });
+});
+
+// ======================================================================= closure: tab ownership (OD-17, D2 to D4)
+
+const pageId = (label: string) => `tab-${label}-${process.pid}-${++pageCounter}`;
+/** One more tab of a user (or the first): connected, ready and kept alive. */
+async function openTab(b: Browser, ps = pageId('x')): Promise<Client> {
+  const c = await ready(primary, b, { ps });
+  keepAlive(c);
+  return c;
+}
+async function registeredOnline(): Promise<Browser> {
+  const b = await Browser.registered();
+  await goOnline(b);
+  return b;
+}
+/** Matches two tabs that each searched over their own socket, so that each owns its side. */
+async function matchTabs(a: Client, b: Client): Promise<string> {
+  a.send('match.join', {});
+  await a.waitFor('match.queued');
+  b.send('match.join', {});
+  await b.waitFor('match.queued');
+  expect(await passUntil()).toBe(1);
+  await b.waitFor('match.found');
+  return (await a.waitFor('match.found')).data!['callId'] as string;
+}
+const stateOf = async (c: Client, data: Record<string, unknown> = {}) => {
+  const before = c.count('match.state');
+  c.send('match.state', data);
+  return (await nth(c, 'match.state', before + 1)).data!;
+};
+/** A second login of the same account: another session of the same identity. */
+async function secondSession(first: Browser): Promise<Browser> {
+  const b = await Browser.anonymous();
+  b.userId = first.userId;
+  const r = await b.request('POST', '/v1/account/login', { email: first.email, password: PASSWORD });
+  expect(r.status).toBe(200);
+  return b;
+}
+const CALL_EVENTS = ['match.found', 'call.active', 'signal.offer', 'chat.message', 'call.ended'];
+const callEventsSeen = (c: Client) => CALL_EVENTS.reduce((n, e) => n + c.count(e), 0);
+
+describe('OD-17: the searching tab owns the call', () => {
+  it('another tab receives no call-scoped event, is only told the call is elsewhere, and cannot send', async () => {
+    const [a, b] = [await registeredOnline(), await registeredOnline()];
+    const owner1 = await openTab(a);
+    const other = await openTab(a);
+    const partner = await openTab(b);
+    const callId = await matchTabs(owner1, partner);
+    expect((await nth(other, 'call.elsewhere', 2)).data).toEqual({ active: true }); // queued, then matched
+    partner.send('call.connected', { callId, key: 'owner-test-bbbb' });
+    owner1.send('call.connected', { callId, key: 'owner-test-aaaa' });
+    await owner1.waitFor('call.active');
+    partner.send('chat.send', { callId, clientMsgId: 'own-msg-0001', text: 'hello' });
+    await owner1.waitFor('chat.message');
+    expect(await stateOf(other)).toEqual({ state: 'other_tab' });
+    for (const [event, data] of [
+      ['signal.ice_candidate', { callId, candidate: null }],
+      ['chat.send', { callId, clientMsgId: 'own-msg-0002', text: 'from the wrong tab' }],
+      ['call.connected', { callId, key: 'owner-test-cccc' }],
+      ['call.next', {}],
+      ['call.end', {}],
+      ['match.join', {}],
+    ] as const) {
+      const before = errorsOf(other).length;
+      other.send(event, data);
+      await eventually(
+        async () => errorsOf(other).length,
+        (n) => n > before,
+        5000,
+      );
+      expect(errorsOf(other).at(-1)).toBe('other_tab');
+    }
+    await quiet();
+    expect(await matchesTotal()).toBe(1);
+    expect(partner.count('chat.message')).toBe(0);
+    expect(callEventsSeen(other)).toBe(0);
+    owner1.send('call.end');
+    await partner.waitFor('call.ended');
+    await eventually(
+      async () => other.events.filter((e) => e.event === 'call.elsewhere').at(-1)?.data,
+      (d) => d?.['active'] === false,
+      5000,
+    );
+    expect(callEventsSeen(other)).toBe(0);
+  });
+
+  it('closing the searching tab cancels the search, and no other tab inherits it', async () => {
+    const a = await registeredOnline();
+    const searching = await openTab(a);
+    const other = await openTab(a);
+    searching.send('match.join', {});
+    await searching.waitFor('match.queued');
+    const before = errorsOf(other).length;
+    other.send('match.cancel');
+    await eventually(
+      async () => errorsOf(other).length,
+      (n) => n > before,
+      5000,
+    );
+    expect(await searchCount(a.userId)).toBe(1);
+    searching.ws.close();
+    await searching.closed;
+    await eventually(
+      async () => searchCount(a.userId),
+      (n) => n === 0,
+      PRESENCE.graceMs + 5000,
+    );
+    expect(await stateOf(other)).toEqual({ state: 'idle' });
+    other.send('match.join', {}); // an explicit new search is this tab's own
+    await other.waitFor('match.queued');
+    expect(await searchCount(a.userId)).toBe(1);
+  });
+
+  it('logout of another session leaves the search and the call; logout of the owning session ends them', async () => {
+    const [a, b] = [await registeredOnline(), await registeredOnline()];
+    const otherDevice = await secondSession(a);
+    const searching = await openTab(a);
+    const partner = await openTab(b);
+    const elsewhere = await openTab(otherDevice);
+    searching.send('match.join', {});
+    await searching.waitFor('match.queued');
+    expect((await otherDevice.request('POST', '/v1/account/logout')).status).toBe(200);
+    await elsewhere.closed; // the revocation has been dispatched and applied
+    await sleep(500);
+    expect(await searchCount(a.userId)).toBe(1);
+    partner.send('match.join', {});
+    await partner.waitFor('match.queued');
+    expect(await passUntil()).toBe(1);
+    await searching.waitFor('match.found');
+
+    const third = await secondSession(a);
+    const thirdTab = await openTab(third);
+    expect((await third.request('POST', '/v1/account/logout')).status).toBe(200);
+    await thirdTab.closed;
+    await sleep(500);
+    expect(await matchesTotal()).toBe(1);
+
+    expect((await a.request('POST', '/v1/account/logout')).status).toBe(200);
+    await partner.waitFor('call.ended');
+    expect(await matchesTotal()).toBe(0);
+  });
+});
+
+describe('D2: a connection request belongs to the tab that sent it', () => {
+  async function savedPair() {
+    const [a, b] = [await registeredOnline(), await registeredOnline()];
+    const saved = await primary.services.social.saveUser(a.userId, b.userId);
+    return { a, b, ref: saved.ref };
+  }
+
+  it('accepting gives the call to the sending tab and to the accepting tab only', async () => {
+    const { a, b, ref } = await savedPair();
+    const sender = await openTab(a);
+    const senderOther = await openTab(a);
+    const accepter = await openTab(b);
+    const accepterOther = await openTab(b);
+    a.page = sender.ws.url.split('ps=')[1]!;
+    b.page = accepter.ws.url.split('ps=')[1]!;
+    expect((await a.request('POST', '/v1/requests', { ref })).body['status']).toBe('sent');
+    const request = (await accepter.waitFor('request.received')).data!['ref'] as string;
+    const done = await b.request('POST', `/v1/requests/${request}/respond`, { accept: true });
+    expect(done.body['status']).toBe('accepted');
+    await sender.waitFor('match.found');
+    await accepter.waitFor('match.found');
+    await quiet();
+    expect(senderOther.count('match.found')).toBe(0);
+    expect(accepterOther.count('match.found')).toBe(0);
+    expect((await senderOther.waitFor('call.elsewhere')).data).toEqual({ active: true });
+    expect((await accepterOther.waitFor('call.elsewhere')).data).toEqual({ active: true });
+  });
+
+  it('is unavailable once the sending tab has closed, even though another tab of the sender is open', async () => {
+    const { a, b, ref } = await savedPair();
+    const sender = await openTab(a);
+    const senderOther = await openTab(a);
+    const accepter = await openTab(b);
+    a.page = sender.ws.url.split('ps=')[1]!;
+    b.page = accepter.ws.url.split('ps=')[1]!;
+    expect((await a.request('POST', '/v1/requests', { ref })).body['status']).toBe('sent');
+    const request = (await accepter.waitFor('request.received')).data!['ref'] as string;
+    sender.ws.close();
+    await sender.closed;
+    await sleep(300);
+    const done = await b.request('POST', `/v1/requests/${request}/respond`, { accept: true });
+    expect(done.body).toEqual({ status: 'unavailable' });
+    expect(await matchesTotal()).toBe(0);
+    expect(senderOther.count('match.found')).toBe(0);
+  });
+
+  it('refuses a request or an acceptance that names no tab', async () => {
+    const { a, ref } = await savedPair();
+    await openTab(a);
+    a.page = '';
+    expect((await a.request('POST', '/v1/requests', { ref })).status).toBe(400);
+  });
+});
+
+describe('state recovery through match.state', () => {
+  it('returns a missed match.found to the same tab after a reconnect', async () => {
+    const [a, b] = [await registeredOnline(), await registeredOnline()];
+    const ps = pageId('recover');
+    const first = await openTab(a, ps);
+    const partner = await openTab(b);
+    first.send('match.join', {});
+    await first.waitFor('match.queued');
+    partner.send('match.join', {});
+    await partner.waitFor('match.queued');
+    first.ws.close();
+    await first.closed;
+    expect(await passUntil()).toBe(1);
+    const back = await openTab(a, ps);
+    const state = await stateOf(back);
+    expect(state['state']).toBe('reserved');
+    const match = state['match'] as Record<string, unknown>;
+    expect(match['callId']).toBe((await partner.waitFor('match.found')).data!['callId']);
+    expect(match).toHaveProperty('ice');
+    expect(match).toHaveProperty('role');
+    expect(JSON.stringify(state)).not.toMatch(/ARIL|user_?id/i);
+  });
+
+  it('returns a missed call.ended with its Recent Users entry to the owning tab only', async () => {
+    const [a, b] = [await registeredOnline(), await registeredOnline()];
+    const ps = pageId('ended');
+    const first = await openTab(a, ps);
+    const partner = await openTab(b);
+    const callId = await matchTabs(first, partner);
+    first.send('call.connected', { callId, key: 'ended-test-aaaa' });
+    partner.send('call.connected', { callId, key: 'ended-test-bbbb' });
+    await first.waitFor('call.active');
+    first.ws.close();
+    await first.closed;
+    partner.send('call.end');
+    await partner.waitFor('call.ended');
+    const other = await openTab(a);
+    expect(await stateOf(other, { callId })).toEqual({ state: 'idle' });
+    const back = await openTab(a, ps);
+    const ended = (await stateOf(back, { callId }))['ended'] as Record<string, unknown>;
+    expect(ended['reason']).toBe('peer_left');
+    expect(ended['recent']).toMatchObject({ username: b.username });
+  });
+});
+
+describe('7.10 a Recent Users reference belongs to the tab it was issued to', () => {
+  it('another tab, or a request naming no tab, cannot use it', async () => {
+    const [a, b] = [await registeredOnline(), await registeredOnline()];
+    const tab = await openTab(a);
+    const partner = await openTab(b);
+    const callId = await matchTabs(tab, partner);
+    tab.send('call.connected', { callId, key: 'recent-test-aaaa' });
+    partner.send('call.connected', { callId, key: 'recent-test-bbbb' });
+    await tab.waitFor('call.active');
+    tab.send('call.end');
+    const ref = ((await tab.waitFor('call.ended')).data!['recent'] as { ref: string }).ref;
+    const owning = tab.ws.url.split('ps=')[1]!;
+    for (const route of ['/v1/saved', '/v1/blocked']) {
+      for (const page of ['', pageId('foreign')]) {
+        a.page = page;
+        expect((await a.request('POST', route, { ref })).status).toBe(409);
+      }
+    }
+    a.page = owning;
+    expect((await a.request('POST', '/v1/saved', { ref })).status).toBe(201);
   });
 });

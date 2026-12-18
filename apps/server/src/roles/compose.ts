@@ -183,6 +183,7 @@ export function composeServices(deps: ComposeDeps) {
     bus: deps.bus,
     logger,
     peerOf: async (userId, callId) => (await orchestrator.participantOf(userId, callId))?.peerUserId ?? null,
+    peerPageOf: async (userId, callId) => (await orchestrator.participantOf(userId, callId))?.peerPage ?? null,
     ...(m ? { metrics: { message: (outcome: string) => m.chatMessages.inc({ outcome }) } } : {}),
   });
   const matchmaking = createMatchmaking({

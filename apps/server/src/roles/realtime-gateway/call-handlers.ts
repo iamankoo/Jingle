@@ -14,20 +14,24 @@ export function callHandlers(
   } = {},
 ): CallHandlers {
   return {
+    holds: (userId, pageSessionId) => services.orchestrator.holds(userId, pageSessionId),
     signal: (userId, kind, callId, payload) => services.orchestrator.relaySignal(userId, kind, callId, payload),
     async connected(userId, callId, key, pageSessionId) {
       const r = await services.orchestrator.markConnected(userId, callId, key);
       if (r.result !== 'ok') return false;
-      await services.orchestrator.bindPage(userId, callId, pageSessionId);
+      await services.orchestrator.claimPage(userId, callId, pageSessionId);
       return true;
     },
     pageClosed(userId, pageSessionId) {
       const presence = options.presence ?? services.presence;
       const wait = presence.settings.graceMs + 1000;
       const timer = setTimeout(() => {
-        void services.orchestrator
-          .endIfPageGone(userId, pageSessionId, () => presence.pageIsLive(userId, pageSessionId))
-          .catch(() => undefined); // the presence sweep and the liveness backstop remain
+        const stillLive = () => presence.pageIsLive(userId, pageSessionId);
+        // A search or call owned by the closed tab ends; no other tab inherits it (OD-17).
+        void Promise.all([
+          services.matchmaking.removeOwnedBy(userId, pageSessionId, stillLive),
+          services.orchestrator.endIfPageGone(userId, pageSessionId, stillLive),
+        ]).catch(() => undefined); // the presence sweep and the liveness backstop remain
       }, wait);
       timer.unref();
     },

@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { API_MODE } from './config';
 import { useServices } from './services/context';
 import { useObservable } from './services/observable';
+import { ELSEWHERE_TEXT } from './features/call/elsewhere';
 import { AboutPage } from './features/home/AboutPage';
 import { HomePage } from './features/home/HomePage';
 import { CallPage } from './features/call/CallPage';
@@ -31,6 +32,19 @@ function CallRedirect() {
   return null;
 }
 
+/** Away from the call screen, a tab that does not own the search or call still says where it is (OD-17). */
+function ElsewhereNotice() {
+  const { call } = useServices();
+  const state = useObservable(call.state);
+  const { pathname } = useLocation();
+  if (state.status !== 'elsewhere' || pathname === '/call') return null;
+  return (
+    <p role="status" className="border-b border-line bg-surface-alt px-4 py-2 text-center text-sm">
+      {ELSEWHERE_TEXT}
+    </p>
+  );
+}
+
 /** Routes never contain ARIL or call IDs (frontend-architecture.md §3.1). */
 export function App() {
   return (
@@ -38,6 +52,7 @@ export function App() {
       <MockBanner />
       <SessionGate>
         <CallRedirect />
+        <ElsewhereNotice />
         <Routes>
           <Route element={<AppShell />}>
             <Route index element={<HomePage />} />

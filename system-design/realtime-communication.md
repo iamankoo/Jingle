@@ -1,6 +1,6 @@
 # Real-Time Communication (WebSocket)
 
-> **Implementation status: Implemented in Phases 5 to 7; closure pending.** Routing call-scoped events to the owning tab only (OD-17) is not built yet (see [Phases.md](../Phases.md)).
+> **Implementation status: Implemented in Phases 5 to 7; closure pending.** Call-scoped events go to the owning tab only (OD-17) (see [Phases.md](../Phases.md)).
 
 ## 1. Overview and Purpose
 

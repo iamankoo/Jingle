@@ -203,7 +203,10 @@ await runRole('workers', async (deps) => {
     try {
       await services.orchestrator.sweepConnectTimeouts();
       await services.orchestrator.sweepLiveness(isConnected);
-      await services.matchmaking.sweepLiveness(isConnected);
+      // A search lives only while the tab that owns it does (OD-17), even if the user has other tabs open.
+      await services.matchmaking.sweepLiveness((userId, page) =>
+        page === null ? isConnected(userId) : services.presence.pageIsLive(userId, page),
+      );
     } catch (error) {
       logger.error({ error: errorClass(error) }, 'matching cleanup failed');
     }

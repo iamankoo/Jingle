@@ -9,9 +9,9 @@
 import { createArgon2Hasher, createKeyedHash, policyFromConfig } from '../../modules/identity-access/index.js';
 import { readVisibility } from '../../modules/profile-preferences/index.js';
 import { sessionCookieName } from '../../http/identity-routes.js';
-import { JoinError } from '../../modules/matchmaking/index.js';
 import { composeServices, iceSettingsOf } from '../compose.js';
 import { callHandlers } from './call-handlers.js';
+import { matchHandlers } from './match-handlers.js';
 import { closeServer, Readiness, runRole, startOpsServer } from '../runtime.js';
 import { DEFAULT_GATEWAY_TIMING, startGateway } from './gateway.js';
 
@@ -48,30 +48,7 @@ await runRole('realtime-gateway', async (deps) => {
       bus,
       ephemeral,
       logger,
-      match: {
-        async join(userId, data) {
-          try {
-            await services.matchmaking.join(userId, data);
-            return null;
-          } catch (error) {
-            if (error instanceof JoinError)
-              return error.code === 'inactive' || error.code === 'restricted' ? 'forbidden' : error.code;
-            throw error;
-          }
-        },
-        async cancel(userId) {
-          await services.matchmaking.cancel(userId);
-        },
-        async endCall(userId) {
-          await services.orchestrator.endCallOf(userId, 'left', userId);
-        },
-        async state(userId) {
-          const call = await services.orchestrator.liveCallOf(durable, userId);
-          if (call) return { state: call.state === 'active' ? 'in_call' : 'reserved' };
-          const stage = await services.matchmaking.currentStage(userId);
-          return stage ? { state: 'queued', stage } : { state: 'idle' };
-        },
-      },
+      match: matchHandlers(services, durable),
       call: callHandlers(services, durable, {
         presence: services.presence,
         onQuality: (r) => {

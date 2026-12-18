@@ -10,6 +10,7 @@ import { useObservable } from '../../services/observable';
 import { useAppState } from '../../state/appState';
 import { ChatPanel } from '../chat/ChatPanel';
 import { ControlBar } from './ControlBar';
+import { ELSEWHERE_TEXT } from './elsewhere';
 import { MockPanel } from './MockPanel';
 import { VideoTile } from './VideoTile';
 
@@ -117,6 +118,16 @@ export function CallPage() {
     else if (callState.status === 'searching') dispatch({ type: 'searching' });
   }, [callState.status]);
 
+  // The other tab finished: nothing starts here by itself (ownership never moves silently).
+  const wasElsewhere = useRef(false);
+  useEffect(() => {
+    if (callState.status === 'elsewhere') wasElsewhere.current = true;
+    else if (callState.status === 'idle' && wasElsewhere.current) {
+      wasElsewhere.current = false;
+      navigate('/find');
+    }
+  }, [callState.status, navigate]);
+
   // Leaving the call screen stops capture and the call.
   useEffect(
     () => () => {
@@ -125,6 +136,17 @@ export function CallPage() {
     },
     [call, media],
   );
+
+  if (callState.status === 'elsewhere') {
+    return (
+      <div className="mx-auto max-w-xl px-4 py-10">
+        <h1 className="sr-only">Video chat</h1>
+        <StatePanel kind="empty" title={ELSEWHERE_TEXT} action={<Button onClick={() => navigate('/')}>Home</Button>}>
+          Continue there, or close that tab to use this one.
+        </StatePanel>
+      </div>
+    );
+  }
 
   if (permission !== 'granted') {
     return (

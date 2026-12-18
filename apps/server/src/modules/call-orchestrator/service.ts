@@ -56,7 +56,13 @@ export interface ReserveInput {
    * its own expectations (a search with the expected row_version, a pending request) and consumes its rows. It throws
    * `ReservationError('not_available')` when an expectation fails: nothing is then reserved.
    */
-  readonly claim: (tx: Queryable) => Promise<void>;
+  readonly claim: (tx: Queryable) => Promise<ReadonlyMap<number, Owner> | undefined>;
+}
+
+/** The tab and login session that own one participant's side of a call (OD-17). */
+export interface Owner {
+  readonly page: string | null;
+  readonly session: string | null;
 }
 
 export interface Reserved {
@@ -65,6 +71,7 @@ export interface Reserved {
   readonly highUserId: number;
   /** user id -> the reference that user uses to refer to the peer. */
   readonly refs: ReadonlyMap<number, string>;
+  readonly owners: ReadonlyMap<number, Owner>;
 }
 
 export interface LiveCall {
@@ -73,6 +80,10 @@ export interface LiveCall {
   readonly peerUserId: number;
   readonly lowUserId: number;
   readonly highUserId: number;
+  /** Null until known: nothing is then restricted to one tab. */
+  readonly ownerPage: string | null;
+  readonly ownerSession: string | null;
+  readonly peerPage: string | null;
 }
 
 export interface CallDeps {
@@ -97,8 +108,11 @@ export interface CallDeps {
 
 export const callActiveKey = (matchId: string) => `call:active:${matchId}`;
 export const reservationHintKey = (userId: number) => `match:reservation:user:${userId}`;
-/** The page session that holds a participant's media for a call (set when that page reports `call.connected`). */
-export const callPageKey = (matchId: string, userId: number) => `call:page:${matchId}:${userId}`;
+
+/** How a participant's call ended, kept briefly so that a client which missed `call.ended` can recover it. */
+export const callEndedKey = (matchId: string, userId: number) => `call:ended:${matchId}:${userId}`;
+const ENDED_TTL_MS = 10 * 60_000;
+const CALL_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function createCallOrchestrator(deps: CallDeps) {
   const { durable, ephemeral, bus, logger } = deps;
@@ -114,12 +128,36 @@ export function createCallOrchestrator(deps: CallDeps) {
     }
   };
 
+  /** A call-scoped event: only the owning tab gets it; `elsewhere` is what the other tabs are told instead. */
+  const publishCall = (
+    userId: number,
+    page: string | null | undefined,
+    name: string,
+    data: Record<string, unknown>,
+    elsewhere?: boolean,
+  ): Promise<void> =>
+    publish(userId, {
+      t: 'event',
+      name,
+      data,
+      ...(page ? { page, ...(elsewhere === undefined ? {} : { elsewhere }) } : {}),
+    });
+
   async function usernamesOf(ids: readonly number[]): Promise<Map<number, string>> {
     const names = await getUsernames(durable, ids);
     const missing = ids.filter((id) => !names.has(id));
     if (missing.length > 0) for (const [id, name] of await guestUsernames(durable, missing)) names.set(id, name);
     return names;
   }
+
+  /** The `match.found` payload of one participant (also what a reconnecting client is given again). */
+  const foundData = (matchId: string, offerer: boolean, peerName: string, ref: string): Record<string, unknown> => ({
+    callId: matchId,
+    // Deterministic roles: the lower id offers (never chosen by the client).
+    role: offerer ? 'offerer' : 'answerer',
+    peer: { username: peerName, ref },
+    ice: iceConfigFor(ice, { callId: matchId, participantRef: ref, now: Date.now() }),
+  });
 
   async function afterReserve(r: Reserved): Promise<void> {
     try {
@@ -140,17 +178,13 @@ export function createCallOrchestrator(deps: CallDeps) {
       [r.lowUserId, r.highUserId],
       [r.highUserId, r.lowUserId],
     ] as const) {
-      await publish(self, {
-        t: 'event',
-        name: 'match.found',
-        data: {
-          callId: r.matchId,
-          // Deterministic roles: the lower id offers (never chosen by the client).
-          role: self === r.lowUserId ? 'offerer' : 'answerer',
-          peer: { username: names.get(peer) ?? '', ref: r.refs.get(self) ?? '' },
-          ice: iceConfigFor(ice, { callId: r.matchId, participantRef: r.refs.get(self) ?? '', now: Date.now() }),
-        },
-      });
+      await publishCall(
+        self,
+        r.owners.get(self)?.page,
+        'match.found',
+        foundData(r.matchId, self === r.lowUserId, names.get(peer) ?? '', r.refs.get(self) ?? ''),
+        true,
+      );
     }
   }
 
@@ -160,9 +194,21 @@ export function createCallOrchestrator(deps: CallDeps) {
     /** The user's reservation or active call, from PostgreSQL. */
     async liveCallOf(db: Queryable, userId: number): Promise<LiveCall | null> {
       const row = (
-        await db.query<{ match_id: string; state: 'connecting' | 'active'; peer: string; low: string; high: string }>(
-          `SELECT r.match_id, m.state, r.peer_user_id AS peer, m.low_user_id AS low, m.high_user_id AS high
-             FROM matching.match_reservations r JOIN matching.matches m USING (match_id) WHERE r.user_id = $1`,
+        await db.query<{
+          match_id: string;
+          state: 'connecting' | 'active';
+          peer: string;
+          low: string;
+          high: string;
+          owner_page: string | null;
+          owner_session: string | null;
+          peer_page: string | null;
+        }>(
+          `SELECT r.match_id, m.state, r.peer_user_id AS peer, m.low_user_id AS low, m.high_user_id AS high,
+                  r.owner_page, r.owner_session, p.owner_page AS peer_page
+             FROM matching.match_reservations r JOIN matching.matches m USING (match_id)
+             JOIN matching.match_reservations p ON p.match_id = r.match_id AND p.user_id = r.peer_user_id
+            WHERE r.user_id = $1`,
           [userId],
         )
       ).rows[0];
@@ -173,6 +219,9 @@ export function createCallOrchestrator(deps: CallDeps) {
             peerUserId: Number(row.peer),
             lowUserId: Number(row.low),
             highUserId: Number(row.high),
+            ownerPage: row.owner_page,
+            ownerSession: row.owner_session,
+            peerPage: row.peer_page,
           }
         : null;
     },
@@ -207,7 +256,7 @@ export function createCallOrchestrator(deps: CallDeps) {
             [low, high],
           ]);
           if ((busy.rowCount ?? 0) > 0) throw new ReservationError('not_available');
-          await input.claim(tx);
+          const owners = (await input.claim(tx)) ?? new Map<number, Owner>();
           const matchRow = (
             await tx.query<{ match_id: string }>(
               `INSERT INTO matching.matches (origin, low_user_id, high_user_id, connect_deadline_at, liveness_deadline_at)
@@ -220,9 +269,17 @@ export function createCallOrchestrator(deps: CallDeps) {
           const match = matchRow.match_id;
           const rows = (
             await tx.query<{ user_id: string; participant_ref: string }>(
-              `INSERT INTO matching.match_reservations (match_id, user_id, peer_user_id)
-               VALUES ($1, $2, $3), ($1, $3, $2) RETURNING user_id, participant_ref`,
-              [match, low, high],
+              `INSERT INTO matching.match_reservations (match_id, user_id, peer_user_id, owner_page, owner_session)
+               VALUES ($1, $2, $3, $4, $5), ($1, $3, $2, $6, $7) RETURNING user_id, participant_ref`,
+              [
+                match,
+                low,
+                high,
+                owners.get(low)?.page ?? null,
+                owners.get(low)?.session ?? null,
+                owners.get(high)?.page ?? null,
+                owners.get(high)?.session ?? null,
+              ],
             )
           ).rows;
           await tx.query(
@@ -234,6 +291,7 @@ export function createCallOrchestrator(deps: CallDeps) {
             lowUserId: low,
             highUserId: high,
             refs: new Map(rows.map((r) => [Number(r.user_id), r.participant_ref])),
+            owners,
           };
         });
       } catch (error) {
@@ -271,19 +329,21 @@ export function createCallOrchestrator(deps: CallDeps) {
         const low = Number(row.low);
         const high = Number(row.high);
         await lockParticipants(tx, low, high);
+        const pages = new Map(
+          (
+            await tx.query<{ user_id: string; owner_page: string | null }>(
+              'SELECT user_id::text, owner_page FROM matching.match_reservations WHERE match_id = $1',
+              [matchId],
+            )
+          ).rows.map((r) => [Number(r.user_id), r.owner_page]),
+        );
         const deleted = await tx.query('DELETE FROM matching.matches WHERE match_id = $1', [matchId]);
-        return (deleted.rowCount ?? 0) > 0 ? { low, high, wasActive: row.was_active } : null;
+        return (deleted.rowCount ?? 0) > 0 ? { low, high, wasActive: row.was_active, pages } : null;
       });
       if (ended === null) return false;
       deps.metrics?.callEnded(reason);
       try {
-        await ephemeral.del(
-          callActiveKey(matchId),
-          reservationHintKey(ended.low),
-          reservationHintKey(ended.high),
-          callPageKey(matchId, ended.low),
-          callPageKey(matchId, ended.high),
-        );
+        await ephemeral.del(callActiveKey(matchId), reservationHintKey(ended.low), reservationHintKey(ended.high));
       } catch (error) {
         logger.warn({ error: error instanceof Error ? error.name : 'unknown' }, 'call hints not removed'); // TTL bounds them
       }
@@ -304,6 +364,7 @@ export function createCallOrchestrator(deps: CallDeps) {
           actor === undefined ? reason : id === actor ? (reason === 'next' ? 'next' : 'left') : 'peer_left';
         const data: Record<string, unknown> = { callId: matchId, reason: own };
         const peerName = names?.get(peer);
+        let recentRef: string | undefined;
         if (deps.references && peerName) {
           try {
             const ref = await deps.references.issue({
@@ -311,21 +372,73 @@ export function createCallOrchestrator(deps: CallDeps) {
               viewer: `user:${id}`,
               target: String(peer),
               ttlMs: RECENT_TTL_MS,
+              page: ended.pages.get(id) ?? undefined,
             });
             data['recent'] = { ref, username: peerName };
+            recentRef = ref;
           } catch (error) {
             logger.warn({ error: error instanceof Error ? error.name : 'unknown' }, 'recent entry not issued');
           }
         }
-        await publish(id, { t: 'event', name: 'call.ended', data });
+        try {
+          await ephemeral.setWithTtl(
+            callEndedKey(matchId, id),
+            JSON.stringify({ reason: own, page: ended.pages.get(id), ...(recentRef ? { ref: recentRef, peer } : {}) }),
+            ENDED_TTL_MS,
+          );
+        } catch (error) {
+          logger.warn({ error: error instanceof Error ? error.name : 'unknown' }, 'call outcome not kept');
+        }
+        await publishCall(id, ended.pages.get(id), 'call.ended', data, false);
       }
       return true;
+    },
+
+    /** The current call of a user as `match.found` described it, for a client that may have missed it. */
+    async matchOf(userId: number, call: LiveCall): Promise<Record<string, unknown> | null> {
+      const ref = (
+        await durable.query<{ participant_ref: string }>(
+          'SELECT participant_ref FROM matching.match_reservations WHERE match_id = $1 AND user_id = $2',
+          [call.matchId, userId],
+        )
+      ).rows[0]?.participant_ref;
+      if (ref === undefined) return null;
+      const name = (await usernamesOf([call.peerUserId])).get(call.peerUserId) ?? '';
+      return foundData(call.matchId, userId === call.lowUserId, name, ref);
+    },
+
+    /** How the named call ended for this user, or null (still live, unknown, foreign or long ago). */
+    async endedCallOf(userId: number, callId: unknown, page: string): Promise<Record<string, unknown> | null> {
+      if (typeof callId !== 'string' || !CALL_ID_RE.test(callId)) return null;
+      const raw = await ephemeral.get(callEndedKey(callId, userId));
+      if (raw === null) return null;
+      const kept = JSON.parse(raw) as { reason: string; page?: string | null; ref?: string; peer?: number };
+      if (kept.page && kept.page !== page) return null; // another tab's call
+      const name = kept.peer === undefined ? undefined : (await usernamesOf([kept.peer])).get(kept.peer);
+      return {
+        callId,
+        reason: kept.reason,
+        ...(kept.ref && name ? { recent: { ref: kept.ref, username: name } } : {}),
+      };
     },
 
     /** Ends whatever call the user is in (their own `call.end`, enforcement, a vanished user). */
     async endCallOf(userId: number, reason: CallEndReason, actor?: number): Promise<boolean> {
       const call = await service.liveCallOf(durable, userId);
       return call === null ? false : service.endCall(call.matchId, reason, actor);
+    },
+
+    /** True unless another tab of this user owns their current call. */
+    async holds(userId: number, page: string): Promise<boolean> {
+      const call = await service.liveCallOf(durable, userId);
+      return call === null || call.ownerPage === null || call.ownerPage === page;
+    },
+
+    /** A revoked session ends only the call it owns (D4); other sessions of the identity keep theirs. */
+    async endCallOfSession(userId: number, sessionId: string, reason: CallEndReason): Promise<boolean> {
+      const call = await service.liveCallOf(durable, userId);
+      if (call === null || (call.ownerSession !== null && call.ownerSession !== sessionId)) return false;
+      return service.endCall(call.matchId, reason);
     },
 
     /** Ends the call two users share, if any (a block between them). */
@@ -373,20 +486,31 @@ export function createCallOrchestrator(deps: CallDeps) {
       return ended;
     },
 
-    /** Remembers which page session holds the media of this participant (a reload is a different page session). */
+    /** Records which tab holds the media of this participant (a reload is a different page session). */
     async bindPage(userId: number, matchId: string, page: string): Promise<void> {
-      await ephemeral.setWithTtl(callPageKey(matchId, userId), page, RECENT_TTL_MS);
+      await durable.query(
+        'UPDATE matching.match_reservations SET owner_page = $3 WHERE match_id = $1 AND user_id = $2',
+        [matchId, userId, page],
+      );
+    },
+
+    /** The same, only when no tab owns it yet: ownership never moves from one tab to another. */
+    async claimPage(userId: number, matchId: string, page: string): Promise<void> {
+      await durable.query(
+        `UPDATE matching.match_reservations SET owner_page = $3
+          WHERE match_id = $1 AND user_id = $2 AND owner_page IS NULL`,
+        [matchId, userId, page],
+      );
     },
 
     /**
-     * The page that held a participant's call has closed. When it is still gone (`stillLive` false: the presence grace
-     * has passed and the page did not resume) the call ends: the media lived in that page and a reload cannot continue it.
-     * Another tab of the same user, or a reload of the page, does not keep the call alive.
+     * The tab that owned a participant's call has closed. When it is still gone (`stillLive` false: the presence grace
+     * has passed and the page did not resume) the call ends, whether it was connecting or active: the media lives in
+     * that page. Another tab of the same user, or a reload of the page, does not keep the call alive.
      */
     async endIfPageGone(userId: number, page: string, stillLive: () => Promise<boolean>): Promise<boolean> {
       const call = await service.liveCallOf(durable, userId);
-      if (call === null || call.state !== 'active') return false;
-      if ((await ephemeral.get(callPageKey(call.matchId, userId))) !== page) return false;
+      if (call === null || call.ownerPage !== page) return false;
       if (await stillLive()) return false;
       return service.endCall(call.matchId, 'left', userId);
     },
@@ -440,8 +564,10 @@ export function createCallOrchestrator(deps: CallDeps) {
         return { result: 'ok' as const, activated, low: Number(row.low), high: Number(row.high) };
       });
       if (out.activated) {
-        for (const id of [out.low, out.high])
-          await publish(id, { t: 'event', name: 'call.active', data: { callId: matchId } });
+        for (const id of [out.low, out.high]) {
+          const own = await service.liveCallOf(durable, id);
+          await publishCall(id, own?.ownerPage, 'call.active', { callId: matchId });
+        }
       }
       return { result: out.result, activated: out.activated };
     },
@@ -473,7 +599,7 @@ export function createCallOrchestrator(deps: CallDeps) {
       const allowed = me !== null && (kind === 'ice_candidate' || (kind === 'offer' ? me.offerer : !me.offerer));
       deps.metrics?.signal?.(kind, allowed ? 'relayed' : 'rejected');
       if (!allowed || me === null) return false;
-      await publish(me.peerUserId, { t: 'event', name: `signal.${kind}`, data: { callId, ...payload } });
+      await publishCall(me.peerUserId, me.peerPage, `signal.${kind}`, { callId, ...payload });
       return true;
     },
 
@@ -485,7 +611,7 @@ export function createCallOrchestrator(deps: CallDeps) {
     ): Promise<boolean> {
       const me = await service.participantOf(userId, callId);
       if (me === null) return false;
-      await publish(me.peerUserId, { t: 'event', name: 'call.peer_media_state', data: { callId, ...state } });
+      await publishCall(me.peerUserId, me.peerPage, 'call.peer_media_state', { callId, ...state });
       return true;
     },
 

@@ -40,7 +40,7 @@ import {
   type ScoringSettings,
 } from './scoring.js';
 
-export type JoinErrorCode = 'invalid' | 'restricted' | 'inactive' | 'in_call' | 'unavailable';
+export type JoinErrorCode = 'invalid' | 'restricted' | 'inactive' | 'in_call' | 'other_tab' | 'unavailable';
 export class JoinError extends Error {
   override readonly name = 'JoinError';
   constructor(
@@ -97,7 +97,14 @@ export interface MatchmakingDeps {
   };
 }
 
+/** Who starts a search, and how to ask whether another owning tab is still there. */
+export interface JoinOwnership {
+  readonly owner: { readonly page: string; readonly session: string | undefined };
+  readonly isLive: (page: string) => Promise<boolean>;
+}
+
 interface SearchRow {
+  owner_page: string | null;
   search_id: string;
   user_id: string;
   row_version: number;
@@ -133,7 +140,7 @@ const toEntry = (row: SearchRow): QueueEntry => ({
   kind: row.preferences.kind,
 });
 
-const SEARCH_COLUMNS = 'search_id, user_id::text, row_version, relaxation_stage, preferences, enqueued_at';
+const SEARCH_COLUMNS = 'search_id, user_id::text, row_version, relaxation_stage, preferences, enqueued_at, owner_page';
 
 export function createMatchmaking(deps: MatchmakingDeps) {
   const { durable, ephemeral, bus, orchestrator, social, logger } = deps;
@@ -149,9 +156,6 @@ export function createMatchmaking(deps: MatchmakingDeps) {
       logger.warn({ error: error instanceof Error ? error.name : 'unknown' }, 'queue delivery failed');
     }
   };
-  const event = (userId: number, name: string, data: Record<string, unknown> = {}) =>
-    publish(userId, { t: 'event', name, data });
-
   const sleepless = <T>(items: T[]): T[] => {
     // A small shuffle so that equal scores break ties randomly (matchmaking.md 3.3).
     for (let i = items.length - 1; i > 0; i -= 1) {
@@ -181,16 +185,47 @@ export function createMatchmaking(deps: MatchmakingDeps) {
     }
   }
 
-  async function removeSearch(userId: number): Promise<{ readonly searchId: string } | null> {
+  /** A search event for the owning tab; the other tabs are told whether a search is held elsewhere. */
+  const searchEvent = (
+    userId: number,
+    page: string | null | undefined,
+    name: string,
+    data: Record<string, unknown> = {},
+    elsewhere?: boolean,
+  ) =>
+    publish(userId, {
+      t: 'event',
+      name,
+      data,
+      ...(page ? { page, ...(elsewhere === undefined ? {} : { elsewhere }) } : {}),
+    });
+
+  async function removeSearch(userId: number): Promise<{ readonly page: string | null } | null> {
     const row = (
-      await durable.query<{ search_id: string }>(
-        'DELETE FROM matching.match_searches WHERE user_id = $1 RETURNING search_id',
+      await durable.query<{ search_id: string; owner_page: string | null }>(
+        'DELETE FROM matching.match_searches WHERE user_id = $1 RETURNING search_id, owner_page',
         [userId],
       )
     ).rows[0];
     if (!row) return null;
     await queue.remove(row.search_id).catch(() => undefined); // an index entry left over is harmless and expires
-    return { searchId: row.search_id };
+    return { page: row.owner_page };
+  }
+
+  /** Removes the search only if the given tab or session owns it. */
+  async function removeOwned(userId: number, column: 'owner_page' | 'owner_session', value: string): Promise<boolean> {
+    const row = (
+      await durable.query<{ search_id: string; owner_page: string | null }>(
+        `DELETE FROM matching.match_searches WHERE user_id = $1
+          AND (${column} = $2 ${column === 'owner_session' ? 'OR owner_session IS NULL' : ''})
+        RETURNING search_id, owner_page`,
+        [userId, value],
+      )
+    ).rows[0];
+    if (!row) return false;
+    await queue.remove(row.search_id).catch(() => undefined);
+    await searchEvent(userId, row.owner_page, 'match.cancelled', {}, false);
+    return true;
   }
 
   const service = {
@@ -206,6 +241,7 @@ export function createMatchmaking(deps: MatchmakingDeps) {
     async join(
       userId: number,
       rawPreferences: unknown,
+      ownership?: JoinOwnership,
     ): Promise<{ readonly stage: 'preferred' | 'relaxed'; readonly resumed: boolean }> {
       const { keywords, prefs } = parsePreferences(rawPreferences);
       const admitted = await durable.transaction(async (tx) => {
@@ -214,13 +250,24 @@ export function createMatchmaking(deps: MatchmakingDeps) {
         if (facts?.status !== 'active') throw new JoinError('inactive');
         if (await isMatchmakingRestrictedIn(tx, userId)) throw new JoinError('restricted');
         const call = await orchestrator.reservationState(tx, userId);
-        if (call !== null) throw new JoinError('in_call');
+        if (call !== null) {
+          const held = await orchestrator.liveCallOf(tx, userId);
+          const elsewhere = ownership && held?.ownerPage && held.ownerPage !== ownership.owner.page;
+          throw new JoinError(elsewhere ? 'other_tab' : 'in_call');
+        }
         const existing = (
           await tx.query<SearchRow>(`SELECT ${SEARCH_COLUMNS} FROM matching.match_searches WHERE user_id = $1`, [
             userId,
           ])
         ).rows[0];
-        if (existing) return { row: existing, created: false };
+        if (existing) {
+          const page = existing.owner_page;
+          if (!ownership || page === null || page === ownership.owner.page) return { row: existing, created: false };
+          if (await ownership.isLive(page)) throw new JoinError('other_tab');
+          // The owning tab is gone: its search is cancelled, never inherited. This tab starts its own.
+          await tx.query('DELETE FROM matching.match_searches WHERE search_id = $1', [existing.search_id]);
+          await queue.remove(existing.search_id).catch(() => undefined);
+        }
         const stored: StoredPreferences = {
           keywords,
           genderPreference: prefs.genderPreference,
@@ -230,9 +277,15 @@ export function createMatchmaking(deps: MatchmakingDeps) {
         };
         const row = (
           await tx.query<SearchRow>(
-            `INSERT INTO matching.match_searches (user_id, preferences, liveness_deadline_at)
-             VALUES ($1, $2, now() + ($3 || ' milliseconds')::interval) RETURNING ${SEARCH_COLUMNS}`,
-            [userId, JSON.stringify(stored), String(settings.livenessMs)],
+            `INSERT INTO matching.match_searches (user_id, preferences, liveness_deadline_at, owner_page, owner_session)
+             VALUES ($1, $2, now() + ($3 || ' milliseconds')::interval, $4, $5) RETURNING ${SEARCH_COLUMNS}`,
+            [
+              userId,
+              JSON.stringify(stored),
+              String(settings.livenessMs),
+              ownership?.owner.page ?? null,
+              ownership?.owner.session ?? null,
+            ],
           )
         ).rows[0] as SearchRow;
         return { row, created: true };
@@ -248,15 +301,38 @@ export function createMatchmaking(deps: MatchmakingDeps) {
         throw new JoinError('unavailable');
       }
       if (admitted.created) deps.metrics?.joined(entry.kind);
-      await event(userId, 'match.queued', { stage: entry.stage });
+      await searchEvent(userId, admitted.row.owner_page, 'match.queued', { stage: entry.stage }, true);
       return { stage: entry.stage, resumed: !admitted.created };
     },
 
     /** `match.cancel`. Idempotent. */
     async cancel(userId: number): Promise<boolean> {
       const removed = await removeSearch(userId);
-      await event(userId, 'match.cancelled');
+      await searchEvent(userId, removed?.page, 'match.cancelled', {}, false);
       return removed !== null;
+    },
+
+    async currentSearch(
+      userId: number,
+    ): Promise<{ readonly stage: 'preferred' | 'relaxed'; readonly ownerPage: string | null } | null> {
+      const row = (
+        await durable.query<{ relaxation_stage: 'preferred' | 'relaxed'; owner_page: string | null }>(
+          'SELECT relaxation_stage, owner_page FROM matching.match_searches WHERE user_id = $1',
+          [userId],
+        )
+      ).rows[0];
+      return row ? { stage: row.relaxation_stage, ownerPage: row.owner_page } : null;
+    },
+
+    /** The owning tab closed and did not come back: its search is cancelled (D3). */
+    async removeOwnedBy(userId: number, page: string, stillLive: () => Promise<boolean>): Promise<boolean> {
+      if (await stillLive()) return false;
+      return removeOwned(userId, 'owner_page', page);
+    },
+
+    /** A revoked session cancels only its own search (D4). */
+    async purgeSession(userId: number, sessionId: string): Promise<boolean> {
+      return removeOwned(userId, 'owner_session', sessionId);
     },
 
     /** The user's current search (resume after a reconnect), without any information about other users. */
@@ -296,23 +372,27 @@ export function createMatchmaking(deps: MatchmakingDeps) {
     /** Tries to reserve `seeker` with `candidate`. True when the pair was reserved. */
     async tryReserve(seeker: StoredEntry, candidate: StoredEntry): Promise<boolean> {
       try {
-        const reserved = await orchestrator.reserve({
+        await orchestrator.reserve({
           a: seeker.userId,
           b: candidate.userId,
           origin: 'matchmaking',
           claim: async (tx: Queryable) => {
             // Both searches must still exist with the expected versions: a cancelled, relaxed (version bumped) or
             // already-consumed search fails the claim and nothing is reserved.
+            const owners = new Map<number, { page: string | null; session: string | null }>();
             for (const e of [seeker, candidate]) {
-              const gone = await tx.query(
-                'DELETE FROM matching.match_searches WHERE search_id = $1 AND row_version = $2 AND user_id = $3',
+              const gone = await tx.query<{ owner_page: string | null; owner_session: string | null }>(
+                `DELETE FROM matching.match_searches WHERE search_id = $1 AND row_version = $2 AND user_id = $3
+                 RETURNING owner_page, owner_session`,
                 [e.searchId, e.version, e.userId],
               );
-              if ((gone.rowCount ?? 0) !== 1) throw new ReservationError('not_available');
+              const row = gone.rows[0];
+              if (!row) throw new ReservationError('not_available');
+              owners.set(e.userId, { page: row.owner_page, session: row.owner_session });
             }
+            return owners;
           },
         });
-        void reserved;
         await Promise.allSettled([queue.remove(seeker.searchId), queue.remove(candidate.searchId)]);
         const pair = pairKey(seeker.userId, candidate.userId);
         await queue.setCooldown(pair, settings.rematchCooldownMs).catch(() => undefined);
@@ -382,7 +462,7 @@ export function createMatchmaking(deps: MatchmakingDeps) {
         // The index entry is rewritten whole (version and stage), never patched in place.
         await queue.add(toEntry(r)).catch(() => undefined); // the reconciliation repairs a failed write
         deps.metrics?.relaxed();
-        await event(Number(r.user_id), 'match.relaxed', { stage: 'relaxed' });
+        await searchEvent(Number(r.user_id), r.owner_page, 'match.relaxed', { stage: 'relaxed' });
       }
       return rows.length;
     },
@@ -390,17 +470,20 @@ export function createMatchmaking(deps: MatchmakingDeps) {
     // ------------------------------------------------------------------------------ cleanup and recovery (6.8, 6.11)
 
     /** Liveness backstop: searches past their deadline are removed unless the user is still connected. */
-    async sweepLiveness(isConnected: (userId: number) => Promise<boolean>, limit = 200): Promise<number> {
+    async sweepLiveness(
+      isConnected: (userId: number, ownerPage: string | null) => Promise<boolean>,
+      limit = 200,
+    ): Promise<number> {
       const due = (
-        await durable.query<{ search_id: string; user_id: string }>(
-          'SELECT search_id, user_id::text FROM matching.match_searches WHERE liveness_deadline_at < now() ORDER BY liveness_deadline_at LIMIT $1',
+        await durable.query<{ search_id: string; user_id: string; owner_page: string | null }>(
+          'SELECT search_id, user_id::text, owner_page FROM matching.match_searches WHERE liveness_deadline_at < now() ORDER BY liveness_deadline_at LIMIT $1',
           [limit],
         )
       ).rows;
       let removed = 0;
       for (const r of due) {
         const userId = Number(r.user_id);
-        if (await isConnected(userId)) {
+        if (await isConnected(userId, r.owner_page)) {
           await durable.query(
             `UPDATE matching.match_searches SET liveness_deadline_at = now() + ($2 || ' milliseconds')::interval WHERE search_id = $1`,
             [r.search_id, String(settings.livenessMs)],
@@ -439,7 +522,7 @@ export function createMatchmaking(deps: MatchmakingDeps) {
     /** Enforcement (a sanction, a deletion request, a revoked session): the search is removed, the client told neutrally. */
     async purgeUser(userId: number): Promise<boolean> {
       const removed = await removeSearch(userId);
-      if (removed) await event(userId, 'match.cancelled');
+      if (removed) await searchEvent(userId, removed.page, 'match.cancelled', {}, false);
       return removed !== null;
     },
 

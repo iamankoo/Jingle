@@ -163,7 +163,7 @@ stateDiagram-v2
 | Ends | What is removed | Where |
 |---|---|---|
 | A search (reserved, cancelled, timed out, disconnected, enforced) | `match_searches` row; queue entry and index memberships | PostgreSQL; Valkey |
-| A call (any reason) | `matches`, `match_reservations`, `match_events`; `call:active:*`; `call:page:*`; all `chat:session:*` keys; reservation hints; the client's chat transcript | PostgreSQL; Valkey ([../valkey-design.md §8](../valkey-design.md#8-chat-and-call-cleanup)); client |
+| A call (any reason) | `matches`, `match_reservations`, `match_events`; `call:active:*`; `call:ended:*` (kept 10 minutes for recovery); all `chat:session:*` keys; reservation hints; the client's chat transcript | PostgreSQL; Valkey ([../valkey-design.md §8](../valkey-design.md#8-chat-and-call-cleanup)); client |
 | A disconnect grace period | Undelivered chat for that user; the user's search or call (if no reconnect) | Valkey; PostgreSQL |
 | A page session (refresh, exit, logout, account switch) | Recent Users list; recent-entry references | Client; Valkey |
 | A registered session (logout, rotation, expiry, revocation) | Session marked revoked, later deleted; cache key | PostgreSQL; Valkey |

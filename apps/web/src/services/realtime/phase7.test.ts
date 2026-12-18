@@ -417,6 +417,114 @@ describe('call controller (7.4, 7.10)', () => {
   });
 });
 
+describe('call state recovery after a reconnect', () => {
+  const MATCH = { callId: CALL, role: 'offerer', peer: PEER, ice: ICE };
+  const make = () => {
+    const f = fakeRealtime();
+    const peer = { connect: vi.fn(), close: vi.fn(), resume: vi.fn() };
+    const add = vi.fn();
+    const controller = createRealtimeCallController({
+      realtime: f.realtime,
+      peer,
+      chat: { clear: vi.fn() },
+      recent: { add },
+    });
+    const state = (data: Record<string, unknown>) => f.emit('match.state', data);
+    return { f, controller, peer, add, state };
+  };
+
+  it('asks for the server state on every ready and resync, except without an identity', () => {
+    const { f } = make();
+    f.emit('session.ready', { kind: 'anonymous' });
+    expect(f.sentOf('match.state')).toEqual([]);
+    f.emit('session.ready', { kind: 'registered' });
+    f.emit('session.resync');
+    expect(f.sentOf('match.state')).toHaveLength(2);
+  });
+
+  it('applies a missed match.found', () => {
+    const { controller, peer, state } = make();
+    controller.beginFind(DEFAULT_PREFERENCES);
+    state({ state: 'reserved', match: MATCH });
+    expect(peer.connect).toHaveBeenCalledWith(PEER, { callId: CALL, role: 'offerer', ice: ICE });
+    expect(controller.state.get().status).toBe('active');
+  });
+
+  it('keeps the running peer connection when the server holds the same call', () => {
+    const { f, peer, state } = make();
+    f.emit('match.found', MATCH);
+    state({ state: 'in_call', match: MATCH });
+    expect(peer.connect).toHaveBeenCalledTimes(1);
+    expect(peer.resume).toHaveBeenCalledTimes(1);
+  });
+
+  it('applies a missed call.ended, with its Recent Users entry', () => {
+    const { f, controller, peer, add, state } = make();
+    f.emit('match.found', MATCH);
+    f.emit('session.ready', { kind: 'registered' });
+    expect(f.sentOf('match.state').at(-1)?.data).toEqual({ callId: CALL });
+    state({ state: 'idle', ended: { callId: CALL, reason: 'peer_left', recent: { ref: 'r-1', username: 'Alex' } } });
+    expect(peer.close).toHaveBeenCalled();
+    expect(add).toHaveBeenCalledWith({ ref: 'r-1', username: 'Alex' });
+    expect(controller.state.get()).toMatchObject({ status: 'ended', endedReason: 'peer-left' });
+  });
+
+  it('searches again when the join or the whole call was lost', () => {
+    const { f, controller, state } = make();
+    controller.beginFind(DEFAULT_PREFERENCES);
+    state({ state: 'idle' });
+    expect(f.sentOf('match.join')).toHaveLength(2);
+    expect(controller.state.get().status).toBe('searching');
+  });
+
+  it('does not end a later call because of an earlier, confirmed cancel', () => {
+    const { f, controller, peer, state } = make();
+    controller.beginFind(DEFAULT_PREFERENCES);
+    controller.cancelFind();
+    f.emit('match.cancelled');
+    state({ state: 'reserved', match: MATCH }); // an accepted request whose match.found was missed
+    expect(f.sentOf('call.end')).toEqual([]);
+    expect(peer.connect).toHaveBeenCalledTimes(1);
+  });
+
+  it('only says so in a tab that does not own the search or call, and starts nothing by itself', () => {
+    const { f, controller, peer, state } = make();
+    controller.beginFind(DEFAULT_PREFERENCES);
+    f.emit('error', { code: 'other_tab' });
+    expect(controller.state.get().status).toBe('elsewhere');
+    f.emit('call.elsewhere', { active: false });
+    expect(controller.state.get().status).toBe('idle');
+    f.emit('call.elsewhere', { active: true });
+    state({ state: 'other_tab' });
+    expect(controller.state.get().status).toBe('elsewhere');
+    expect(peer.connect).not.toHaveBeenCalled();
+    expect(f.sentOf('match.join')).toHaveLength(1);
+    expect(f.sentOf('match.cancel')).toEqual([]);
+  });
+
+  it('ignores an elsewhere notice while this tab is the one in the call', () => {
+    const { f, controller } = make();
+    f.emit('match.found', MATCH);
+    f.emit('call.elsewhere', { active: true });
+    expect(controller.state.get().status).toBe('active');
+  });
+
+  it('repeats an end or a cancel that the old connection lost', () => {
+    const ended = make();
+    ended.f.emit('match.found', MATCH);
+    ended.controller.endCall();
+    ended.state({ state: 'in_call', match: MATCH });
+    expect(ended.f.sentOf('call.end')).toHaveLength(2);
+    expect(ended.peer.connect).toHaveBeenCalledTimes(1);
+
+    const cancelled = make();
+    cancelled.controller.beginFind(DEFAULT_PREFERENCES);
+    cancelled.controller.cancelFind();
+    cancelled.state({ state: 'queued', stage: 'preferred' });
+    expect(cancelled.f.sentOf('match.cancel')).toHaveLength(2);
+  });
+});
+
 describe('real media pipeline (7.5, 7.6)', () => {
   const make = (fail?: string) => {
     const tracks: FakeTrack[] = [];

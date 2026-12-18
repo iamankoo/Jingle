@@ -42,10 +42,10 @@ import { readVisibility } from '../../src/modules/profile-preferences/index.js';
 import { createLogger } from '../../src/observability/logger.js';
 import { composeServices, type ComposedServices } from '../../src/roles/compose.js';
 import { DEFAULT_GATEWAY_TIMING, startGateway, type Gateway } from '../../src/roles/realtime-gateway/gateway.js';
+import { matchHandlers } from '../../src/roles/realtime-gateway/match-handlers.js';
 import { callHandlers } from '../../src/roles/realtime-gateway/call-handlers.js';
 import { realtimeOutboxHandlers } from '../../src/roles/realtime/outbox-handlers.js';
 import { matchingOutboxHandlers } from '../../src/roles/realtime/matching-handlers.js';
-import { JoinError } from '../../src/modules/matchmaking/index.js';
 import { type IceSettings } from '../../src/modules/call-orchestrator/index.js';
 import { appStore, bus, eventually, ownerStore, resetDatabase, sleep, valkey } from './helpers.js';
 
@@ -175,30 +175,7 @@ async function startInstance(name: string, over: Partial<Parameters<typeof start
       bus: eventBus,
       ephemeral: eph,
       logger,
-      match: {
-        async join(userId, data) {
-          try {
-            await services.matchmaking.join(userId, data);
-            return null;
-          } catch (error) {
-            if (error instanceof JoinError)
-              return error.code === 'inactive' || error.code === 'restricted' ? 'forbidden' : error.code;
-            throw error;
-          }
-        },
-        async cancel(userId) {
-          await services.matchmaking.cancel(userId);
-        },
-        async endCall(userId) {
-          await services.orchestrator.endCallOf(userId, 'left', userId);
-        },
-        async state(userId) {
-          const call = await services.orchestrator.liveCallOf(app, userId);
-          if (call) return { state: call.state === 'active' ? 'in_call' : 'reserved' };
-          const stage = await services.matchmaking.currentStage(userId);
-          return stage ? { state: 'queued', stage } : { state: 'idle' };
-        },
-      },
+      match: matchHandlers(services, app, presence),
       call: callHandlers(services, app, { presence }),
     },
   );

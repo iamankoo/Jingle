@@ -32,9 +32,21 @@ const keyOf = (scope: ReferenceScope, reference: string): string =>
 
 export interface ReferenceService {
   /** `viewer` identifies who may resolve it (for example `user:42` or a page-session id); `target` is what it resolves to. */
-  issue(input: { scope: ReferenceScope; viewer: string; target: string; ttlMs: number }): Promise<string>;
+  issue(input: {
+    scope: ReferenceScope;
+    viewer: string;
+    target: string;
+    ttlMs: number;
+    /** Binds the reference to one tab of the viewer: it then resolves only when that page session asks. */
+    page?: string | undefined;
+  }): Promise<string>;
   /** The target, or null when the reference is unknown, expired, of another scope, or bound to another viewer. */
-  resolve(input: { scope: ReferenceScope; viewer: string; reference: string }): Promise<string | null>;
+  resolve(input: {
+    scope: ReferenceScope;
+    viewer: string;
+    reference: string;
+    page?: string | undefined;
+  }): Promise<string | null>;
   revoke(input: { scope: ReferenceScope; reference: string }): Promise<void>;
   /** Invalidates EVERY reference issued to this viewer so far (logout or account switch), without enumerating them. */
   revokeAll(viewer: string): Promise<void>;
@@ -42,19 +54,20 @@ export interface ReferenceService {
 
 export function createReferenceService(ephemeral: EphemeralStore): ReferenceService {
   return {
-    async issue({ scope, viewer, target, ttlMs }) {
+    async issue({ scope, viewer, target, ttlMs, page }) {
       const reference = randomBytes(24).toString('base64url');
       const gen = (await ephemeral.get(generationKey(viewer))) ?? '0';
-      await ephemeral.setWithTtl(keyOf(scope, reference), JSON.stringify({ viewer, target, gen }), ttlMs);
+      await ephemeral.setWithTtl(keyOf(scope, reference), JSON.stringify({ viewer, target, gen, page }), ttlMs);
       return reference;
     },
-    async resolve({ scope, viewer, reference }) {
+    async resolve({ scope, viewer, reference, page }) {
       if (!REFERENCE_RE.test(reference)) return null;
       const raw = await ephemeral.get(keyOf(scope, reference));
       if (raw === null) return null;
       try {
-        const record = JSON.parse(raw) as { viewer?: unknown; target?: unknown; gen?: unknown };
+        const record = JSON.parse(raw) as { viewer?: unknown; target?: unknown; gen?: unknown; page?: unknown };
         if (record.viewer !== viewer || typeof record.target !== 'string') return null;
+        if (record.page !== undefined && record.page !== page) return null; // another tab's reference
         // References issued before the viewer's last logout or account switch no longer resolve.
         return (record.gen ?? '0') === ((await ephemeral.get(generationKey(viewer))) ?? '0') ? record.target : null;
       } catch {

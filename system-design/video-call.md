@@ -1,6 +1,6 @@
 # Video-Call Lifecycle, Controls and Layout
 
-> **Implementation status: Implemented in Phases 6 and 7; closure pending.** Single-tab call ownership (OD-17) is not built yet (see section 14 and [Phases.md](../Phases.md)).
+> **Implementation status: Implemented in Phases 6 and 7; closure pending.** Single-tab call ownership (OD-17) is implemented (see section 14 and [Phases.md](../Phases.md)).
 
 ## 1. Overview and Purpose
 
@@ -112,7 +112,7 @@ If any check fails, nothing changes and the caller gets a conflict. After succes
 
 - **WebSocket lost while media continues:** the call stays `ACTIVE` through the gateway disconnect grace period. When the client reconnects with the same page-session ID, its participation is restored.
 - **Grace expires:** the call ends with `peer_disconnected`, and the remaining participant is notified.
-- **A reload or a closed page (implemented, closure audit 2026-12-17):** the page that reports `call.connected` is the page that holds the media (Valkey `call:page:<call>:<user>`, removed with the call). When that page closes and the same page-session id has not returned after the presence grace period, the call ends: `left` for that user, `peer_left` for the partner. A new page of the same user (a reload) or another tab does not keep the call alive, because the media lived in the closed page. Resuming a call in a new page is not supported.
+- **A reload or a closed page (implemented, closure audit 2026-12-17):** the page that owns the call is the page that holds the media (`owner_page` on the participation row in PostgreSQL, removed with the call). When that page closes and the same page-session id has not returned after the presence grace period, the call ends: `left` for that user, `peer_left` for the partner. A new page of the same user (a reload) or another tab does not keep the call alive, because the media lived in the closed page. Resuming a call in a new page is not supported.
 - **Both sides lose media but keep signaling:** clients attempt an ICE restart. If that fails, the client sends `call.end` with a failure reason.
 
 ## 7. API / Event Boundaries

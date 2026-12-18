@@ -66,7 +66,7 @@ export interface RequestDeps {
   readonly durable: DurableStore;
   readonly bus: EventBus;
   readonly orchestrator: CallOrchestrator;
-  readonly presence: Pick<PresenceService, 'isAvailableForRequest' | 'readLease'>;
+  readonly presence: Pick<PresenceService, 'isAvailableForRequest' | 'readLease' | 'pageIsLive'>;
   readonly social: Pick<SocialService, 'resolveSaved'>;
   /**
    * Removes the searches of these users inside the acceptance transaction (Matchmaking owns that table) and returns
@@ -82,10 +82,18 @@ export interface RequestDeps {
 interface RequestRow {
   request_id: string;
   public_ref: string;
+  requester_page?: string | null;
+  requester_session?: string | null;
   requester_user_id: string;
   recipient_user_id: string;
   expires_at: Date;
   created_at: Date;
+}
+
+/** The tab and login session that send or accept a request (OD-17). */
+export interface RequestOwner {
+  readonly page: string;
+  readonly session: string | null;
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -133,7 +141,7 @@ export function createConnectionRequests(deps: RequestDeps) {
     settings,
 
     /** `SendConnectionRequest`. Every unavailable case returns the same result after the same minimum time. */
-    async send(requesterId: number, savedRef: string): Promise<SendResult> {
+    async send(requesterId: number, savedRef: string, owner?: RequestOwner): Promise<SendResult> {
       const started = Date.now();
       const done = async (result: SendResult): Promise<SendResult> => {
         const left = settings.uniformFloorMs - (Date.now() - started);
@@ -147,7 +155,9 @@ export function createConnectionRequests(deps: RequestDeps) {
       const targetId = await social.resolveSaved(requesterId, savedRef); // only a saved user; null while a block suspends it
       // Availability is read for every case (even when the target is unknown) so the work does not differ.
       const online = targetId === null ? false : await presence.isAvailableForRequest(targetId);
-      const selfLive = (await presence.readLease(requesterId)) !== null;
+      const selfLive = owner
+        ? await presence.pageIsLive(requesterId, owner.page)
+        : (await presence.readLease(requesterId)) !== null;
       if (targetId === null) return done({ status: 'unavailable' });
 
       type Outcome = { kind: 'sent'; row: RequestRow; created: boolean } | { kind: 'unavailable' };
@@ -186,14 +196,26 @@ export function createConnectionRequests(deps: RequestDeps) {
           target.kind === 'registered';
         if (!eligible) return { kind: 'unavailable' };
         // One pending request per unordered pair: an existing one (either direction) is returned, never duplicated.
-        const existing = (
+        let existing = (
           await tx.query<RequestRow>(
-            `SELECT request_id::text, public_ref, requester_user_id::text, recipient_user_id::text, expires_at, created_at
+            `SELECT request_id::text, public_ref, requester_user_id::text, recipient_user_id::text, expires_at, created_at,
+                    requester_page
                FROM social.connection_requests
               WHERE pair_low_user_id = $1 AND pair_high_user_id = $2 AND status = 'pending' AND expires_at > now()`,
             [Math.min(requesterId, targetId), Math.max(requesterId, targetId)],
           )
         ).rows[0];
+        // My own earlier request from a tab that has since closed cannot be accepted any more: replace it with a new one.
+        if (
+          existing?.requester_page &&
+          owner &&
+          Number(existing.requester_user_id) === requesterId &&
+          existing.requester_page !== owner.page &&
+          !(await presence.pageIsLive(requesterId, existing.requester_page))
+        ) {
+          await resolve(tx, 'request_id = $1', [existing.request_id], 'cancelled', requesterId);
+          existing = undefined;
+        }
         if (existing) return { kind: 'sent', row: existing, created: false };
         // An expired-but-unswept pending row would block the unique index: resolve it first.
         await resolve(
@@ -205,10 +227,11 @@ export function createConnectionRequests(deps: RequestDeps) {
         );
         const row = (
           await tx.query<RequestRow>(
-            `INSERT INTO social.connection_requests (requester_user_id, recipient_user_id, expires_at)
-             VALUES ($1, $2, now() + ($3 || ' milliseconds')::interval)
+            `INSERT INTO social.connection_requests
+               (requester_user_id, recipient_user_id, expires_at, requester_page, requester_session)
+             VALUES ($1, $2, now() + ($3 || ' milliseconds')::interval, $4, $5)
           RETURNING request_id::text, public_ref, requester_user_id::text, recipient_user_id::text, expires_at, created_at`,
-            [requesterId, targetId, String(settings.ttlMs)],
+            [requesterId, targetId, String(settings.ttlMs), owner?.page ?? null, owner?.session ?? null],
           )
         ).rows[0] as RequestRow;
         await record(tx, row.request_id, 'created', requesterId);
@@ -227,10 +250,11 @@ export function createConnectionRequests(deps: RequestDeps) {
     },
 
     /** `RespondToConnectionRequest`. Only the recipient. A request that is not pending, expired or foreign is `unavailable`. */
-    async respond(recipientId: number, ref: string, accept: boolean): Promise<RespondResult> {
+    async respond(recipientId: number, ref: string, accept: boolean, owner?: RequestOwner): Promise<RespondResult> {
       const row = (
         await durable.query<RequestRow>(
-          `SELECT request_id::text, public_ref, requester_user_id::text, recipient_user_id::text, expires_at, created_at
+          `SELECT request_id::text, public_ref, requester_user_id::text, recipient_user_id::text, expires_at, created_at,
+                  requester_page, requester_session
              FROM social.connection_requests
             WHERE public_ref = $1 AND recipient_user_id = $2 AND status = 'pending' AND expires_at > now()`,
           [ref, recipientId],
@@ -256,7 +280,10 @@ export function createConnectionRequests(deps: RequestDeps) {
       }
 
       // Acceptance reserves both users atomically. Both must be connected (the requester asked in real time).
-      const live = (await presence.readLease(requesterId)) !== null && (await presence.readLease(recipientId)) !== null;
+      // The call belongs to the tab that sent the request and the tab that accepts it: both must still be there.
+      const present = async (id: number, page: string | null | undefined) =>
+        page ? presence.pageIsLive(id, page) : (await presence.readLease(id)) !== null;
+      const live = (await present(requesterId, row.requester_page)) && (await present(recipientId, owner?.page));
       let released: readonly string[] = [];
       try {
         if (!live) throw new ReservationError('not_available');
@@ -274,6 +301,10 @@ export function createConnectionRequests(deps: RequestDeps) {
             if ((ok.rowCount ?? 0) !== 1) throw new ReservationError('not_available');
             await record(tx, row.request_id, 'accepted', recipientId);
             released = await deps.claimSearches(tx, [recipientId, requesterId]);
+            return new Map([
+              [requesterId, { page: row.requester_page ?? null, session: row.requester_session ?? null }],
+              [recipientId, { page: owner?.page ?? null, session: owner?.session ?? null }],
+            ]);
           },
         });
       } catch (error) {
@@ -381,6 +412,22 @@ export function createConnectionRequests(deps: RequestDeps) {
         return out;
       });
       return rows.length;
+    },
+
+    /** A revoked session withdraws only the requests it sent (D4): their call could no longer have an owner. */
+    async cancelSentBySession(userId: number, sessionId: string): Promise<number> {
+      const res = await durable.query<{ request_id: string }>(
+        `UPDATE social.connection_requests SET status = 'cancelled', resolved_at = now(), row_version = row_version + 1
+          WHERE status = 'pending' AND requester_user_id = $1 AND requester_session = $2 RETURNING request_id::text`,
+        [userId, sessionId],
+      );
+      for (const r of res.rows) {
+        await durable.query(
+          "INSERT INTO social.connection_request_events (request_id, event_type, actor_user_id) VALUES ($1, 'cancelled', NULL)",
+          [r.request_id],
+        );
+      }
+      return res.rows.length;
     },
 
     /** Deletion, sanction or purge of a user: every pending request they are part of ends silently. */

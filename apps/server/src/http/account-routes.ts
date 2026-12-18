@@ -79,6 +79,12 @@ const patchBody = z.strictObject({
 });
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
+/** The calling tab, sent by the web client on every request. Not a secret and not an identity: it only narrows. */
+export const pageSessionOf = (request: FastifyRequest): string | undefined => {
+  const value = request.headers['x-page-session'];
+  return typeof value === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(value) ? value : undefined;
+};
+
 /**
  * Ephemeral references are bound to their viewer; the viewer string is the same everywhere, and a
  * recent-entry reference's target is the internal user id as a decimal string. The call phase
@@ -173,10 +179,11 @@ export async function accountRoutes(app: FastifyInstance, ctx: AccountRoutesCont
       const userId = activeUser(request, reply);
       if (userId === null) return reply;
       const body = refBody.safeParse(request.body);
-      if (!body.success) return invalid(reply);
+      const page = pageSessionOf(request);
+      if (!body.success || page === undefined) return invalid(reply);
       try {
         // `unavailable` is one uniform answer for every reason the request could not be made (AD-14).
-        return await requests.send(userId, body.data.ref);
+        return await requests.send(userId, body.data.ref, { page, session: request.session?.sessionId ?? null });
       } catch (error) {
         return requestFailure(reply, error);
       }
@@ -193,8 +200,10 @@ export async function accountRoutes(app: FastifyInstance, ctx: AccountRoutesCont
       if (userId === null) return reply;
       const body = respondBody.safeParse(request.body);
       const ref = (request.params as { ref: string }).ref;
-      if (!body.success || !UUID_RE.test(ref)) return invalid(reply);
-      return requests.respond(userId, ref, body.data.accept);
+      const page = pageSessionOf(request);
+      if (!body.success || !UUID_RE.test(ref) || (body.data.accept && page === undefined)) return invalid(reply);
+      const owner = page === undefined ? undefined : { page, session: request.session?.sessionId ?? null };
+      return requests.respond(userId, ref, body.data.accept, owner);
     });
 
     app.delete('/v1/requests/:ref', async (request, reply) => {
@@ -224,11 +233,21 @@ export async function accountRoutes(app: FastifyInstance, ctx: AccountRoutesCont
   });
 
   /** The user behind a recent-entry or saved-entry reference of this viewer, or null (unknown, expired, foreign). */
-  async function targetOf(userId: number, ref: string, allowSavedEntry: boolean): Promise<number | null> {
+  async function targetOf(
+    userId: number,
+    ref: string,
+    allowSavedEntry: boolean,
+    page: string | undefined,
+  ): Promise<number | null> {
     if (allowSavedEntry && UUID_RE.test(ref)) {
       return (await ctx.social.resolveSaved(userId, ref)) ?? (await ctx.calls?.peerOfRef(userId, ref)) ?? null;
     }
-    const target = await ctx.references.resolve({ scope: 'recent-entry', viewer: viewerOf(userId), reference: ref });
+    const target = await ctx.references.resolve({
+      scope: 'recent-entry',
+      viewer: viewerOf(userId),
+      reference: ref,
+      page,
+    });
     return target !== null && /^[1-9][0-9]{0,17}$/.test(target) ? Number(target) : null;
   }
 
@@ -237,7 +256,7 @@ export async function accountRoutes(app: FastifyInstance, ctx: AccountRoutesCont
     if (userId === null) return reply;
     const body = refBody.safeParse(request.body);
     if (!body.success) return invalid(reply);
-    const target = await targetOf(userId, body.data.ref, false);
+    const target = await targetOf(userId, body.data.ref, false, pageSessionOf(request));
     if (target === null) return reply.code(409).send({ error: 'not_available' });
     const fact = (await identityFacts(ctx.db, [target])).get(target);
     if (!fact || fact.status !== 'active') return reply.code(409).send({ error: 'not_available' });
@@ -286,7 +305,7 @@ export async function accountRoutes(app: FastifyInstance, ctx: AccountRoutesCont
     if (userId === null) return reply;
     const body = refBody.safeParse(request.body);
     if (!body.success) return invalid(reply);
-    const target = await targetOf(userId, body.data.ref, true);
+    const target = await targetOf(userId, body.data.ref, true, pageSessionOf(request));
     if (target === null || target === userId) return reply.code(409).send({ error: 'not_available' });
     const fact = (await identityFacts(ctx.db, [target])).get(target);
     if (!fact || (fact.status !== 'active' && fact.status !== 'deletion_pending')) {

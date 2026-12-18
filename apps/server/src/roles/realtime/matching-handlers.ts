@@ -7,7 +7,7 @@
  *                                   silently. Nobody is notified of the block.
  *  - `sanction.applied`           → if the user is now restricted from matching: search removed, call ended, requests cancelled.
  *  - `account.deletion_requested` → the same, always.
- *  - `session.revoked`            → the same (conservative: a user with another live session simply joins again).
+ *  - `session.revoked`            → only what that session owns: its search, its call and the requests it sent (D4).
  */
 import type { OutboxHandler } from '../../infra/outbox/outbox-dispatcher.js';
 import type { DurableStore } from '../../infra/durable/durable-store.js';
@@ -69,7 +69,11 @@ export function matchingOutboxHandlers(deps: MatchingHandlerDeps): readonly Outb
       eventTypes: ['session.revoked'],
       async handle(event) {
         const userId = asUserId(event.payload['user_id']);
-        if (userId !== undefined) await removeAllOf(userId);
+        const sessionId = event.payload['session_id'];
+        if (userId === undefined || typeof sessionId !== 'string') return;
+        await matchmaking.purgeSession(userId, sessionId);
+        await orchestrator.endCallOfSession(userId, sessionId, 'ended');
+        await requests.cancelSentBySession(userId, sessionId);
       },
     },
   ];

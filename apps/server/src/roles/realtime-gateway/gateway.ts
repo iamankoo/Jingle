@@ -87,14 +87,23 @@ export interface GatewayDeps {
 
 /** The result of a match event: an error code to send back, or null (the answer arrives as its own event). */
 export interface MatchHandlers {
-  join(userId: number, data: Record<string, unknown>): Promise<string | null>;
-  cancel(userId: number): Promise<void>;
-  endCall(userId: number): Promise<void>;
-  state(userId: number): Promise<Record<string, unknown>>;
+  join(userId: number, data: Record<string, unknown>, owner: ParticipationOwner): Promise<string | null>;
+  cancel(userId: number, page: string): Promise<string | null>;
+  endCall(userId: number, page: string): Promise<string | null>;
+  /** What the server holds for this user now, so that a client can recover events it missed. */
+  state(userId: number, data: Record<string, unknown>, page: string): Promise<Record<string, unknown>>;
+}
+
+/** The tab (page session) and login session that start a search or accept a call (OD-17). */
+export interface ParticipationOwner {
+  readonly page: string;
+  readonly session: string | undefined;
 }
 
 /** Phase 7: signaling, call controls and chat. Every handler re-derives the peer from the call record. */
 export interface CallHandlers {
+  /** False while another tab of this identity owns its call (OD-17): this tab may then send nothing about it. */
+  holds(userId: number, pageSessionId: string): Promise<boolean>;
   signal(
     userId: number,
     kind: 'offer' | 'answer' | 'ice_candidate',
@@ -260,7 +269,11 @@ export async function startGateway(settings: GatewaySettings, deps: GatewayDeps)
     if (!conns) return;
     m?.busDelivery(message.t);
     if (message.t === 'event') {
-      for (const conn of conns) send(conn.ws, message.name, message.data);
+      const { page, elsewhere } = message as { page?: string; elsewhere?: boolean };
+      for (const conn of conns) {
+        if (page === undefined || conn.pageSessionId === page) send(conn.ws, message.name, message.data);
+        else if (elsewhere !== undefined) send(conn.ws, 'call.elsewhere', { active: elsewhere });
+      }
       if (typeof message.at === 'number') m?.deliveryLatency(Math.max(0, (Date.now() - message.at) / 1000));
     } else if (message.t === 'revoke') {
       for (const conn of [...conns]) {
@@ -416,12 +429,14 @@ export async function startGateway(settings: GatewaySettings, deps: GatewayDeps)
           return;
         }
         try {
+          let code: string | null = null;
+          const page = conn.pageSessionId;
           if (name === 'match.join') {
-            const code = await match.join(conn.userId, parsed.data ?? {});
-            if (code !== null) reply(conn, code);
-          } else if (name === 'match.cancel') await match.cancel(conn.userId);
-          else if (name === 'call.end') await match.endCall(conn.userId);
-          else send(conn.ws, 'match.state', await match.state(conn.userId));
+            code = await match.join(conn.userId, parsed.data ?? {}, { page, session: conn.sessionRef });
+          } else if (name === 'match.cancel') code = await match.cancel(conn.userId, page);
+          else if (name === 'call.end') code = await match.endCall(conn.userId, page);
+          else send(conn.ws, 'match.state', await match.state(conn.userId, parsed.data ?? {}, page));
+          if (code !== null) reply(conn, code);
           m?.event(name, 'ok');
         } catch (error) {
           deps.logger.warn(
@@ -455,6 +470,11 @@ export async function startGateway(settings: GatewaySettings, deps: GatewayDeps)
           return;
         }
         try {
+          if (!(await call.holds(conn.userId, conn.pageSessionId))) {
+            m?.event(name, 'refused');
+            reply(conn, 'other_tab');
+            return;
+          }
           await callEvent(conn, conn.userId, call, name, parsed.data ?? {});
         } catch (error) {
           // Never the payload: only the event name and the error class.

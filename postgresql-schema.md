@@ -411,6 +411,8 @@ Owners: Social Graph (`saved_users`, `blocked_users`) and Connection Requests (`
 
 > **Phase 6 notes (migration 0011):** creates `matching.match_searches`, `matching.matches`, `matching.match_reservations`, `matching.match_events`, `social.connection_requests` and `social.connection_request_events` as designed in sections 4.3 and 4.4 and 5, with the deferred mutual foreign keys (a reservation's peer reservation exists, checked at commit), `uq_match_reservations_user` (a user holds at most one reservation), and the partial unique index on one pending request per unordered pair. The outbox event-type constraint is unchanged. Grants: `jingle_application` read/write, `jingle_readonly` read. Verified: the migration applies to an empty database and a second run applies nothing.
 
+> **Closure notes (migration 0012):** adds the owning tab of a participation (OD-17): nullable `owner_page text` (at most 64 characters) and `owner_session uuid` on `matching.match_searches` and `matching.match_reservations`, and `requester_page` and `requester_session` on `social.connection_requests`. NULL means no owner is recorded. They are live state and are removed with their row (a resolved connection request keeps them until it is purged).
+
 ### 4.1 `social.saved_users`
 
 **Purpose:** permanent saved relationships. **Registered users only, on both sides** (owner decision; [saved-and-recent-users.md](system-design/saved-and-recent-users.md) §8).
