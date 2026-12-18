@@ -33,6 +33,7 @@ import {
   type Services,
   type StoredProfile,
   type StreamHandle,
+  type MediaProblem,
 } from '../types';
 
 export interface MockOptions {
@@ -224,6 +225,7 @@ export function createMockServices(options: MockOptions = {}): Services {
   const facing = createObservable<CameraFacing>('front');
   const deviceLost = createObservable(false);
   const enhancementTier = createObservable<0 | 1 | 2 | 3 | null>(null);
+  const problem = createObservable<MediaProblem | null>(null);
   let localStreamsCreated = 0;
   const media: Services['media'] = {
     permission,
@@ -233,14 +235,19 @@ export function createMockServices(options: MockOptions = {}): Services {
     facing,
     deviceLost,
     enhancementTier,
+    problem,
     async requestPermissions() {
       await latency();
       if (scenario.get().media === 'deny') {
+        problem.set('denied');
         permission.set('denied');
         return 'denied';
       }
+      problem.set(null);
       permission.set('granted');
       if (!localStream.get()) {
+        cameraOn.set(true);
+        micOn.set(true);
         localStreamsCreated += 1;
         localStream.set(newStream(`local-${localStreamsCreated}`));
       }

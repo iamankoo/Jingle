@@ -8,11 +8,13 @@ import { wakeDispatchers } from '../../infra/outbox/outbox-writer.js';
 import { createArgon2Hasher, createKeyedHash, policyFromConfig } from '../../modules/identity-access/index.js';
 import { composeServices, iceSettingsOf } from '../compose.js';
 import { closeServer, Readiness, runRole, startOpsServer } from '../runtime.js';
+import { tunablesOf } from '../tunables.js';
 
 await runRole('http-api', async (deps) => {
   const { config, logger, metrics, durable, ephemeral, bus } = deps;
   const readiness = new Readiness('http-api', deps);
   const services = composeServices({
+    tunables: tunablesOf(config),
     durable,
     ephemeral,
     bus,

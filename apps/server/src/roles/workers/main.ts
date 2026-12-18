@@ -26,6 +26,8 @@ import { matchingOutboxHandlers } from '../realtime/matching-handlers.js';
 import { realtimeOutboxHandlers } from '../realtime/outbox-handlers.js';
 import { CHANNELS } from '../../infra/bus/event-bus.js';
 import { closeServer, Readiness, runRole, startOpsServer } from '../runtime.js';
+import { tunablesOf } from '../tunables.js';
+import { releaseGoneUsers } from './gone-users.js';
 
 const ARIL_CHECK_INTERVAL_MS = 5_000;
 const EPOCH_CHECK_INTERVAL_MS = 10_000;
@@ -69,6 +71,7 @@ await runRole('workers', async (deps) => {
 
   // The same composition as the HTTP API (login gate, hooks), so sweeps run the same code paths.
   const services = composeServices({
+    tunables: tunablesOf(config),
     durable,
     ephemeral,
     bus,
@@ -172,12 +175,7 @@ await runRole('workers', async (deps) => {
   const presenceSweep = every(PRESENCE_SWEEP_INTERVAL_MS, async () => {
     try {
       const removed = await services.presence.sweep();
-      // Subjects whose connections are gone leave matching at once (task 6.11); the deadline sweeps are the backstop.
-      const gone = removed.filter((id) => /^[1-9][0-9]{0,17}$/.test(id)).map(Number);
-      if (gone.length > 0) {
-        await services.matchmaking.removeSearchesOf(gone);
-        await services.orchestrator.endCallsOfGoneUsers(gone);
-      }
+      await releaseGoneUsers(services, removed); // the deadline sweeps are the backstop
     } catch (error) {
       logger.error({ error: errorClass(error) }, 'presence cleanup failed');
     }

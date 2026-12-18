@@ -824,6 +824,38 @@ describe('7.9 live chat', () => {
     expect(m.b.c.count('chat.message')).toBe(1);
   });
 
+  it('relays an unconfirmed repeat again, and never after the peer confirmed it (D6)', async () => {
+    const m = await matched();
+    send(m.a.c, m.callId, 'msg-d6-0001', 'still there?');
+    expect((await nth(m.b.c, 'chat.message', 1)).data).toMatchObject({ clientMsgId: 'msg-d6-0001' });
+    await sleep(2200); // past the minimum gap between relays
+    send(m.a.c, m.callId, 'msg-d6-0001', 'still there?');
+    await nth(m.b.c, 'chat.message', 2);
+    m.b.c.send('chat.delivered', { callId: m.callId, clientMsgId: 'msg-d6-0001' });
+    expect((await nth(m.a.c, 'chat.delivered', 1)).data).toEqual({ callId: m.callId, clientMsgId: 'msg-d6-0001' });
+    await sleep(2200);
+    send(m.a.c, m.callId, 'msg-d6-0001', 'still there?');
+    await nth(m.a.c, 'chat.delivered', 2); // the confirmation is repeated instead of the message
+    await quiet();
+    expect(m.b.c.count('chat.message')).toBe(2);
+  });
+
+  it('delivers a message sent while the peer tab was disconnected, once it is back', async () => {
+    const [a, b] = [await registeredOnline(), await registeredOnline()];
+    const tab = await openTab(a);
+    const ps = pageId('chat');
+    const partner = await openTab(b, ps);
+    const callId = await matchTabs(tab, partner);
+    partner.ws.close();
+    await partner.closed;
+    send(tab, callId, 'msg-d6-0002', 'while you were away');
+    await tab.waitFor('chat.ack');
+    const back = await openTab(b, ps);
+    await sleep(2200);
+    send(tab, callId, 'msg-d6-0002', 'while you were away'); // the sender's page repeats what is unconfirmed
+    expect((await back.waitFor('chat.message')).data!['text']).toBe('while you were away');
+  });
+
   it('rejects invalid text and ids, floods, strangers and chat after the call', async () => {
     const m = await matched();
     const x = await online();
@@ -1228,5 +1260,39 @@ describe('7.10 a Recent Users reference belongs to the tab it was issued to', ()
     }
     a.page = owning;
     expect((await a.request('POST', '/v1/saved', { ref })).status).toBe(201);
+  });
+});
+
+// ======================================================================= closure: media failure (D5)
+
+describe('D5: a call whose media cannot recover', () => {
+  const active = async () => {
+    const [a, b] = [await registeredOnline(), await registeredOnline()];
+    const tab = await openTab(a);
+    const partner = await openTab(b);
+    const callId = await matchTabs(tab, partner);
+    tab.send('call.connected', { callId, key: 'media-test-aaaa' });
+    partner.send('call.connected', { callId, key: 'media-test-bbbb' });
+    await tab.waitFor('call.active');
+    return { tab, partner, callId };
+  };
+
+  it('ends for both with the neutral reason and keeps the Recent Users entry', async () => {
+    const { tab, partner, callId } = await active();
+    tab.send('call.end', { callId, reason: 'media_failed' });
+    for (const c of [tab, partner]) {
+      const ended = (await c.waitFor('call.ended')).data!;
+      expect(ended['reason']).toBe('media_failed');
+      expect(ended['recent']).toHaveProperty('ref');
+    }
+    expect(await matchesTotal()).toBe(0);
+  });
+
+  it('ignores a media failure that names another call', async () => {
+    const { tab, partner } = await active();
+    tab.send('call.end', { callId: '00000000-0000-4000-8000-000000000000', reason: 'media_failed' });
+    await quiet();
+    expect(await matchesTotal()).toBe(1);
+    expect(partner.count('call.ended')).toBe(0);
   });
 });

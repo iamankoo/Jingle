@@ -41,6 +41,7 @@ import { realtimeOutboxHandlers } from '../../src/roles/realtime/outbox-handlers
 import { matchingOutboxHandlers } from '../../src/roles/realtime/matching-handlers.js';
 import { RequestError } from '../../src/modules/connection-requests/index.js';
 import { ReservationError } from '../../src/modules/call-orchestrator/index.js';
+import { releaseGoneUsers } from '../../src/roles/workers/gone-users.js';
 import { appStore, bus, eventually, ownerStore, resetDatabase, sleep, valkey } from './helpers.js';
 
 const ORIGIN = 'http://localhost:5173';
@@ -951,6 +952,47 @@ describe('6.3 concurrency, races and cleanup', () => {
     expect(await probe.get(`match:reservation:user:${a!.userId}`)).toBeNull();
     await orch().reserve({ a: a!.userId, b: b!.userId, origin: 'matchmaking', claim: async () => undefined });
     expect(await orch().reconcileHints([a!.userId])).toBe(0); // a correct hint is kept
+  });
+
+  it('a user who dropped out has a left-over hint repaired by the presence sweep', async () => {
+    const a = await Browser.registered();
+    const key = `match:reservation:user:${a.userId}`;
+    await probe.setWithTtl(key, 'ghost-match', 60_000);
+    await releaseGoneUsers(primary.services, [`${a.userId}`, 'not-a-registered-id']);
+    expect(await probe.get(key)).toBeNull();
+  });
+
+  it('hints that could not be removed when a call ended are removed on a retry, not left to their TTL', async () => {
+    const [a, b] = await Promise.all([1, 2].map(() => Browser.registered()));
+    const eph = valkey('p6-hint-retry');
+    closers.push(() => eph.close());
+    let failures = 0;
+    const flaky = new Proxy(eph, {
+      get(target, property) {
+        const value: unknown = Reflect.get(target, property);
+        if (typeof value !== 'function') return value;
+        if (property !== 'del') return value.bind(target);
+        return async (...keys: string[]) => {
+          if (failures === 0 && keys.length > 1) {
+            failures += 1;
+            throw new Error('store unavailable');
+          }
+          return target.del(...keys);
+        };
+      },
+    });
+    const { orchestrator } = composeFor(flaky).services;
+    await orchestrator.reserve({ a: a!.userId, b: b!.userId, origin: 'matchmaking', claim: async () => undefined });
+    const key = `match:reservation:user:${a!.userId}`;
+    expect(await probe.get(key)).not.toBeNull();
+    expect(await orchestrator.endCallOf(a!.userId, 'ended', a!.userId)).toBe(true);
+    expect(failures).toBe(1);
+    expect(await probe.get(key)).not.toBeNull();
+    await eventually(
+      () => probe.get(key),
+      (value) => value === null,
+      15_000,
+    );
   });
 });
 

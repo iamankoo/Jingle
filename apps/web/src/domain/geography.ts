@@ -6,6 +6,8 @@
  * so the selector's structure and behaviour can be built and tested. The UI says
  * so wherever it is shown. Replace it when OD-25 is decided.
  */
+import { TUNABLES } from '../config';
+
 export const GEOGRAPHY_IS_PLACEHOLDER = true;
 
 export interface Country {
@@ -20,7 +22,7 @@ export interface Continent {
 
 const c = (code: string, name: string): Country => ({ code, name });
 
-export const CONTINENTS: readonly Continent[] = [
+const SAMPLE: readonly Continent[] = [
   {
     id: 'africa',
     name: 'Africa',
@@ -79,5 +81,8 @@ export const LANGUAGES: readonly { readonly code: string; readonly name: string 
   { code: 'tr', name: 'Turkish' },
   { code: 'ur', name: 'Urdu' },
 ];
+
+/** A validated replacement may be configured at build time (D8); it is still provisional until OD-25 is decided. */
+export const CONTINENTS: readonly Continent[] = TUNABLES.geography ?? SAMPLE;
 
 export const continentById = (id: string): Continent | undefined => CONTINENTS.find((x) => x.id === id);

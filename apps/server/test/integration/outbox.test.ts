@@ -109,6 +109,42 @@ describe('dispatcher', () => {
     await store.close();
   });
 
+  it('a hint that arrives during a pass starts another pass instead of being dropped', async () => {
+    const store = valkey('outbox-rewake');
+    const eventBus = bus(store);
+    let hints = 0;
+    await eventBus.subscribe(CHANNELS.wakeOutbox, () => (hints += 1));
+    const seen: string[] = [];
+    let second: string | undefined;
+    const handler: OutboxHandler = {
+      name: 'test.rewake',
+      eventTypes: ['config.changed'],
+      async handle(event) {
+        seen.push(event.aggregateId);
+        if (second !== undefined) return;
+        second = (await write('agg-late', 2)).eventId; // committed after this pass claimed its batch
+        await wakeDispatchers(eventBus);
+        await eventually(
+          async () => hints,
+          (n) => n === 1,
+        );
+      },
+    };
+    const d = new OutboxDispatcher(settings('d1', { pollIntervalMs: 60_000 }), { store: app, bus: eventBus, logger }, [
+      handler,
+    ]);
+    await write('agg-first', 1);
+    await d.start();
+    await eventually(
+      async () => seen.length,
+      (n) => n === 2,
+    ); // far sooner than the 60 s poll
+    expect(seen).toEqual(['agg-first', 'agg-late']);
+    await d.stop();
+    await eventBus.close();
+    await store.close();
+  });
+
   it('delivers every event at least once in per-aggregate order with three concurrent dispatchers', async () => {
     const seen: { aggregate: string; seq: number }[] = [];
     const handler: OutboxHandler = {

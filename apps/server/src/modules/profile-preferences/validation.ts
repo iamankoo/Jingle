@@ -102,11 +102,15 @@ export function validateEnhancements(raw: unknown): EnhancementPreferences {
 }
 
 /** Reads what is stored, falling back to the defaults for anything missing or malformed (never throws). */
-export function enhancementsFromStored(stored: unknown): EnhancementPreferences {
+export function enhancementsFromStored(
+  stored: unknown,
+  intensity: number = DEFAULT_ENHANCEMENT_PREFERENCES.intensity,
+): EnhancementPreferences {
+  const defaults = { ...DEFAULT_ENHANCEMENT_PREFERENCES, intensity };
   try {
-    return validateEnhancements({ ...DEFAULT_ENHANCEMENT_PREFERENCES, ...(stored as object) });
+    return validateEnhancements({ ...defaults, ...(stored as object) });
   } catch {
-    return DEFAULT_ENHANCEMENT_PREFERENCES;
+    return defaults;
   }
 }
 

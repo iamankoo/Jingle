@@ -26,7 +26,7 @@ import { isBlockedEitherWayDurable, lockParticipants } from '../social-graph/ind
 export type ParticipantState = 'RESERVED' | 'IN_CALL';
 export type CallOrigin = 'matchmaking' | 'connection_request';
 /** Reasons sent to clients are neutral: enforcement (block, sanction, deletion) always reads `ended`. */
-export type CallEndReason = 'connect_timeout' | 'left' | 'next' | 'peer_left' | 'ended';
+export type CallEndReason = 'connect_timeout' | 'left' | 'next' | 'peer_left' | 'ended' | 'media_failed';
 
 export type ReservationFailure = 'inactive' | 'blocked' | 'restricted' | 'not_available' | 'conflict';
 export class ReservationError extends Error {
@@ -112,6 +112,7 @@ export const reservationHintKey = (userId: number) => `match:reservation:user:${
 /** How a participant's call ended, kept briefly so that a client which missed `call.ended` can recover it. */
 export const callEndedKey = (matchId: string, userId: number) => `call:ended:${matchId}:${userId}`;
 const ENDED_TTL_MS = 10 * 60_000;
+const HINT_RETRY_MS = 5_000;
 const CALL_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function createCallOrchestrator(deps: CallDeps) {
@@ -119,6 +120,15 @@ export function createCallOrchestrator(deps: CallDeps) {
   const settings = deps.settings ?? DEFAULT_CALL_SETTINGS;
   const ice = deps.ice ?? NO_ICE;
   const RECENT_TTL_MS = 6 * 60 * 60 * 1000; // a page session: the references die with it
+
+  /** A call ended but its hints could not be removed: try again while they can still exist. */
+  const retryHints = (userIds: readonly number[], until: number): void => {
+    setTimeout(() => {
+      void service.reconcileHints(userIds).catch(() => {
+        if (Date.now() < until) retryHints(userIds, until);
+      });
+    }, HINT_RETRY_MS).unref();
+  };
 
   const publish = async (userId: number, message: DeliveryMessage): Promise<void> => {
     try {
@@ -346,13 +356,16 @@ export function createCallOrchestrator(deps: CallDeps) {
         await ephemeral.del(callActiveKey(matchId), reservationHintKey(ended.low), reservationHintKey(ended.high));
       } catch (error) {
         logger.warn({ error: error instanceof Error ? error.name : 'unknown' }, 'call hints not removed'); // TTL bounds them
+        retryHints([ended.low, ended.high], Date.now() + settings.hintTtlMs);
       }
       await deps.onEnded?.(matchId).catch((error: unknown) => {
         logger.warn({ error: error instanceof Error ? error.name : 'unknown' }, 'call-scoped cleanup failed'); // TTLs bound it
       });
       // Recent Users (task 7.10): only for a call that reached ACTIVE and ended by a participant (never by enforcement,
       // which is delivered as the neutral `ended`), so a block cannot be inferred from a missing or present entry.
-      const wantsRecent = ended.wasActive && (reason === 'left' || reason === 'next' || reason === 'peer_left');
+      const wantsRecent =
+        ended.wasActive &&
+        (reason === 'left' || reason === 'next' || reason === 'peer_left' || reason === 'media_failed');
       const names = wantsRecent
         ? await usernamesOf([ended.low, ended.high]).catch(() => new Map<number, string>())
         : null;

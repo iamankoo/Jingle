@@ -5,8 +5,8 @@
  * Everything runs on this device. The only output is ONE processed video track (a canvas capture stream) that the page
  * previews and the peer connection sends, so what you see is what they get. Switching the camera swaps the SOURCE; the
  * processed track, and therefore the sender, never changes. The Adaptive Controller steps the tier down when frames cost too
- * much, down to passthrough. If the browser reports a lost canvas context, processing pauses (the peer keeps the last
- * frame; the camera is not swapped in) and resumes when the browser restores the context.
+ * much, down to passthrough. If the browser reports a lost canvas context, nothing can be drawn: the listener is told at
+ * once, so that the raw camera is sent instead (D7), and told again when the restored canvas has drawn a frame.
  */
 import { AdaptiveController, TIER_SETTINGS, type Tier } from './adaptive';
 import { analyse, enhanceFrame, type EnhanceParams } from './pixels';
@@ -18,6 +18,8 @@ export interface Enhancer {
   setSource(track: MediaStreamTrack): void;
   setSettings(settings: EnhancementSettings): void;
   onTier(listener: (tier: Tier) => void): void;
+  /** True while the canvas cannot draw and the processed track must not be used; false once it draws again. */
+  onContext(listener: (lost: boolean) => void): void;
   stop(): void;
 }
 
@@ -43,6 +45,8 @@ export function createEnhancer(source: MediaStreamTrack, initial: EnhancementSet
   let lastTier: Tier | null = null;
   let scratch = new Float32Array(0);
   let lost = false;
+  let recovering = false;
+  let contextListener: ((lost: boolean) => void) | null = null;
   const stream = canvas.captureStream(fps);
   const track = stream.getVideoTracks()[0]!;
 
@@ -57,16 +61,19 @@ export function createEnhancer(source: MediaStreamTrack, initial: EnhancementSet
   };
   forceFor();
 
-  // Context-loss recovery: while the context is lost nothing can be drawn, so frames pause; the context is recreated when
-  // the browser restores it. This is not a switch to the raw camera (documented limitation, Phases.md Phase 7).
+  // Context-loss recovery: while the context is lost nothing can be drawn, so the raw camera takes over (D7); the context
+  // is recreated when the browser restores it.
   const onLost = (e: Event) => {
     e.preventDefault?.();
     lost = true;
+    recovering = false;
     forceFor();
+    contextListener?.(true);
   };
   const onRestored = () => {
     ctx = canvas.getContext('2d', { willReadFrequently: true });
     lost = false;
+    recovering = true;
     forceFor();
   };
   canvas.addEventListener('contextlost', onLost);
@@ -88,6 +95,10 @@ export function createEnhancer(source: MediaStreamTrack, initial: EnhancementSet
         scratch = new Float32Array(w * h);
       }
       ctx.drawImage(video, 0, 0, w, h);
+      if (recovering) {
+        recovering = false;
+        contextListener?.(false);
+      }
       if (tier > 0) {
         const image = ctx.getImageData(0, 0, w, h);
         enhanceFrame(
@@ -128,6 +139,10 @@ export function createEnhancer(source: MediaStreamTrack, initial: EnhancementSet
     onTier(listener) {
       tierListener = listener;
       if (lastTier !== null) listener(lastTier);
+    },
+    onContext(listener) {
+      contextListener = listener;
+      if (lost || !ctx) listener(true);
     },
     stop() {
       stopped = true;

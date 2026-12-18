@@ -14,11 +14,13 @@ import { callHandlers } from './call-handlers.js';
 import { matchHandlers } from './match-handlers.js';
 import { closeServer, Readiness, runRole, startOpsServer } from '../runtime.js';
 import { DEFAULT_GATEWAY_TIMING, startGateway } from './gateway.js';
+import { tunablesOf } from '../tunables.js';
 
 await runRole('realtime-gateway', async (deps) => {
   const { config, logger, metrics, durable, ephemeral, bus } = deps;
   const readiness = new Readiness('realtime-gateway', deps);
   const services = composeServices({
+    tunables: tunablesOf(config),
     durable,
     ephemeral,
     bus,

@@ -1,5 +1,6 @@
 import { expect, test, type BrowserContext } from '@playwright/test';
 import {
+  INSPECT,
   RELAY,
   expectPlaying,
   gumCount,
@@ -7,6 +8,7 @@ import {
   pcCount,
   registered,
   selectedPath,
+  startFinding,
   unique,
 } from './phase7-support';
 
@@ -64,6 +66,52 @@ test('layout switching, camera off and mute never touch the connection or captur
   await expectPlaying(b);
   expect(await pcCount(a)).toBe(pcs); // no new peer connection
   expect(await gumCount(a)).toBe(gum); // no new capture
+  await ca.close();
+  await cb.close();
+});
+
+test('camera and microphone chosen while searching carry into the match and switch during the call', async ({
+  browser,
+}) => {
+  const keyword = `od33${unique()}`;
+  const ca = await browser.newContext({ permissions: ['camera', 'microphone'] });
+  const cb = await browser.newContext({ permissions: ['camera', 'microphone'] });
+  const a = await ca.newPage();
+  const b = await cb.newPage();
+  await a.addInitScript(INSPECT);
+  await registered(a, 'od33a');
+  await registered(b, 'od33b');
+  await startFinding(a, keyword);
+  // Searching: both start on, and each has its own switch.
+  await a.getByRole('button', { name: 'Turn camera off' }).click();
+  await a.getByRole('button', { name: 'Mute microphone' }).click();
+  await a.getByRole('button', { name: 'Unmute microphone' }).click();
+  await expect(a.getByTestId('searching-panel')).toBeVisible(); // switching does not cancel the search
+  const tracks = () =>
+    a.evaluate(() =>
+      (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs
+        .flatMap((pc) => pc.getSenders())
+        .flatMap((s) => (s.track ? [{ kind: s.track.kind, enabled: s.track.enabled, state: s.track.readyState }] : [])),
+    );
+  const enabled = async () => Object.fromEntries((await tracks()).map((t) => [t.kind, t.enabled]));
+  await startFinding(b, keyword);
+  await expectPlaying(b);
+  await expect(b.getByText('Camera is off')).toBeVisible({ timeout: 10_000 });
+  await expect(b.getByText('Muted', { exact: true })).toBeHidden();
+  await expect(a.getByRole('button', { name: 'Turn camera on' })).toBeVisible();
+  expect(await enabled()).toEqual({ video: false, audio: true });
+  const pcs = await pcCount(a);
+  const gum = await gumCount(a);
+  await a.getByRole('button', { name: 'Mute microphone' }).click();
+  await a.getByRole('button', { name: 'Turn camera on' }).click();
+  await expect(b.getByText('Camera is off')).toBeHidden({ timeout: 10_000 });
+  await expect(b.getByText('Muted', { exact: true })).toBeVisible({ timeout: 10_000 });
+  expect(await enabled()).toEqual({ video: true, audio: false });
+  expect((await tracks()).every((t) => t.state === 'live')).toBe(true);
+  await a.getByRole('button', { name: 'Unmute microphone' }).click();
+  await expect(b.getByText('Muted', { exact: true })).toBeHidden({ timeout: 10_000 });
+  expect(await pcCount(a)).toBe(pcs);
+  expect(await gumCount(a)).toBe(gum);
   await ca.close();
   await cb.close();
 });

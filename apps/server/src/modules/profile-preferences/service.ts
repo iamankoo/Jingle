@@ -51,7 +51,11 @@ interface MatchRow {
   deselected_countries: string[];
 }
 
-export async function readOwnProfile(db: Queryable, userId: number): Promise<OwnProfile | null> {
+export async function readOwnProfile(
+  db: Queryable,
+  userId: number,
+  defaultIntensity?: number,
+): Promise<OwnProfile | null> {
   const profile = (
     await db.query<ProfileRow>(
       `SELECT username, visibility_mode, saved_user_notifications_enabled, enhancement_preferences
@@ -87,7 +91,7 @@ export async function readOwnProfile(db: Queryable, userId: number): Promise<Own
     username: profile.username,
     visibility: profile.visibility_mode,
     notifications: { savedUserOnline: profile.saved_user_notifications_enabled },
-    enhancements: enhancementsFromStored(profile.enhancement_preferences),
+    enhancements: enhancementsFromStored(profile.enhancement_preferences, defaultIntensity),
     matchmaking,
     keywords: keywords.map((k) => k.keyword_display),
   };
@@ -96,6 +100,8 @@ export async function readOwnProfile(db: Queryable, userId: number): Promise<Own
 export function createProfileService(deps: {
   readonly durable: DurableStore;
   readonly wakeOutbox?: () => Promise<void>;
+  /** Configured provisional default (OD-23) for a profile with no stored preference. */
+  readonly defaultIntensity?: number;
 }) {
   const { durable } = deps;
   const wake = async (): Promise<void> => {
@@ -116,7 +122,7 @@ export function createProfileService(deps: {
   }
 
   return {
-    getProfile: (userId: number): Promise<OwnProfile | null> => readOwnProfile(durable, userId),
+    getProfile: (userId: number): Promise<OwnProfile | null> => readOwnProfile(durable, userId, deps.defaultIntensity),
 
     /**
      * UpdateProfile: any subset of enhancement preferences, matchmaking preferences and keywords.
@@ -178,7 +184,7 @@ export function createProfileService(deps: {
         await emitUpdated(tx, userId, fields);
       });
       await wake();
-      const fresh = await readOwnProfile(durable, userId);
+      const fresh = await readOwnProfile(durable, userId, deps.defaultIntensity);
       if (!fresh) throw new ValidationError({ profile: 'invalid' });
       return fresh;
     },

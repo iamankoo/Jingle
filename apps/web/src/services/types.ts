@@ -156,6 +156,8 @@ export interface StreamHandle {
 
 export type MediaPermission = 'unknown' | 'granted' | 'denied';
 export type CameraFacing = 'front' | 'back';
+/** Why the camera or microphone could not be opened: refused, not present, in use or broken, or something else. */
+export type MediaProblem = 'denied' | 'missing' | 'busy' | 'failed';
 
 export interface MediaPipeline {
   readonly permission: Observable<MediaPermission>;
@@ -165,6 +167,8 @@ export interface MediaPipeline {
   readonly facing: Observable<CameraFacing>;
   /** True after the camera or microphone was unplugged or taken away mid-call. */
   readonly deviceLost: Observable<boolean>;
+  /** Why the last attempt to open a device failed; null once the devices work. */
+  readonly problem: Observable<MediaProblem | null>;
   /** The enhancement tier in use (3 full to 0 passthrough); null while the pipeline is not running. */
   readonly enhancementTier: Observable<0 | 1 | 2 | 3 | null>;
   /** Asks for camera and microphone permission. Called only after an explicit user action. */
@@ -204,6 +208,8 @@ export interface PeerConnectionManager {
   close(): void;
   /** After a signaling reconnect: tells the server again that media is connected. */
   resume?(): void;
+  /** Connected media stayed down past the recovery window: the call is to be ended (D5). */
+  onMediaFailed?(listener: (callId: string) => void): () => void;
 }
 
 // ---------------------------------------------------------------- call lifecycle
@@ -215,7 +221,7 @@ export interface CallState {
   readonly status: CallStatus;
   readonly peer: UserRef | null;
   /** Why the call ended, for the ended screen. */
-  readonly endedReason: 'ended-by-me' | 'peer-left' | null;
+  readonly endedReason: 'ended-by-me' | 'peer-left' | 'connection-lost' | null;
 }
 
 export interface CallController {

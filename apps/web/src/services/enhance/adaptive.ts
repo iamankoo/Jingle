@@ -9,9 +9,12 @@
  * Hysteresis: a tier is left after several CONSECUTIVE over-budget frames, and the next tier up is tried only after a
  * long run of frames that would comfortably fit its budget, and never straight after a step down. Provisional values (OD-23).
  */
+import { TUNABLES } from '../../config';
+
 export type Tier = 0 | 1 | 2 | 3;
 
-export const TIER_BUDGET_MS: Record<Tier, number> = { 3: 20, 2: 18, 1: 14, 0: Infinity };
+const [high, middle, low] = TUNABLES.enhanceBudgetMs;
+export const TIER_BUDGET_MS: Record<Tier, number> = { 3: high, 2: middle, 1: low, 0: Infinity };
 export const TIER_SETTINGS: Record<Tier, { readonly width: number; readonly smoothRadius: number }> = {
   3: { width: 640, smoothRadius: 2 },
   2: { width: 480, smoothRadius: 1 },

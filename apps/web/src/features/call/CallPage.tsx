@@ -7,6 +7,7 @@ import { showMockPanel } from '../../config';
 import { INITIAL_LAYOUT, layoutReducer, placementOf } from '../../layout/layoutManager';
 import { useServices } from '../../services/context';
 import { useObservable } from '../../services/observable';
+import type { MediaProblem } from '../../services/types';
 import { useAppState } from '../../state/appState';
 import { ChatPanel } from '../chat/ChatPanel';
 import { ControlBar } from './ControlBar';
@@ -14,15 +15,43 @@ import { ELSEWHERE_TEXT } from './elsewhere';
 import { MockPanel } from './MockPanel';
 import { VideoTile } from './VideoTile';
 
+const BOTH = 'Jingle Mingle needs both your camera and your microphone to find people.';
+const BLOCKED: Record<MediaProblem, { title: string; text: string }> = {
+  denied: {
+    title: 'Camera and microphone access is blocked',
+    text: `${BOTH} Allow access in your browser's site settings, then try again.`,
+  },
+  missing: {
+    title: 'No camera or microphone found',
+    text: `${BOTH} Connect them, then try again.`,
+  },
+  busy: {
+    title: 'Camera or microphone could not be started',
+    text: `${BOTH} Another app may be using one of them. Close it, then try again.`,
+  },
+  failed: {
+    title: 'Camera or microphone could not be started',
+    text: `${BOTH} Check your browser and device settings, then try again.`,
+  },
+};
+
 /** Asks for camera and microphone only on an explicit click. Nothing is switched on before that (requirement 3.1). */
-function PermissionScreen({ denied, onAllow, onBack }: { denied: boolean; onAllow: () => void; onBack: () => void }) {
+function PermissionScreen({
+  problem,
+  onAllow,
+  onBack,
+}: {
+  problem: MediaProblem | null;
+  onAllow: () => void;
+  onBack: () => void;
+}) {
   return (
     <div className="mx-auto max-w-xl px-4 py-10">
       <h1 className="sr-only">Video chat</h1>
-      {denied ? (
+      {problem ? (
         <StatePanel
           kind="denied"
-          title="Camera and microphone access is blocked"
+          title={BLOCKED[problem].title}
           action={
             <div className="flex flex-wrap justify-center gap-2">
               <Button onClick={onAllow}>Try again</Button>
@@ -32,8 +61,7 @@ function PermissionScreen({ denied, onAllow, onBack }: { denied: boolean; onAllo
             </div>
           }
         >
-          Jingle Mingle needs both your camera and your microphone to find people. Allow access in your browser's site
-          settings, then try again.
+          {BLOCKED[problem].text}
         </StatePanel>
       ) : (
         <StatePanel
@@ -45,12 +73,20 @@ function PermissionScreen({ denied, onAllow, onBack }: { denied: boolean; onAllo
             </Button>
           }
         >
-          Your camera and microphone stay off until you choose to allow them. You can turn them off at any time.
+          Your camera and microphone stay off until you choose to allow them. After that you can turn each one off and
+          on at any time.
         </StatePanel>
       )}
     </div>
   );
 }
+
+const RETRY_FAILED: Record<MediaProblem, string> = {
+  denied: 'Your browser is still blocking it.',
+  missing: 'No device was found.',
+  busy: 'Another app may be using it.',
+  failed: 'It could not be started.',
+};
 
 function SearchingPanel({ onCancel }: { onCancel: () => void }) {
   const { mock } = useServices();
@@ -92,6 +128,7 @@ export function CallPage() {
   const quality = useObservable(peer.quality);
   const peerMedia = useObservable(peer.peerMedia);
   const deviceLost = useObservable(media.deviceLost);
+  const problem = useObservable(media.problem);
   const callState = useObservable(call.state);
   const [layout, dispatch] = useReducer(layoutReducer, INITIAL_LAYOUT);
   // Chat starts open beside the video on wide screens, and closed on small ones where it overlays the video.
@@ -151,7 +188,7 @@ export function CallPage() {
   if (permission !== 'granted') {
     return (
       <PermissionScreen
-        denied={permission === 'denied'}
+        problem={permission === 'denied' ? (problem ?? 'failed') : null}
         onAllow={() => void media.requestPermissions()}
         onBack={() => navigate('/find')}
       />
@@ -165,7 +202,13 @@ export function CallPage() {
         <h1 className="sr-only">Video chat</h1>
         <StatePanel
           kind="empty"
-          title={callState.endedReason === 'peer-left' ? `${name} left the call` : 'Call ended'}
+          title={
+            callState.endedReason === 'peer-left'
+              ? `${name} left the call`
+              : callState.endedReason === 'connection-lost'
+                ? 'Connection lost'
+                : 'Call ended'
+          }
           action={
             <div className="flex flex-wrap justify-center gap-2">
               <Button
@@ -204,7 +247,8 @@ export function CallPage() {
       <h1 className="sr-only">Video chat</h1>
       {deviceLost ? (
         <p role="alert" className="bg-danger/10 px-3 py-2 text-center text-sm text-danger">
-          Your camera or microphone stopped working. Check that it is plugged in, then leave and rejoin the call.
+          Your camera or microphone stopped working and is off. Check that it is connected and allowed, then press its
+          button to turn it on again.{problem ? ` ${RETRY_FAILED[problem]}` : ''}
         </p>
       ) : null}
       <div className="relative flex min-h-0 flex-1 flex-col gap-2 p-2 lg:flex-row">

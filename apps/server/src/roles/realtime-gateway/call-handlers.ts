@@ -61,6 +61,7 @@ export function callHandlers(
       });
       return { clientMsgId: typeof data.clientMsgId === 'string' ? data.clientMsgId : '', ...ack };
     },
+    chatDelivered: (userId, data) => services.chat.delivered(userId, data.callId, data.clientMsgId),
     async chatTyping(userId, callId) {
       await services.chat.typing(userId, callId);
     },

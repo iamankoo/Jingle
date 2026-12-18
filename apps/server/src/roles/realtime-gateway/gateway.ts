@@ -89,7 +89,7 @@ export interface GatewayDeps {
 export interface MatchHandlers {
   join(userId: number, data: Record<string, unknown>, owner: ParticipationOwner): Promise<string | null>;
   cancel(userId: number, page: string): Promise<string | null>;
-  endCall(userId: number, page: string): Promise<string | null>;
+  endCall(userId: number, page: string, data: Record<string, unknown>): Promise<string | null>;
   /** What the server holds for this user now, so that a client can recover events it missed. */
   state(userId: number, data: Record<string, unknown>, page: string): Promise<Record<string, unknown>>;
 }
@@ -119,6 +119,8 @@ export interface CallHandlers {
   refreshIce(userId: number, callId: string): Promise<Record<string, unknown> | null>;
   chatSend(userId: number, data: Record<string, unknown>): Promise<Record<string, unknown>>;
   chatTyping(userId: number, callId: unknown): Promise<void>;
+  /** The recipient's page has a message; false when it is not a message of the caller's call. */
+  chatDelivered(userId: number, data: Record<string, unknown>): Promise<boolean>;
 }
 
 /** An anonymous quality sample a client reports once per call: no ids, no addresses. */
@@ -221,6 +223,7 @@ const LIMITS: Record<string, { capacity: number; perSecond: number }> = {
   'call.ice_refresh': { capacity: 3, perSecond: 0.1 },
   'chat.send': { capacity: 15, perSecond: 3 },
   'chat.typing': { capacity: 5, perSecond: 1 },
+  'chat.delivered': { capacity: 30, perSecond: 5 },
   default: { capacity: 5, perSecond: 0.5 },
 };
 
@@ -434,7 +437,7 @@ export async function startGateway(settings: GatewaySettings, deps: GatewayDeps)
           if (name === 'match.join') {
             code = await match.join(conn.userId, parsed.data ?? {}, { page, session: conn.sessionRef });
           } else if (name === 'match.cancel') code = await match.cancel(conn.userId, page);
-          else if (name === 'call.end') code = await match.endCall(conn.userId, page);
+          else if (name === 'call.end') code = await match.endCall(conn.userId, page, parsed.data ?? {});
           else send(conn.ws, 'match.state', await match.state(conn.userId, parsed.data ?? {}, page));
           if (code !== null) reply(conn, code);
           m?.event(name, 'ok');
@@ -457,6 +460,7 @@ export async function startGateway(settings: GatewaySettings, deps: GatewayDeps)
       case 'call.quality':
       case 'call.ice_refresh':
       case 'chat.send':
+      case 'chat.delivered':
       case 'chat.typing': {
         const call = deps.call;
         if (!call || conn.userId === undefined || conn.sessionKind === 'anonymous') {
@@ -556,6 +560,9 @@ export async function startGateway(settings: GatewaySettings, deps: GatewayDeps)
         send(conn.ws, 'chat.ack', await call.chatSend(userId, data));
         break;
       }
+      case 'chat.delivered':
+        if (!(await call.chatDelivered(userId, data))) return drop();
+        break;
       default: // chat.typing
         await call.chatTyping(userId, data.callId);
     }

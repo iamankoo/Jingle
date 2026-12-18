@@ -19,7 +19,7 @@ import type { CallController, CallSession, CallState, RealtimeConnectionManager,
  */
 export interface RealtimeCallOptions {
   readonly realtime: RealtimeConnectionManager;
-  readonly peer: Pick<Services['peer'], 'connect' | 'close' | 'resume'>;
+  readonly peer: Pick<Services['peer'], 'connect' | 'close' | 'resume' | 'onMediaFailed'>;
   readonly chat: Pick<Services['chat'], 'clear'>;
   readonly recent: Pick<Services['recent'], 'add'>;
 }
@@ -31,7 +31,11 @@ export function createRealtimeCallController(options: RealtimeCallOptions): Call
   let callId: string | null = null;
   let rejoinAfterEnd = false;
   // What this page asked for last, in case the request was lost with the connection.
-  let left: { readonly via: 'call.end' | 'call.next' | 'match.cancel'; readonly callId: string | null } | null = null;
+  let left: {
+    readonly via: 'call.end' | 'call.next' | 'match.cancel';
+    readonly callId: string | null;
+    readonly reason?: 'media_failed';
+  } | null = null;
 
   const toWire = (p: Preferences): Record<string, unknown> => ({ keywords: p.keywords, ...toWireMatchmaking(p) });
 
@@ -67,7 +71,9 @@ export function createRealtimeCallController(options: RealtimeCallOptions): Call
     if (current.status !== 'active') return;
     // The reason is the server's neutral one: only "I left" and "they left" are distinguishable.
     const mine = data['reason'] === 'left' || data['reason'] === 'next';
-    state.set({ status: 'ended', peer: current.peer, endedReason: mine ? 'ended-by-me' : 'peer-left' });
+    const endedReason =
+      data['reason'] === 'media_failed' ? 'connection-lost' : mine ? 'ended-by-me' : ('peer-left' as const);
+    state.set({ status: 'ended', peer: current.peer, endedReason });
   };
 
   /**
@@ -95,7 +101,8 @@ export function createRealtimeCallController(options: RealtimeCallOptions): Call
       const match = data['match'] as Record<string, unknown> | undefined;
       if (typeof match?.['callId'] !== 'string') return;
       if (left && (left.callId === match['callId'] || (left.callId === null && current.status === 'idle'))) {
-        realtime.send(left.via === 'call.next' ? 'call.next' : 'call.end');
+        if (left.via === 'call.next') realtime.send('call.next');
+        else realtime.send('call.end', left.reason ? { callId: match['callId'], reason: left.reason } : undefined);
       } else if (current.status === 'active' && callId === match['callId']) {
         peer.resume?.(); // `call.connected` may have been lost
       } else {
@@ -123,6 +130,18 @@ export function createRealtimeCallController(options: RealtimeCallOptions): Call
       }
     }
   };
+
+  peer.onMediaFailed?.((failed) => {
+    const current = state.get();
+    if (current.status !== 'active' || failed !== callId) return;
+    // Kept in `left`: signaling may be down too, and then this is sent again after the reconnect.
+    left = { via: 'call.end', callId, reason: 'media_failed' };
+    rejoinAfterEnd = false;
+    realtime.send('call.end', { callId, reason: 'media_failed' });
+    peer.close();
+    chat.clear();
+    state.set({ status: 'ended', peer: current.peer, endedReason: 'connection-lost' });
+  });
 
   realtime.subscribe((event, data) => {
     const current = state.get();

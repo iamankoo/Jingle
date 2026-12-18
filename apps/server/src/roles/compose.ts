@@ -10,6 +10,7 @@
  *  - account deletion:  hooks of Profile & Preferences and Social Graph (the purge deletes each
  *                       module's personal data; hiding while pending is computed by queries).
  */
+import type { Tunables } from './tunables.js';
 import { createHash } from 'node:crypto';
 import type { EventBus } from '../infra/bus/event-bus.js';
 import type { DurableStore } from '../infra/durable/durable-store.js';
@@ -58,6 +59,8 @@ export interface ComposeDeps {
   readonly wakeOutbox?: () => Promise<void>;
   /** STUN/TURN (Phase 7). Without it no ICE server is delivered. */
   readonly ice?: IceSettings;
+  /** Configured provisional values (D8). Without them every module uses its default. */
+  readonly tunables?: Tunables;
 }
 
 /** The ICE settings of a loaded configuration. */
@@ -99,6 +102,7 @@ export function composeServices(deps: ComposeDeps) {
   });
 
   const profiles = createProfileService({
+    ...(deps.tunables ? { defaultIntensity: deps.tunables.enhancementIntensity } : {}),
     durable,
     ...(deps.wakeOutbox ? { wakeOutbox: deps.wakeOutbox } : {}),
   });
@@ -160,8 +164,10 @@ export function composeServices(deps: ComposeDeps) {
   const references = createReferenceService(ephemeral);
   // eslint-disable-next-line prefer-const
   let chat: Chat;
+  const tunables = deps.tunables;
   const orchestrator = createCallOrchestrator({
     durable,
+    ...(tunables ? { settings: tunables.call } : {}),
     ephemeral,
     bus: deps.bus,
     logger,
@@ -179,14 +185,17 @@ export function composeServices(deps: ComposeDeps) {
       : {}),
   });
   chat = createChat({
+    ...(tunables ? { limits: tunables.chat } : {}),
     ephemeral,
     bus: deps.bus,
     logger,
     peerOf: async (userId, callId) => (await orchestrator.participantOf(userId, callId))?.peerUserId ?? null,
     peerPageOf: async (userId, callId) => (await orchestrator.participantOf(userId, callId))?.peerPage ?? null,
+    ownPageOf: async (userId) => (await orchestrator.liveCallOf(deps.durable, userId))?.ownerPage ?? null,
     ...(m ? { metrics: { message: (outcome: string) => m.chatMessages.inc({ outcome }) } } : {}),
   });
   const matchmaking = createMatchmaking({
+    ...(tunables ? { settings: tunables.matchmaking } : {}),
     durable,
     ephemeral,
     bus: deps.bus,
@@ -207,6 +216,7 @@ export function composeServices(deps: ComposeDeps) {
       : {}),
   });
   const requests = createConnectionRequests({
+    ...(tunables ? { settings: tunables.requests } : {}),
     durable,
     bus: deps.bus,
     orchestrator,

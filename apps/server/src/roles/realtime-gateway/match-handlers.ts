@@ -28,9 +28,16 @@ export function matchHandlers(
       await services.matchmaking.cancel(userId);
       return null;
     },
-    async endCall(userId, page) {
+    async endCall(userId, page, data) {
       if (!(await services.orchestrator.holds(userId, page))) return 'other_tab';
-      await services.orchestrator.endCallOf(userId, 'left', userId);
+      if (data.reason !== 'media_failed') {
+        await services.orchestrator.endCallOf(userId, 'left', userId);
+        return null;
+      }
+      // D5: nobody "left". It names its call, so that a late repeat can never end a newer one.
+      const call = await services.orchestrator.liveCallOf(durable, userId);
+      if (call !== null && call.matchId === data.callId)
+        await services.orchestrator.endCall(call.matchId, 'media_failed');
       return null;
     },
     async state(userId, data, page) {
