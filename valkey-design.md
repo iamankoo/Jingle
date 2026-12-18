@@ -308,6 +308,8 @@ At call end, for **every** end reason (`end`, `next`, `peer_disconnected`, `conn
 3. **Deliver** `call.ended` to both users through Pub/Sub. Each client clears its in-memory chat transcript.
 4. **Backstops [correction, DBD-58]:** if step 2 fails, every key still expires by its TTL, because only a live call refreshes them: `call:active:*` within the active-call refresh TTL [provisional: 2 min]; `chat:session:*:seq` and `:dedup` within the chat TTL [provisional: 10 min]; pending messages within the disconnect grace; reservation hints with the call. In addition, the **call-key reconciliation sweep** (Background Worker, every [provisional: 60 s]) iterates `call:active:*` and `chat:session:*` with `SCAN` [verify that the ACL can allow `SCAN` while denying `KEYS`] and deletes every key whose match ID has no `matching.matches` row. It also runs right after any PostgreSQL or Valkey restart.
 
+**As built (2026-12-18):** there is no periodic `SCAN` sweep of `call:active:*` or `chat:session:*`. Authorization never reads these keys (it reads PostgreSQL), so a left-over hint grants nothing; a failed removal is retried, hints of users who dropped out are repaired by the presence sweep, and every hint expires by TTL.
+
 After cleanup no chat text, signaling data or call state for that call remains in PostgreSQL or Valkey. The only remaining trace is aggregate metrics. **Guarantee:** a stale call or chat key never outlives the earlier of its TTL and the next reconciliation sweep after its match row is gone.
 
 ## 9. Restart and recovery

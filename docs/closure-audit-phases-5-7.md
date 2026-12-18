@@ -9,6 +9,8 @@ Status words: **Verified** (the behaviour is implemented and a test that ran tod
 follows the decision), **Not verified here** (cannot be shown in this environment; what is needed is named), **Deferred by
 plan** (the roadmap itself assigns it to a later phase).
 
+Sections 2, 3 and 5 record 2026-12-17; sections 8 and 9 supersede them where they differ.
+
 ## 1. Defects and gaps found by the audit
 
 | # | Finding | Where | Result |
@@ -207,3 +209,82 @@ section applies: 5.2, 5.3 and 5.7; 6.8 to 6.11; 7.1, 7.3, 7.8, 7.9 and 7.10. The
 
 **Still unverified or not available:** production TURN (OD-30), the IP-exposure policy (OD-08), a production Valkey ACL
 (documented only) and physical-device validation.
+
+## 9. Steps 8 to 10 (2026-12-18, on top of `1e899bb`, on the pull request branch, not on `main`)
+
+All runs: Codespace `jingle-phase4` (4 shared vCPUs, 16 GiB), real PostgreSQL 16, Valkey and coturn. These are
+development-machine measurements, **not** a production capacity claim.
+
+### 9.1 Defects found and fixed
+
+| # | Finding | Fix and proof |
+|---|---|---|
+| B1 | After a real Valkey restart, the workers' cleanup could run before the gateways had rebuilt presence, and then end live calls and remove searches of connected users. Reproduced: with both gateways paused across the restart, 0 of 98 chat messages could be delivered at 200 users (every call had ended). | `roles/workers/rebuild-guard.ts`: cleanup that acts on absent presence waits 30 s after a store reset or a worker start. Unit tests; the same exercise passes at 200 and 1,000 users. |
+| B2 | WebKit could leave `RTCPeerConnection.connectionState` at `connecting` while media already played, so one side never sent `call.connected` and the call would end at the 30 s connect timeout (2 of 3 runs failed). | `peer.ts` also reports connected when ICE is connected and RTP has been received. Unit test; 10 of 10 WebKit runs pass. |
+| B3 | Two browser tests worked only in Chromium, and the TURN-stopped test always stopped `jingle-local-turn-1`, whatever stack was under test. | Engine-neutral checks; `JINGLE_TURN_CONTAINER`. |
+
+### 9.2 Reliability (step 8)
+
+- **Outbox:** duplicate, delayed and lost wake-up hints change nothing about what takes effect (new integration test). A killed worker leaves events pending in PostgreSQL; a restarted worker processed all 40 in 0.7 s, none dead, no consumer twice.
+- **Starvation:** under 30 rounds of random joining, leaving, ending and blocking (40 users, 3 workers, seeded), no compatible pair was left waiting and nobody waited more than 8 rounds (210 calls); the longest waiter is served first. This is a bounded simulation, not a proof for every load shape.
+- **Recovery:** a Valkey restart made every client resync (about 5.5 s at 1,000 users), rebuilt presence and queues, kept the calls, and produced no notification burst, lost search or duplicate call. Draining one gateway closed its sockets with 1012 and all reconnected to the other within 0.5 s.
+- **Privacy under load:** debug-level logs held no password, token, chat text, SDP, candidate, ARIL ID or email.
+
+| `tools/load-and-recovery.mjs` | 200 users | 500 users (before B1's fix) | 1,000 users |
+|---|---|---|---|
+| Sockets held, two gateways | 200 | 500 | 1,000 |
+| Connect p95 | 69 ms | 59 ms | 49 ms |
+| Join to `match.found`, p50 / p99 (one worker process) | 7.4 / 13.4 s | 18.3 / 34.2 s | 37 / 71 s |
+| Chat burst: messages, p95 delivery | 792, 0.4 s | 1,992, 5.3 s | 3,992, 13.5 s |
+| Heartbeats acknowledged over 61 s | 800/800 | 2,000/2,000 | 4,000/4,000 |
+| Gateway CPU during that soak (each) | about 1% | about 1.4% | about 2% |
+| Gateway RSS after churn (each) | about 154 MiB | about 213 MiB | about 201 MiB |
+| Saved-user notifications (50 watchers), p99 | 104 ms | 110 ms | 115 ms |
+| Failed checks | 0 | 0 | 0 |
+
+The simultaneous chat burst is served at about 240 messages per second here, and matching at about 7 to 8 pairs per
+second. The database pool default is 5 connections per process. Neither limit was tuned; production sizing needs a
+measurement on the target host (Phase 9).
+
+**Configuration (D8):** the provisional launch values are environment variables with defaults, ranges and startup
+validation (`.env.example`, "Provisional launch values"; covered by the configuration tests). OD-33 is fixed behaviour.
+The production Valkey ACL is described in `system-design/deployment-and-scalability.md` and, as code, in
+`tools/dev-secrets.mjs` (the local ACL also allows `~test:*`, which production must not).
+
+### 9.3 Browsers and devices (step 9)
+
+| Engine (Playwright, Linux, synthetic camera and microphone) | Real backend | Mock UI |
+|---|---|---|
+| Chromium | all specs, including network fault and forced relay | 23/23 |
+| Firefox | all specs after B3; forced relay: call spec only | 23/23 |
+| WebKit | all specs after B2; forced relay: call spec only | 23/23 |
+
+Playwright WebKit is **not** Safari, and no branded Chrome, Edge, Firefox or Safari release was tested. Device switching
+is covered by unit and fake-device tests only. **No physical device was tested** (no Android phone, iPhone, tablet or
+Windows machine with real camera hardware): camera unplug, permission revoke, device busy, Wi-Fi to mobile switching,
+backgrounding and enhancement performance are unverified on hardware. Procedure: [device-test-plan.md](device-test-plan.md).
+
+### 9.4 TURN and IP exposure (launch gates, OD-08 and OD-30)
+
+- **Direct mode (current default):** the partner receives host, server-reflexive and relay candidates. In this environment Chromium and WebKit sent host addresses without mDNS names; Firefox hid some behind `.local`. A partner can therefore learn a user's public IP address.
+- **Relay only (`ICE_RELAY_ONLY=true`):** in all three engines the partner received relay candidates only, with no real related address. The policy is applied by each honest client, so it protects that user's address even from a modified partner.
+- **TURN unavailable:** with relay only, the call ends with the connection timeout and both users are released. Credentials are per call and participant, expire (1 hour default) and can be refreshed.
+- **Not shown:** production TURN, TLS on TURN (the local coturn runs with `--no-tls`), real NAT traversal, throughput.
+- **Recommendation:** launch with relay only, on a TURN host separate from the application, with TLS on port 443 available. Cost: all media crosses TURN. The alternative (direct by default) needs a clear notice to users that their partner can see their IP address. This needs the owner's decision.
+
+### 9.5 Final audit (step 10)
+
+- `features.md` and `SOURCE_OF_TRUTH.md`, named as audit sources, do not exist in the repository or its history. The audit used `Phases.md`, `architecture.md`, `system-design/` and this file.
+- Corrected: stale status text in `Phases.md`, `webrtc-and-media.md`, `matchmaking.md`; `valkey-design.md` now says the designed call-key `SCAN` sweep was not built.
+- **Open, not a Phase 5 to 7 requirement:** processed rows in `platform.outbox_events` are never deleted and hold internal user ids, including after account purge. Retention sweeps are Phase 9 (DBD-76).
+- **Deployment readiness: not ready.** Present: forward-only checksummed migrations (rollback means a backup restore or a new migration), `/livez`, `/readyz`, `/metrics` on an internal port, bounded graceful shutdown, gateway draining. Missing: entry proxy (Caddy, OD-35) configuration, application container images or manifests, hosting approval (OD-31), production secrets handling, TURN with TLS, backups and a restore test, log collection, alerting.
+- Release gates: physical-device validation, OD-08 and OD-30, review and merge of pull request 1, and then CI on `main`.
+
+### 9.6 Full regression on the final files
+
+`npm run ci` (format, lint, typecheck, boundaries, unit and web 517 passed and 1 skipped, build); `npm audit` 0
+vulnerabilities; gitleaks 8.30.1 no leaks (24 commits and the working tree); integration 13 files, 301/301;
+real-backend Chromium with network faults 37 passed and 1 skipped (TURN stopped), without them 35 passed and 3 skipped;
+Firefox and WebKit 37 passed and 1 skipped each; forced relay with TURN stopped (Chromium, Phase 7 specs) 8 passed and
+5 skipped; mock Chromium 23/23 (Firefox and WebKit mock runs, 23/23 each, predate B2's fix). Skips are the opt-in
+benchmark and the specs that need the other media path. These results are from the Codespace; they are not a GitHub Actions result.

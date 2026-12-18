@@ -6,6 +6,7 @@ All notable changes to Jingle Mingle. The format follows [Keep a Changelog](http
 
 ### Closure work (2026-12-18)
 
+- Steps 8 to 10 (pull request 1, not yet on `main`): cleanup of calls and searches now waits for presence to be rebuilt after a Valkey restart; a call is reported connected when media arrives even if the browser's connection state lags (WebKit); added a load and recovery exercise, a starvation simulation, a cross-browser Playwright configuration and a physical-device test plan. Details: closure audit, section 9.
 - Owner decisions D1 to D9 recorded (closure audit, section 8). Pull request 1 stays open until the remaining work is verified.
 - Fixed two racy integration tests (outbox wake-up status; internal-id check on `match.found`). Pull-request CI (run 50219075490 on `4a05260`) passed; CI on `main` has not run these changes.
 - Documentation status statements corrected.

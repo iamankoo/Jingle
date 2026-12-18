@@ -1,6 +1,6 @@
 # Matchmaking
 
-> **Implementation status: Implemented in Phase 6; closure pending.** Tab ownership of searches is not built yet (see section 14 and [Phases.md](../Phases.md)).
+> **Implementation status: Implemented in Phase 6; closure pending.** A search belongs to the tab that started it (see section 14 and [Phases.md](../Phases.md)).
 
 ## 1. Overview and Purpose
 

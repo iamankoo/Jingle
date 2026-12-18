@@ -863,7 +863,7 @@ Evidence: integration 170 of 170 and real-backend Playwright 13 of 13 (three run
 
 ## Phase 5 — Real-Time Infrastructure, Presence and Notifications
 
-**Status:** Implemented, **closure pending**. Call-scoped delivery to one owning tab (OD-17) and client state recovery after a reconnect are built and Codespace verified on 2026-12-18 (pull request 1, not yet on `main`). Owner decisions of 2026-12-18 and the remaining steps: [docs/closure-audit-phases-5-7.md](docs/closure-audit-phases-5-7.md), section 8. CI passed in CI run 50219075490 on commit `4a05260` (pull request 1, not yet on `main`). · **Started:** 2026-12-17 · **Completed:** —
+**Status:** Implemented, **closure pending**. Closure steps 2 to 7 are built and committed on pull request 1; steps 8 to 10 (reliability, browser checks, final audit) are recorded in [docs/closure-audit-phases-5-7.md](docs/closure-audit-phases-5-7.md), section 9. Still open: physical-device validation, the production TURN and IP-exposure decisions, the owner's review and merge, and CI on `main`. · **Started:** 2026-12-17 · **Completed:** —
 
 ### A. Phase overview
 
@@ -956,12 +956,12 @@ Realtime Gateway; Presence module; Notifications module; client Realtime Connect
 Evidence (Codespace `jingle-phase4`, 2026-12-17, real PostgreSQL 16 and Valkey): `npm run db:migrate` (no new migration in this phase; 0001 to 0010 already applied); integration **215/215** (170 earlier plus 45 in `phase5.test.ts`), run repeatedly; real-backend Playwright **17/17** on three runs after `dev:reset` (13 earlier plus 4 new, including an EdgeFlow container restart with the WebSocket staying open); mock Playwright 23/23; `npm run ci` exit 0 (format, lint, typecheck, boundaries, unit 374/374 incl. web, build); `npm audit` 0 vulnerabilities. GitHub Actions: not run as of 2026-12-17 (update 2026-12-18: GitHub Actions run 50219075490 on commit `4a05260` passed for pull request 1; this is pull-request CI, not CI on `main`).
 
 - [x] 5.1 Connection Handler and Registry
-- [~] 5.2 Event Router, delivery, rate limiting (owner-tab routing not built; closure audit, section 8)
-- [~] 5.3 Heartbeats, grace, resync, draining (client state recovery not built; closure audit, section 8)
+- [x] 5.2 Event Router, delivery, rate limiting (completed in closure steps 2 to 7)
+- [x] 5.3 Heartbeats, grace, resync, draining (completed in closure steps 2 to 7)
 - [x] 5.4 Presence module
 - [x] 5.5 Online counter
 - [x] 5.6 Notifications module
-- [~] 5.7 Client integration (multi-tab behaviour and state recovery not built; closure audit, section 8)
+- [x] 5.7 Client integration (completed in closure steps 2 to 7)
 - [x] 5.8 Enforcement and metrics
 - [x] 5.9 WebSocket edge path bypassing EdgeFlow
 - [x] AC: authenticated, revocable connections
@@ -996,7 +996,7 @@ Evidence (Codespace `jingle-phase4`, 2026-12-17, real PostgreSQL 16 and Valkey):
 
 ## Phase 6 — Matchmaking Engine, Call Reservation and Connection Requests
 
-**Status:** Implemented, **closure pending**. Tab ownership (searches and connection requests), client state recovery and a starvation simulation are not done. Owner decisions of 2026-12-18 and the remaining steps: [docs/closure-audit-phases-5-7.md](docs/closure-audit-phases-5-7.md), section 8. CI passed in CI run 50219075490 on commit `4a05260` (pull request 1, not yet on `main`). · **Started:** 2026-12-17 · **Completed:** —
+**Status:** Implemented, **closure pending**. Closure steps 2 to 7 are built and committed on pull request 1; steps 8 to 10 (reliability, browser checks, final audit) are recorded in [docs/closure-audit-phases-5-7.md](docs/closure-audit-phases-5-7.md), section 9. Still open: physical-device validation, the production TURN and IP-exposure decisions, the owner's review and merge, and CI on `main`. · **Started:** 2026-12-17 · **Completed:** —
 
 ### A. Phase overview
 
@@ -1095,10 +1095,10 @@ Call Orchestrator core; Matchmaking module and workers; Connection Requests modu
 - [x] 6.5 Scoring and gender tracker
 - [x] 6.6 Relaxation scheduler
 - [x] 6.7 Matchmaking workers
-- [~] 6.8 Match delivery and cleanup (recovery of missed events not built; closure audit, section 8)
-- [~] 6.9 Connection Requests (owner tab not built; closure audit, section 8)
-- [~] 6.10 Client integration (multi-tab behaviour and state recovery not built; closure audit, section 8)
-- [~] 6.11 Enforcement, metrics, reconciliation (session-specific revocation not built; closure audit, section 8)
+- [x] 6.8 Match delivery and cleanup (completed in closure steps 2 to 7)
+- [x] 6.9 Connection Requests (completed in closure steps 2 to 7)
+- [x] 6.10 Client integration (completed in closure steps 2 to 7)
+- [x] 6.11 Enforcement, metrics, reconciliation (completed in closure steps 2 to 7)
 - [x] AC: zero double reservations
 - [x] AC: soft preferences never filter; 45-second relaxation
 - [x] AC: gender distribution convergence
@@ -1127,7 +1127,7 @@ Call Orchestrator core; Matchmaking module and workers; Connection Requests modu
 
 ## Phase 7 — WebRTC Video Calling, Camera Enhancements, Live Chat and Recent Users
 
-**Status:** Implemented, **closure pending**. Tab ownership, page-session binding of Recent Users, bounded media recovery, chat delivery during the reconnect grace period, the raw-camera fallback and basic device and browser validation are not done. Owner decisions of 2026-12-18 and the remaining steps: [docs/closure-audit-phases-5-7.md](docs/closure-audit-phases-5-7.md), section 8. CI passed in CI run 50219075490 on commit `4a05260` (pull request 1, not yet on `main`). · **Started:** 2026-12-17 · **Completed:** —
+**Status:** Implemented, **closure pending**. Closure steps 2 to 7 are built and committed on pull request 1; steps 8 to 10 (reliability, browser checks, final audit) are recorded in [docs/closure-audit-phases-5-7.md](docs/closure-audit-phases-5-7.md), section 9. Still open: physical-device validation, the production TURN and IP-exposure decisions, the owner's review and merge, and CI on `main`. · **Started:** 2026-12-17 · **Completed:** —
 
 ### A. Phase overview
 
@@ -1219,23 +1219,23 @@ Signaling relay; TURN credential issuer and development STUN/TURN setup; Peer Co
 
 ### G. Completion checklist
 
-- [~] 7.1 Signaling relay and authorization (owner-tab restriction not built; closure audit, section 8)
+- [x] 7.1 Signaling relay and authorization (completed in closure steps 2 to 7)
 - [x] 7.2 TURN credentials and STUN/TURN integration
-- [~] 7.3 Peer Connection Manager (30 s media-failure end not built; closure audit, section 8)
+- [x] 7.3 Peer Connection Manager (completed in closure steps 2 to 7)
 - [x] 7.4 Call lifecycle completion
 - [x] 7.5 Media capture and permissions
 - [x] 7.6 Call controls
 - [x] 7.7 Live layouts
-- [~] 7.8 Camera enhancement pipeline (raw-camera fallback not built; closure audit, section 8)
-- [~] 7.9 Live chat (delivery through the grace period not built; closure audit, section 8)
-- [~] 7.10 Recent Users (page-session binding not built; closure audit, section 8)
+- [x] 7.8 Camera enhancement pipeline (completed in closure steps 2 to 7)
+- [x] 7.9 Live chat (completed in closure steps 2 to 7)
+- [x] 7.10 Recent Users (completed in closure steps 2 to 7)
 - [x] 7.11 Enforcement, metrics, reconciliation
 - [x] AC: direct and relayed calls; no server media
 - [x] AC: signaling and chat authorization
 - [x] AC: all controls; uninterrupted layout switches
 - [~] AC: enhancement requirements and fallbacks (implemented and tested; device frame budgets unmeasured, see section I)
-- [~] AC: chat lifecycle (grace-period delivery not built; closure audit, section 8)
-- [~] AC: Recent Users lifecycle (page-session binding not built; closure audit, section 8)
+- [x] AC: chat lifecycle (completed in closure steps 2 to 7)
+- [x] AC: Recent Users lifecycle (completed in closure steps 2 to 7)
 
 ### H. Risks and unresolved decisions
 
