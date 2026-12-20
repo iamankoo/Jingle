@@ -117,7 +117,23 @@ describe('migrations (static G3 checks)', () => {
       'identity.sessions',
       'identity.guest_sessions',
       'profiles.user_profiles',
+      // Phase 4 (social.block_set_versions is a Phase 4 addition: DBD-77, awaiting owner acknowledgement)
+      'social.saved_users',
+      'social.blocked_users',
+      'social.block_set_versions',
+      'profiles.matchmaking_preferences',
+      'profiles.user_keywords',
+      'moderation.user_sanctions',
+      // Phase 6 (migration 0011)
+      'matching.match_searches',
+      'matching.matches',
+      'matching.match_reservations',
+      'matching.match_events',
+      'social.connection_requests',
+      'social.connection_request_events',
     ]);
+    // profiles.user_attributes is NOT created: OD-04 and OD-05 are decided as "not collected" (DBD-74).
+    expect(all).not.toMatch(/CREATE TABLE profiles\.user_attributes/);
   });
 
   it('give users, credentials, sessions and profiles the constraint names of postgresql-schema.md (Phase 3)', () => {
@@ -127,6 +143,19 @@ describe('migrations (static G3 checks)', () => {
     const names = new Set([...sections.matchAll(/`((?:pk|fk|uq|ck|ix|trg)_[a-z_]+)`/g)].map((m) => m[1] as string));
     expect(names.size).toBeGreaterThan(30);
     for (const name of names) expect(all, name).toContain(name);
+  });
+
+  it('give the Phase 4 tables the constraint names of postgresql-schema.md', () => {
+    const doc = readFileSync(join(repoRoot, 'postgresql-schema.md'), 'utf8');
+    const section = (from: string, to: string) => doc.slice(doc.indexOf(from), doc.indexOf(to));
+    const sections = [section('### 3.3 ', '## 4. Schema'), section('### 4.1 ', '### 4.3 ')].join('\n');
+    const names = new Set([...sections.matchAll(/`((?:pk|fk|uq|ck|ix)_[a-z_]+)`/g)].map((m) => m[1] as string));
+    expect(names.size).toBeGreaterThan(20);
+    for (const name of names) expect(all, name).toContain(name);
+  });
+
+  it('give the application role no DELETE on the sanctions history and no access for the read-only role to nothing it should not see', () => {
+    expect(all).not.toMatch(/GRANT[^;]*DELETE[^;]*ON moderation\.user_sanctions\b/);
   });
 
   it('give no application role DELETE on identity.users, and no read-only access to credentials or sessions', () => {

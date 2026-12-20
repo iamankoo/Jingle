@@ -140,6 +140,7 @@ Owner: Call Orchestrator.
 | Key | Type | Contents | TTL | If lost |
 |---|---|---|---|---|
 | `call:active:<matchId>` | Hash | `state`, the two `user_id`s, each participant's `participant_ref`, `connect_deadline_at`, `row_version` | Connect deadline while `connecting`; then refreshed while active [provisional: 2 min] | Rebuilt from `matching.matches` and `match_reservations` on the next signaling or chat message (cache miss) |
+| `call:ended:<matchId>:<userId>` | String (JSON) | `reason`, the page session that owned that side, and the Recent Users reference and username if one was issued | 10 minutes | A missed `call.ended` is not recovered after a reconnect |
 
 - Used to authorize every signaling and chat message without a PostgreSQL round trip (AD-09). A miss reads PostgreSQL. If PostgreSQL has no match, the message is rejected and the stale key is deleted. **Fail closed.**
 - **Signaling is never stored**: SDP and ICE messages are relayed through Pub/Sub only (section 4.10).
@@ -157,6 +158,8 @@ Owner: Chat. **No chat history and no evidence buffer** (owner decision; the ear
 
 - Typing indicators are never stored.
 - **All three keys are deleted at call end** (section 8).
+
+**As built (closure step 6, 2026-12-18):** there is no pending list, so no message text reaches Valkey. The keys are `chat:seq:<callId>` and, per message, `chat:dedup:`, `chat:slot:` and `chat:delivered:<callId>:<sender>:<clientMsgId>` (ID markers that expire by TTL: relay count, one relay per 2 s, confirmed by the recipient). The sender's client retransmits until it is confirmed.
 
 ### 4.8 `rate_limit:*`
 
@@ -305,6 +308,8 @@ At call end, for **every** end reason (`end`, `next`, `peer_disconnected`, `conn
 3. **Deliver** `call.ended` to both users through Pub/Sub. Each client clears its in-memory chat transcript.
 4. **Backstops [correction, DBD-58]:** if step 2 fails, every key still expires by its TTL, because only a live call refreshes them: `call:active:*` within the active-call refresh TTL [provisional: 2 min]; `chat:session:*:seq` and `:dedup` within the chat TTL [provisional: 10 min]; pending messages within the disconnect grace; reservation hints with the call. In addition, the **call-key reconciliation sweep** (Background Worker, every [provisional: 60 s]) iterates `call:active:*` and `chat:session:*` with `SCAN` [verify that the ACL can allow `SCAN` while denying `KEYS`] and deletes every key whose match ID has no `matching.matches` row. It also runs right after any PostgreSQL or Valkey restart.
 
+**As built (2026-12-18):** there is no periodic `SCAN` sweep of `call:active:*` or `chat:session:*`. Authorization never reads these keys (it reads PostgreSQL), so a left-over hint grants nothing; a failed removal is retried, hints of users who dropped out are repaired by the presence sweep, and every hint expires by TTL.
+
 After cleanup no chat text, signaling data or call state for that call remains in PostgreSQL or Valkey. The only remaining trace is aggregate metrics. **Guarantee:** a stale call or chat key never outlives the earlier of its TTL and the next reconciliation sweep after its match row is gone.
 
 ## 9. Restart and recovery
@@ -347,3 +352,26 @@ At the initial target of 1,000 total unique users (not 1,000 concurrent users), 
 | Rate-limit and notification keys | Tens of bytes each, short TTLs | Under 1 MB |
 
 The whole dataset is expected to stay in the low megabytes. The binding limits of a free tier are more likely to be the **connection count, command rate, Pub/Sub support and availability** than memory [verify, OD-41].
+
+
+## Phase 4 addition: `social:blocks:<userId>`
+
+The application ACL user gets the new key group `~social:*` (tools/dev-secrets.mjs); production ACLs must add it too.
+
+Value `{v, out[], in[]}` (version, users this user blocks, users who block this user), TTL 10 minutes. PostgreSQL stays authoritative. Writers replace the value only with a higher version; readers install a rebuilt value only when the key is absent. An outbox handler (`social-graph.block_cache_repair`) rebuilds it after `block.created` and `block.removed`; the purge handler deletes it. When both Valkey and PostgreSQL fail, the lookup throws and callers treat the pair as blocked (fail closed, X-5).
+
+
+## Phase 6 additions
+
+Keys used (all under the existing ACL groups `~match:*`, `~call:*`): `match:queue:entry:<searchId>` (JSON, TTL), `match:queue:by-wait` (sorted set by enqueue time), `match:queue:idx:kw:<hash>` and `match:queue:idx:lang:<code>` (sets of search ids), `match:queue:gender-window:<userId>` (rolling list of the last N matched partners' genders, TTL, never in PostgreSQL), `match:queue:cooldown:<pairKey>` (rematch cooldown), `match:reservation:user:<userId>` (a hint only), `call:active:<matchId>` (JSON hint, TTL). Everything is rebuilt from PostgreSQL (`Matchmaking.reconcile`) or repaired (`reconcileHints`); a lost key never changes who is reserved. Candidate generation is a single Lua script bounded by `oldestSample`, `perSetSample` and `candidateCap`. Connection-request limits are counted from PostgreSQL under the participation lock (the "writes that leave durable rows" class of section 4.8), so no `rate_limit` key is used for them. While Valkey is unavailable `match.join` is refused (`unavailable`) and no search is left behind; ending a call and cancelling a search still work.
+
+## Phase 5 additions and production ACL requirements
+
+Keys used: `presence:lease:<id>`, `presence:epoch:<id>`, `presence:flap:<id>`, `presence:live` and `presence:anon` (sorted sets of lease expiries), `presence:count`; `connection:<id>`, `connection:by-user:<id>`, `connection:grace:<id>`, `connection:gateway:<instance>`, `connection:store-epoch`; `rate_limit:ws:*`; `notification:sent:*` (de-duplication), `notification:cool:*` (pair cooldown), `notification:ack:*`, `notification:suppress-until`. Channels: `bus:deliver:user:<id>`, `bus:deliver:conn:<id>`, `bus:broadcast:count`, `bus:wake:outbox`.
+
+**Production Valkey ACL (documentation only; no production infrastructure or credential was changed).** The application user must have:
+
+- key groups `~presence:* ~session:* ~connection:* ~match:* ~call:* ~chat:* ~rate_limit:* ~notification:* ~social:*` (**`~social:*` is required** since Phase 4 for the block cache);
+- channel pattern `&bus:*`;
+- categories including `+@scripting` (Phase 5 runs Lua scripts), `+@pubsub`, `+@keyspace` (for `SCAN`);
+- `KEYS`, `CONFIG`, `FLUSHALL`, `FLUSHDB` and `DEBUG` remain denied (verified: `KEYS` is refused for the application user in the Codespace). No code path uses `KEYS`.

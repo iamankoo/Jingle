@@ -323,6 +323,8 @@ Owner: Profile & Preferences. **Registered identities only.** Guest profile data
 
 ### 3.2 `profiles.user_attributes` [provisional, OD-04, OD-05, OD-25]
 
+> **Phase 4 implementation note (2026-12-16): this table is deliberately NOT created.** OD-04 and OD-05 are resolved as "own gender, languages and country are not collected until matching needs them" (DBD-74). The design below is kept for Phase 6.
+
 **Purpose:** a registered user's own attributes used for matching: gender, spoken languages and country. **Nothing is written to this table until OD-04 and OD-05 decide where these values come from.** The structure supports self-declared and derived sources without change.
 
 | Column | Type | Null | Default | Notes |
@@ -400,6 +402,16 @@ Owner: Profile & Preferences. **Registered identities only.** Guest profile data
 ## 4. Schema `social`
 
 Owners: Social Graph (`saved_users`, `blocked_users`) and Connection Requests (`connection_requests`, `connection_request_events`).
+
+### 4.0 `social.block_set_versions` (added in Phase 4, DBD-77)
+
+`(user_id bigint PRIMARY KEY → identity.users, version bigint NOT NULL DEFAULT 0)`. Every block or unblock increments the version of both users in the same transaction; the Valkey block-set cache stores the version and is replaced only by a higher one.
+
+> **Phase 4 notes:** `moderation.user_sanctions` is created without the foreign keys to `moderation.reports` and `administration.admin_users` (those tables arrive in Phase 8). Migration 0010 widens `ck_outbox_events_type` to 17 event types (adds `profile.updated`, `visibility.changed`).
+
+> **Phase 6 notes (migration 0011):** creates `matching.match_searches`, `matching.matches`, `matching.match_reservations`, `matching.match_events`, `social.connection_requests` and `social.connection_request_events` as designed in sections 4.3 and 4.4 and 5, with the deferred mutual foreign keys (a reservation's peer reservation exists, checked at commit), `uq_match_reservations_user` (a user holds at most one reservation), and the partial unique index on one pending request per unordered pair. The outbox event-type constraint is unchanged. Grants: `jingle_application` read/write, `jingle_readonly` read. Verified: the migration applies to an empty database and a second run applies nothing.
+
+> **Closure notes (migration 0012):** adds the owning tab of a participation (OD-17): nullable `owner_page text` (at most 64 characters) and `owner_session uuid` on `matching.match_searches` and `matching.match_reservations`, and `requester_page` and `requester_session` on `social.connection_requests`. NULL means no owner is recorded. They are live state and are removed with their row (a resolved connection request keeps them until it is purged).
 
 ### 4.1 `social.saved_users`
 
@@ -963,6 +975,7 @@ Owner: Admin. Staff accounts are **separate from user accounts** [provisional, O
 | `claimed_until` | `timestamptz` | YES | — | Claim lease; an expired claim may be taken over |
 | `last_error` | `text` | YES | — | Error class only, without personal data |
 | `dispatched_at` | `timestamptz` | YES | — | Set when every subscribed handler has succeeded |
+| `dead_at` | `timestamptz` | YES | — | Set when the event becomes dead (migration 0013) |
 
 | Name | Definition |
 |---|---|
@@ -981,6 +994,7 @@ Owner: Admin. Staff accounts are **separate from user accounts** [provisional, O
 | `ix_outbox_events_claimable` | `(next_attempt_at, event_id) WHERE status = 'pending'` | The dispatcher's claim query |
 | `ix_outbox_events_aggregate_open` | `(aggregate_type, aggregate_id, event_id) WHERE status <> 'dispatched'` | The ordering check: is an earlier event of this aggregate still open? |
 | `ix_outbox_events_dispatched_at` | `(dispatched_at) WHERE status = 'dispatched'` | Retention cleanup |
+| `ix_outbox_events_dead_at` | `(dead_at) WHERE status = 'dead'` | Retention cleanup of dead events |
 
 **Payload rules [correction, DBD-59]:**
 
@@ -1006,7 +1020,7 @@ Owner: Admin. Staff accounts are **separate from user accounts** [provisional, O
 | Safety independence | No safety decision waits for an event. Blocks, sanctions, account state and reservations are re-read from PostgreSQL where they are enforced (AD-08). Consumers only speed up cleanup: ending calls, dropping queue entries, deleting caches. |
 | Monitoring | Metrics: age of the oldest pending event, pending count, dead count, attempts. Alerts on any dead event and when the oldest pending event is older than [provisional: 1 min]. |
 
-**Retention:** dispatched events, with their `consumed_events` rows, are deleted after a short period [provisional, DBD-46; OD-20]. Dead events are kept until resolved.
+**Retention (owner, 2026-12-20; OD-20):** dispatched and dead events are deleted 7 days after `dispatched_at` or `dead_at`, with their `consumed_events` rows. One sweep deletes a bounded number; pending events are never deleted. Deleting a dead event gives up its effect and releases later events of the same aggregate, so a dead event must be acted on within those 7 days. Logs carry counts per event type only.
 
 ### 8.2 `platform.consumed_events`
 
@@ -1143,7 +1157,7 @@ Foreign-key columns not covered by an index (for example `report_reviews.reviewe
 | `administration.admin_permissions` | Revocation | Until revoked |
 | `administration.admin_audit_logs` | Retention role only | OD-20 |
 | `administration.configuration_versions` | Retention job | OD-20 |
-| `platform.outbox_events`, `consumed_events` | Dispatched events after a short period; dead events only after an audited resolution | [provisional] DBD-46 |
+| `platform.outbox_events`, `consumed_events` | Dispatched and dead events after `OUTBOX_RETENTION_S` (7 days; bounded Background Workers sweep, consumer records cascade) | Owner, 2026-12-20 (OD-20) |
 
 ## 12. Provisional items
 

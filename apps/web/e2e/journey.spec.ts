@@ -38,7 +38,7 @@ test('under 18 sees a denial and no platform content', async ({ page }) => {
   await page.getByRole('button', { name: 'I am under 18' }).click();
   await expect(page.getByRole('heading', { name: /cannot use Jingle Mingle/ })).toBeVisible();
   await expect(page.getByRole('navigation')).toHaveCount(0);
-  await expect(page.getByText(/people online/)).toHaveCount(0);
+  await expect(page.getByText(/(people|person) online/)).toHaveCount(0);
   await expectNoAxeViolations(page);
 });
 
@@ -182,4 +182,25 @@ test('axe: every main screen', async ({ page }) => {
   await page.getByRole('link', { name: 'Settings' }).click();
   await expectNoAxeViolations(page);
   void toMatching;
+});
+
+test('a phone held sideways keeps the call controls on screen without scrolling, and the videos stacked', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 829, height: 320 });
+  await ageGate(page);
+  await toMatching(page);
+  const cancel = page.getByTestId('searching-panel').getByRole('button', { name: 'Cancel' });
+  await expect(cancel).toBeInViewport({ ratio: 1 });
+  await page.getByTestId('searching-panel').getByRole('button', { name: 'Simulate a match' }).click();
+  for (const name of ['End Call', 'Next', 'Turn camera off', 'Mute microphone']) {
+    await expect(page.getByRole('button', { name })).toBeInViewport({ ratio: 1 });
+  }
+  await page.getByRole('button', { name: '50/50' }).click();
+  const [local, remote] = await Promise.all(
+    ['tile-local', 'tile-remote'].map((id) => page.getByTestId(id).boundingBox()),
+  );
+  // Phones stack the two videos in either orientation (frontend-architecture.md section 3.2).
+  expect(remote?.x).toBe(local?.x);
+  expect(remote?.y).not.toBe(local?.y);
 });

@@ -1,6 +1,6 @@
 # Backend Application Architecture
 
-> **Implementation status: Not implemented.**
+> **Implementation status: this is a design document; what is built so far is recorded in [Phases.md](../Phases.md).**
 
 ## 1. Overview and Purpose
 

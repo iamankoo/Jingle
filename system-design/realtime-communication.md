@@ -1,6 +1,6 @@
 # Real-Time Communication (WebSocket)
 
-> **Implementation status: Not implemented.**
+> **Implementation status: Implemented in Phases 5 to 7; closure pending.** Call-scoped events go to the owning tab only (OD-17) (see [Phases.md](../Phases.md)).
 
 ## 1. Overview and Purpose
 
@@ -113,6 +113,7 @@ sequenceDiagram
 | `call.end` | Call Orchestrator | |
 | `call.quality` | Call Orchestrator | Optional connection statistics for metrics (no media) |
 | `chat.send` | Chat | `clientMsgId` for de-duplication |
+| `chat.delivered` | Chat | `callId`, `clientMsgId`: the receiving client confirms a message |
 | `chat.typing` | Chat | Throttled |
 | `notification.ack` | Notifications | Marks delivered |
 
@@ -131,6 +132,7 @@ sequenceDiagram
 | `call.ended` | Call Orchestrator | Reason: `end`, `next`, `peer_disconnected`, `connect_timeout`, `blocked`, `sanctioned`, `account_state`, `server` |
 | `chat.message` | Chat | Text, server timestamp, message ID |
 | `chat.ack` | Chat | `clientMsgId` and status `sent` or `failed` (with reason, for example `rate_limited`) |
+| `chat.delivered` | Chat | `callId`, `clientMsgId`: the partner's client has the message |
 | `chat.typing` | Chat | Peer typing |
 | `notification.saved_user_online` | Notifications | Saved-entry reference and username |
 | `request.received` / `request.updated` | Connection Requests | Request reference and state |
@@ -181,4 +183,4 @@ OD-17 (multiple tabs), OD-28 (ephemeral durability), OD-31 (technology).
 
 ## 14. Implementation Status
 
-**Not implemented.**
+See [Phases.md](../Phases.md) for the current implementation status.

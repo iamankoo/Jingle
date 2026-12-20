@@ -59,6 +59,12 @@ export interface EphemeralStore {
   storeEpoch(): Promise<{ epoch: string; reset: boolean }>;
   ping(): Promise<void>;
   close(): Promise<void>;
+  /**
+   * Runs a named server-side script (valkey-design.md §5) atomically. Every key the script writes
+   * must be passed in `keys` or live in a key group the application ACL allows; every key it
+   * creates must receive a TTL by the script itself (rule 2) except the documented exceptions.
+   */
+  runScript(script: string, keys: readonly string[], args: readonly (string | number)[]): Promise<unknown>;
   /** The raw client, for the scripts of later phases; layer 0 only. */
   readonly client: Valkey;
 }
@@ -175,6 +181,7 @@ export function createEphemeralStore(settings: ValkeySettings, overrides: Partia
       const winner = await call(() => client.get(STORE_EPOCH_KEY));
       return { epoch: winner ?? fresh, reset: true };
     },
+    runScript: (script, keys, args) => call(() => client.eval(script, keys.length, ...keys, ...args.map(String))),
     async ping() {
       await call(() => client.ping());
     },

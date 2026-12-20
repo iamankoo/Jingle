@@ -7,7 +7,7 @@ import { validateLogin, validateRegistration } from '../../domain/validation';
 import { USES_REAL_ACCOUNTS } from '../../config';
 import { useServices } from '../../services/context';
 import { ApiError } from '../../services/types';
-import { useAppState } from '../../state/appState';
+import { useAppState, useAppStore } from '../../state/appState';
 
 const PROTOTYPE_NOTE = USES_REAL_ACCOUNTS
   ? 'Password recovery is not available yet, so keep your password safe.'
@@ -16,6 +16,7 @@ const PROTOTYPE_NOTE = USES_REAL_ACCOUNTS
 export function RegisterPage() {
   const { api } = useServices();
   const setIdentity = useAppState((s) => s.setIdentity);
+  const store = useAppStore();
   const navigate = useNavigate();
   const [form, setForm] = useState({ username: '', email: '', password: '', confirmPassword: '' });
   const [errors, setErrors] = useState<ReturnType<typeof validateRegistration>>({});
@@ -34,7 +35,11 @@ export function RegisterPage() {
     setBusy(true);
     setFailed(false);
     try {
-      setIdentity((await api.register(form)).identity);
+      const session = await api.register(form);
+      // A guest's preferences carry over to the new account (user-profile.md §6). Best effort: never blocks registration.
+      const { enhancements, preferences } = store.getState();
+      await api.saveProfile({ enhancements, preferences }).catch(() => undefined);
+      setIdentity(session.identity);
       navigate('/');
     } catch (error) {
       if (error instanceof ApiError && error.code === 'username_taken') {

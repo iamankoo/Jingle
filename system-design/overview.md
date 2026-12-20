@@ -1,6 +1,6 @@
 # System Overview and End-to-End Journeys
 
-> **Implementation status: Not implemented.**
+> **Implementation status: this is a design document; what is built so far is recorded in [Phases.md](../Phases.md).**
 
 ## 1. Overview and Purpose
 
@@ -169,7 +169,7 @@ OD-31 (technology stack), OD-30 (deployment topology), OD-27 (targets).
 
 ## 14. Implementation Status
 
-**Not implemented.**
+See [Phases.md](../Phases.md) for the current implementation status.
 
 ---
 

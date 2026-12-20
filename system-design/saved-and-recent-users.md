@@ -1,6 +1,6 @@
 # Saved Users, Recent Users and Connection Requests
 
-> **Implementation status: Not implemented.**
+> **Implementation status: Saved users and blocks (Phase 4), connection requests (Phase 6) and Recent Users (Phase 7) are implemented; closure of Phases 6 and 7 is pending.** A recent-entry reference is bound to the page session it was issued to. Saving needs no consent and sends no notification (DBD-75).
 
 ## 1. Overview and Purpose
 
@@ -152,4 +152,6 @@ OD-14 (presence eligibility), OD-15 (notification channels), OD-16 (request para
 
 ## 14. Implementation Status
 
-**Not implemented.**
+**Recent Users implemented in Phase 7 (2026-12-17).** When a call that reached `active` ends by a participant's action (End, Next, or the other person leaving), each side's `call.ended` carries a viewer-bound `recent-entry` reference and the other person's username (never an ARIL ID); a call that never connected, or that enforcement ended, yields none (so a block cannot be inferred). The reference lives in Valkey for 6 hours and works only for its viewer in the page session it was issued to; the client keeps the list in memory only, cleared by refresh, exit, logout and account switch, and Save and Block from an entry use the existing routes. Clearing never touches Saved Users.
+
+**Connection requests implemented in Phase 6 (2026-12-17); Recent Users is not (Phase 7).** `modules/connection-requests` and the routes `POST /v1/requests`, `GET /v1/requests`, `POST /v1/requests/:ref/respond`, `DELETE /v1/requests/:ref` exist. Only registered users send requests, only to users they have saved; guests cannot send or receive. Every unavailable case (Invisible, offline, busy, blocked, deletion-pending, declined recently, unknown reference) returns the same `{status: "unavailable"}` after a constant minimum time and stores nothing. One pending request per unordered pair (a reverse request returns the existing one); expiry job; acceptance reserves both users through the Call Orchestrator in the same transaction as the status change. Provisional values (OD-16): expiry 2 minutes, 10 requests per requester per hour, 3 per pair per hour, 10 minutes decline cooldown (counted from PostgreSQL). The Recent Users page-session list and `SaveUser` from a call (the route that creates saved entries) arrive in Phase 7.

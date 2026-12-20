@@ -42,7 +42,8 @@ export function createAppStore(): StoreApi<AppState> {
     identity: { kind: 'anonymous' },
     preferences: DEFAULT_PREFERENCES,
     enhancements: DEFAULT_ENHANCEMENTS,
-    visibility: 'online',
+    // OD-14: a new account is Invisible until its owner chooses otherwise.
+    visibility: 'invisible',
     notifyOnSavedOnline: false,
     notifyOnRequests: true,
     setPhase: (phase) => set({ phase }),
@@ -59,6 +60,13 @@ const AppStoreContext = createContext<StoreApi<AppState> | null>(null);
 export function AppStateProvider({ children, store }: { children: ReactNode; store?: StoreApi<AppState> }) {
   const [own] = useState(() => store ?? createAppStore());
   return <AppStoreContext.Provider value={own}>{children}</AppStoreContext.Provider>;
+}
+
+/** The store itself, for code that must read or subscribe outside React rendering. */
+export function useAppStore(): StoreApi<AppState> {
+  const store = useContext(AppStoreContext);
+  if (!store) throw new Error('AppStateProvider is missing');
+  return store;
 }
 
 export function useAppState<T>(selector: (state: AppState) => T): T {

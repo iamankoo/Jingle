@@ -1,6 +1,6 @@
 # Camera Enhancements
 
-> **Implementation status: Not implemented.**
+> **Implementation status: Implemented in Phase 7 (classical, provisional); closure pending.** The raw-camera fallback on context loss was added in closure step 6.
 
 ## 1. Overview and Purpose
 
@@ -35,7 +35,7 @@ flowchart LR
 
 | Component | Responsibility |
 |---|---|
-| Frame source | Pulls frames from the camera track at the target resolution and frame rate |
+| Frame source | Pulls frames from the camera track at the target resolution and frame rate (640×360 requested at 30 fps; the tiers bound the longer side, so portrait and landscape cost the same) |
 | Analysis stage | Computes exposure statistics and a white-point estimate per frame (or every N frames). Optionally finds face regions with an **on-device** method (OD-23). |
 | Lighting correction | Adjusts exposure and gamma, applies a tone curve for under- and over-exposure, and white-balance gain. Changes are smoothed over time to avoid flicker. |
 | Skin smoothing | Edge-preserving smoothing. Restricted to face and skin regions when face-aware processing is available, otherwise applied gently to the whole frame. |
@@ -95,7 +95,8 @@ Not applicable to processing. Preferences follow the profile rules.
 | GPU context lost | Rebuild the pipeline; meanwhile drop to tier 1 or 0 without stopping the outgoing track. |
 | Processing too slow | The Adaptive Controller steps down a tier. |
 | Pipeline error | Fall back to tier 0 (passthrough) so the call continues. |
-| Camera switch | The new capture feeds the same pipeline, and the sender track is replaced. |
+| Camera switch | The new capture feeds the same pipeline; the sender keeps the processed track. |
+| Camera off | The capture is stopped and the canvas blanked; switching on opens a new capture into the same pipeline. |
 
 ## 11. Scalability Considerations
 
@@ -114,4 +115,6 @@ OD-23 (techniques, face-aware method, tiers, defaults, preview).
 
 ## 14. Implementation Status
 
-**Not implemented.**
+**Implemented in Phase 7 (2026-12-17); techniques and defaults are PROVISIONAL (OD-23).** `services/enhance`: classical, fully on-device processing of RGBA frames in YCbCr (no face-detection model and no external API, so nothing can identify a person). Lighting is a multiplicative gain judged from the scene only (non-skin pixels), with highlight protection, so the same scene is corrected the same way whatever skin tone is in it; the white-balance gains are clamped to ±3% and never estimated from skin-coloured pixels; skin smoothing blends luminance only, inside a skin-chroma mask, and leaves strong edges. Every operation keeps each pixel's Cb and Cr, so skin hue and chroma are preserved by construction. No skin lightening, whitening, geometry or identity change exists. The Adaptive Controller steps tiers 3 to 0 (full, lighter, lighting only, passthrough) after 10 consecutive over-budget frames, climbs back only after 150 cheap frames and a 300-frame cool-down, and a lost canvas context forces passthrough until restored. One processed canvas track serves both the preview and the sender; switching camera swaps the source only. Settings are the existing profile enhancement settings (default on, intensity 50, beauty mode off). **Evidence:** unit tests on seven reference skin tones (hue within 4 degrees, chroma within 6 Cb/Cr units, mean skin luminance never raised by more than rounding, dark skin never brightened less than light skin) and on the controller. **Not measured:** frame budgets on reference low, mid and high devices (the budgets in `adaptive.ts` are untested estimates).
+
+**Closure step 6 (2026-12-18, D7):** while the canvas context is lost the raw camera track is sent in place of the processed one (`replaceTrack`, no renegotiation; camera-off stays off). The processed track returns after the canvas has drawn a frame again. Where the text above says frames pause on context loss, this applies.

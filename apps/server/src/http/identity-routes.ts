@@ -28,8 +28,14 @@ import {
   type Issued,
   type ResolvedSession,
 } from '../modules/identity-access/index.js';
-import { createProfile, getUsername } from '../modules/profile-preferences/index.js';
+import { createProfile, getUsername, type ProfileService } from '../modules/profile-preferences/index.js';
 import type { DurableStore } from '../infra/durable/durable-store.js';
+import type { ReferenceService } from '../modules/identity-access/index.js';
+import type { MergedHooks } from '../modules/account-lifecycle/index.js';
+import type { PresenceService } from '../modules/presence/index.js';
+import type { SocialService } from '../modules/social-graph/index.js';
+import type { ConnectionRequests } from '../modules/connection-requests/index.js';
+import { accountErrorResponse, accountRoutes } from './account-routes.js';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -43,6 +49,18 @@ export interface IdentityRoutesOptions {
   readonly durable: DurableStore;
   readonly cookieSecure: boolean;
   readonly under18CookieTtlS: number;
+  /** Phase 4: when present, the profile, social and account-lifecycle routes are served too. */
+  readonly account?: {
+    readonly profiles: ProfileService;
+    readonly social: SocialService;
+    readonly references: ReferenceService;
+    /** Phase 5: the online-counter fallback route. */
+    readonly presence?: PresenceService;
+    /** Phase 6: connection requests. */
+    readonly requests?: ConnectionRequests;
+    readonly calls?: { peerOfRef(userId: number, ref: string): Promise<number | null> };
+    readonly lifecycleHooks: MergedHooks;
+  };
 }
 
 const bodyLimits = { adult: z.strictObject({ adult: z.boolean() }) };
@@ -174,9 +192,16 @@ export async function identityRoutes(app: FastifyInstance, options: IdentityRout
     return sessionBody(request, issued.session);
   });
 
+  /** Logout, login and register end the previous identity's page session: its Recent Users references stop working (AD-15). */
+  const revokeRecentOf = async (session: { userId?: number | undefined }): Promise<void> => {
+    if (session.userId !== undefined)
+      await options.account?.references.revokeAll(`user:${session.userId}`).catch(() => undefined);
+  };
+
   app.post('/v1/account/register', async (request, reply) => {
     const body = registerBody.safeParse(request.body);
     if (!body.success || !request.session) return reply.code(400).send({ error: 'invalid' });
+    await revokeRecentOf(request.session);
     const issued = await identity.register(request.session, body.data, request.clientIp, (tx, ctx) =>
       createProfile(tx, { userId: ctx.userId, username: ctx.username, usernameKey: ctx.usernameKey }),
     );
@@ -187,6 +212,7 @@ export async function identityRoutes(app: FastifyInstance, options: IdentityRout
   app.post('/v1/account/login', async (request, reply) => {
     const body = loginBody.safeParse(request.body);
     if (!body.success || !request.session) return reply.code(400).send({ error: 'invalid' });
+    await revokeRecentOf(request.session);
     const issued = await identity.login(request.session, body.data, request.clientIp);
     setSession(reply, issued);
     return sessionBody(request, issued.session, { accountSwitched: true });
@@ -194,6 +220,7 @@ export async function identityRoutes(app: FastifyInstance, options: IdentityRout
 
   app.post('/v1/account/logout', async (request, reply) => {
     if (!request.session) return reply.code(403).send({ error: 'age_required' });
+    await revokeRecentOf(request.session);
     const { issued, accountSwitched } = await identity.logout(request.session);
     if (issued) {
       setSession(reply, issued);
@@ -204,6 +231,23 @@ export async function identityRoutes(app: FastifyInstance, options: IdentityRout
       ? { ageConfirmed: false, ageBlocked: false, identity: { kind: 'anonymous' }, accountSwitched: true }
       : sessionBody(request, request.session);
   });
+
+  if (options.account) {
+    await accountRoutes(app, {
+      identity,
+      db: durable,
+      profiles: options.account.profiles,
+      social: options.account.social,
+      references: options.account.references,
+      ...(options.account.presence ? { presence: options.account.presence } : {}),
+      ...(options.account.requests ? { requests: options.account.requests } : {}),
+      ...(options.account.calls ? { calls: options.account.calls } : {}),
+      lifecycleHooks: options.account.lifecycleHooks,
+      setSession,
+      clearSession,
+      sessionBody,
+    });
+  }
 }
 
 // ---------------------------------------------------------------------- error mapping
@@ -219,10 +263,15 @@ const STATUS: Record<IdentityError['code'], number> = {
   conflict: 409,
   csrf: 403,
   unavailable: 503,
+  account_restricted: 403,
+  registered_only: 403,
+  deletion_pending: 403,
 };
 
 /** Maps any error to a fixed client body. Messages, stacks and driver details never leave the server. */
 export function sendError(request: FastifyRequest, reply: FastifyReply, error: unknown): FastifyReply {
+  const phase4 = accountErrorResponse(error);
+  if (phase4) return reply.code(phase4.status).send(phase4.body);
   if (error instanceof IdentityError) {
     if (error.retryAfterS !== undefined) void reply.header('retry-after', String(error.retryAfterS));
     const body: { error: string; fields?: Readonly<Record<string, string>> } = { error: error.code };

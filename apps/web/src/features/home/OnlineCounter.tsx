@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { isProductionBuild } from '../../config';
+import { API_MODE, isProductionBuild } from '../../config';
 import { useServices } from '../../services/context';
 
 /**
@@ -11,7 +11,7 @@ export function OnlineCounter() {
   const { realtime } = useServices();
   const [count, setCount] = useState<number | null>(null);
   useEffect(() => realtime.onlineCount.subscribe(setCount), [realtime]);
-  const placeholder = !isProductionBuild() && count !== null;
+  const placeholder = !isProductionBuild() && API_MODE !== 'real' && count !== null;
   return (
     <p
       className="inline-flex items-center gap-2 rounded-full border border-brand-200 bg-brand-50 px-4 py-2 text-base font-semibold text-brand-800"
@@ -22,7 +22,7 @@ export function OnlineCounter() {
         <span>Online count unavailable</span>
       ) : (
         <span>
-          <span data-testid="online-count">{count}</span> people online
+          <span data-testid="online-count">{count}</span> {count === 1 ? 'person' : 'people'} online
         </span>
       )}
       {placeholder ? <span className="text-sm font-normal text-ink-soft">(development placeholder)</span> : null}

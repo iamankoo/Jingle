@@ -74,6 +74,25 @@ export async function resetDatabase(): Promise<void> {
   } finally {
     await owner.close();
   }
+  await clearIdentityKeyedState();
+}
+
+/**
+ * Internal ids restart with every database reset, so Valkey keys named by an id (block cache, presence, notifications,
+ * connections) left by an earlier run would be inherited by a new user. SCAN, never KEYS (the ACL denies it).
+ */
+async function clearIdentityKeyedState(): Promise<void> {
+  const store = valkey('reset-keys');
+  try {
+    await store.ping(); // connected before the first command (the client never queues offline)
+    for (const match of ['social:*', 'presence:*', 'notification:*', 'connection:*']) {
+      for await (const keys of store.client.scanStream({ match, count: 200 }) as AsyncIterable<string[]>) {
+        if (keys.length > 0) await store.del(...keys);
+      }
+    }
+  } finally {
+    await store.close();
+  }
 }
 
 export function valkey(name = 'integration'): EphemeralStore {

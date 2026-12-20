@@ -797,7 +797,7 @@ Each entry covers:
   - Redis: licensing [verify];
   - KeyDB or Dragonfly: smaller communities.
 - **Ops:** a second stateful system, with memory caps and an eviction policy that must not evict leases unexpectedly.
-- **Sec:** no public port; password or ACL; private network.
+- **Sec:** no public port; password or ACL; private network. Production ACL must include `~social:*` and `+@scripting` (see valkey-design.md).
 - **Compat:** any Redis-protocol client. Not shared with EdgeFlow's Redis features, which stay off.
 - **Cost:** RAM.
 - **Change when:** adopt it if PostgreSQL write or notification load is measured to be too high, or when application hosts multiply.

@@ -1,0 +1,42 @@
+# Jingle Mingle: the entry proxy (OD-35; owner 2026-12-20). NOT deployed: production hosting is not approved (OD-31).
+#
+#   /v1/*  -> EdgeFlow (/proxy/api/v1/*) -> HTTP API
+#   /ws    -> Realtime Gateway directly, never through EdgeFlow (AD-26)
+#   other  -> the built web app
+#
+# Media, STUN and TURN never pass through here: browsers reach the TURN host themselves (infra/turn).
+# The defaults listen on loopback only. EdgeFlow's own paths (/metrics, /api, /health) are not routed.
+# Behind this proxy and EdgeFlow the HTTP API needs CLIENT_IP_XFF_POSITION=1. Caddy replaces any X-Forwarded-For a
+# client sends.
+{
+	admin off
+}
+
+{$JINGLE_SITE_ADDRESS:http://127.0.0.1:4173} {
+	bind {$JINGLE_BIND_ADDRESS:127.0.0.1}
+	encode gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(self), microphone=(self), geolocation=()"
+		-Server
+	}
+
+	handle /ws {
+		reverse_proxy {$JINGLE_GATEWAY_UPSTREAMS:127.0.0.1:3001}
+	}
+
+	handle /v1/* {
+		rewrite * /proxy/api{uri}
+		reverse_proxy {$JINGLE_EDGEFLOW_UPSTREAM:127.0.0.1:8080}
+	}
+
+	handle {
+		root * {$JINGLE_WEB_ROOT:/srv/jingle}
+		try_files {path} /index.html
+		file_server
+	}
+}

@@ -1,6 +1,6 @@
 # Data Lifecycle: Storage Boundaries, Retention and Deletion
 
-> **Implementation status: Not implemented.** No schema exists.
+> **Implementation status: Account deletion, 30-day recovery and purge implemented in Phase 4 (2026-12-16), verified in a Codespace (GitHub Actions passed later, on pull request 1).** Retention sweeps for other data and the end-to-end deletion audit remain Phase 9 (DBD-76).
 >
 > **Revised 2026-12-11 for G3. G3 was approved by the owner on 2026-12-11, with the mandatory review corrections incorporated** ([../database-decisions.md §4.1](../database-decisions.md#41-mandatory-g3-review-corrections)). This document now maps every data item to the concrete PostgreSQL tables and Valkey keys of the G3 design: [../database-design.md](../database-design.md), [../postgresql-schema.md](../postgresql-schema.md), [../valkey-design.md](../valkey-design.md) and [../database-decisions.md](../database-decisions.md). Retention **periods** remain open (OD-20). Only the owner's decisions recorded in [../database-decisions.md](../database-decisions.md) close open decisions.
 
@@ -56,7 +56,7 @@ This document defines **where each kind of data lives** (PostgreSQL, Valkey or c
 | Staff sessions | Admin | Valkey `session:admin:*` [proposal] | Short TTL |
 | Audit log | Admin | PostgreSQL `administration.admin_audit_logs`, append-only | OD-20 |
 | Runtime configuration | Admin | PostgreSQL `administration.configuration_versions` [proposal] | OD-20 |
-| Outbox events (durable domain events only; never call, chat or participant data, DBD-59) | Infrastructure | PostgreSQL `platform.outbox_events`, `platform.consumed_events` | Short period after dispatch [provisional]; dead events until resolved |
+| Outbox events (durable domain events only; never call, chat or participant data, DBD-59) | Infrastructure | PostgreSQL `platform.outbox_events`, `platform.consumed_events` | Delivered and dead events deleted after 7 days (OD-20); pending events are kept |
 | Rate-limit and notification de-duplication state | Owning modules | Valkey `rate_limit:*`, `notification:*` | TTL |
 | Operational logs and metrics | Observability | Observability tooling | OD-20 |
 | Analytics events | Admin | Not designed (OD-29) | OD-29 |
@@ -81,7 +81,7 @@ This document defines **where each kind of data lives** (PostgreSQL, Valkey or c
 | Resolved connection requests and events | A short period [provisional] | No: OD-20 |
 | Reports, reviews, moderation events, sanctions | Not set | No: OD-20, OD-26, OD-19 |
 | Audit log | Not set | No: OD-20 |
-| Outbox events | A short period after dispatch [provisional] | No: OD-20 |
+| Outbox events | Delivered: 7 days after dispatch. Dead: 7 days after death. Then deleted in bounded batches; pending never (`OUTBOX_RETENTION_S`) | **Yes: owner, 2026-12-20 (OD-20)** |
 | Backups | Not set | No: OD-42, OD-20, OD-26 |
 | Operational logs and metrics | Not set | No: OD-20 |
 
@@ -163,7 +163,7 @@ stateDiagram-v2
 | Ends | What is removed | Where |
 |---|---|---|
 | A search (reserved, cancelled, timed out, disconnected, enforced) | `match_searches` row; queue entry and index memberships | PostgreSQL; Valkey |
-| A call (any reason) | `matches`, `match_reservations`, `match_events`; `call:active:*`; all `chat:session:*` keys; reservation hints; the client's chat transcript | PostgreSQL; Valkey ([../valkey-design.md §8](../valkey-design.md#8-chat-and-call-cleanup)); client |
+| A call (any reason) | `matches`, `match_reservations`, `match_events`; `call:active:*`; `call:ended:*` (kept 10 minutes for recovery); all `chat:session:*` keys; reservation hints; the client's chat transcript | PostgreSQL; Valkey ([../valkey-design.md §8](../valkey-design.md#8-chat-and-call-cleanup)); client |
 | A disconnect grace period | Undelivered chat for that user; the user's search or call (if no reconnect) | Valkey; PostgreSQL |
 | A page session (refresh, exit, logout, account switch) | Recent Users list; recent-entry references | Client; Valkey |
 | A registered session (logout, rotation, expiry, revocation) | Session marked revoked, later deleted; cache key | PostgreSQL; Valkey |
@@ -270,4 +270,4 @@ OD-03 (username carry-over), OD-04, OD-05, OD-06, OD-09, OD-10, OD-11, OD-19, OD
 
 ## 14. Implementation Status
 
-**Not implemented.**
+See [Phases.md](../Phases.md) for the current implementation status.

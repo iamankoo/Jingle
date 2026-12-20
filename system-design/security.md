@@ -1,6 +1,6 @@
 # Security Architecture
 
-> **Implementation status: Not implemented.**
+> **Implementation status: this is a design document; what is built so far is recorded in [Phases.md](../Phases.md).**
 
 ## 1. Overview and Purpose
 
@@ -68,7 +68,7 @@ The peer is **untrusted**: it is a stranger. Anything that reaches the peer (med
 | Signaling hijack or injection | Call-scoped routing, server-derived recipient, membership and state checks (AD-09) | [webrtc-and-media.md](webrtc-and-media.md) |
 | Unauthorized chat | Same routing checks plus rate limits (AD-09, AD-10) | [live-chat.md](live-chat.md) |
 | TURN abuse as an open relay | Short-lived per-call credentials (AD-11); no relaying to private ranges; usage quotas | [webrtc-and-media.md](webrtc-and-media.md) |
-| IP address disclosure to peers | Open decision OD-08; relay-only policy supported | [webrtc-and-media.md](webrtc-and-media.md) |
+| IP address disclosure to peers | Relay-only at launch (OD-08, owner 2026-12-20); enforced by the staging and production configuration checks | [webrtc-and-media.md](webrtc-and-media.md) |
 | Presence stalking or leaks | Invisible is indistinguishable from offline (AD-14); eligibility rules (OD-14); uniform responses | [presence-and-notifications.md](presence-and-notifications.md) |
 | Block bypass | Enforcement at every edge, plus a re-check inside the atomic reservation (AD-08, AD-17) | [reporting-and-moderation.md](reporting-and-moderation.md) |
 | Harassment through repeated requests | One pending request per pair, rate limits, decline cooldown (AD-18, OD-16) | [saved-and-recent-users.md](saved-and-recent-users.md) |
@@ -160,4 +160,4 @@ OD-08, OD-11, OD-12, OD-14, OD-18, OD-21 (future email verification only), OD-26
 
 ## 14. Implementation Status
 
-**Not implemented.**
+See [Phases.md](../Phases.md) for the current implementation status.

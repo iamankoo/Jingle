@@ -1,6 +1,6 @@
 # WebRTC Signaling and STUN/TURN Media
 
-> **Implementation status: Not implemented.**
+> **Implementation status: Implemented in Phase 7; closure pending.** A call whose media cannot recover ends after 30 s (see section 14 and [Phases.md](../Phases.md)). Physical devices are untested.
 
 ## 1. Overview and Purpose
 
@@ -87,7 +87,9 @@ sequenceDiagram
 - **Role assignment:** the Call Orchestrator assigns the offerer role (for example to the participant whose reservation was processed first). Assignment is deterministic and included in `match.found`.
 - **Connection-establishment timeout:** if `call.connected` does not arrive from both sides within the configured timeout, the call ends with reason `connect_timeout`.
 - **ICE restart:** when the network changes during a call, the client may trigger an ICE restart over the same call-scoped signaling, which is allowed in state `ACTIVE`.
-- **Track changes:** switching camera and toggling enhancements replace the outgoing track on the existing sender, without renegotiation. Camera off disables the track, or sends no frames, and signals `call.media_state`.
+- **Track changes:** enhancement and camera switches change the SOURCE of the processed track, so the sender is untouched (the raw-camera fallback uses `replaceTrack`); nothing renegotiates. **Camera off releases the camera** (owner, 2026-12-20): the capture track is stopped and a blank picture is sent; switching it on reacquires the camera, and it shows as on only once the browser has delivered it. Front/rear switching releases the current camera before opening the other.
+- **Background (owner, 2026-12-20):** a hidden page adds `videoPaused` to `call.media_state`; the partner sees "Video paused" until the page is shown again.
+- **End of call (owner, 2026-12-20):** the ended screen releases camera and microphone at once; another search asks for them again.
 
 ## 7. API / Event Boundaries
 
@@ -106,7 +108,8 @@ sequenceDiagram
 ## 9. Security and Privacy Considerations
 
 - **No recording (AD-12):** there is no server-side media path. TURN forwards encrypted packets and cannot decrypt them. Admin "active-call monitoring" uses metadata only ([admin-dashboard.md](admin-dashboard.md)). Whether "by default" allows any exception is OD-24.
-- **IP address exposure (F-09, OD-08):** direct peer-to-peer media and ICE candidates reveal each participant's network addresses to the stranger. Options are recorded in OD-08. The architecture supports a relay-only policy per call (the ICE transport policy and candidate filtering in the Call Orchestrator) without structural change.
+- **IP address exposure (F-09, OD-08): relay-only at launch** (owner, 2026-12-20). Staging and production refuse to start with `ICE_RELAY_ONLY=false`. Browsers use relay candidates only, so partners do not learn each other's addresses; the TURN service still does.
+- **TURN at launch (OD-30):** a separate host with TLS on port 443; staging and production require such a `turns:` address. Example: [../infra/turn/turnserver.conf.example](../infra/turn/turnserver.conf.example). Not provisioned.
 - **Signaling payload hygiene:** SDP and ICE payloads are size-limited and schema-validated, and never logged.
 - **Permissions:** the camera and microphone are requested only by explicit user action, never pre-acquired ([frontend-architecture.md](frontend-architecture.md)).
 
@@ -133,7 +136,7 @@ AD-09, AD-11, AD-12. In addition:
 
 - Roles are assigned deterministically by the server.
 - Track replacement is used for in-call device and processing changes.
-- The relay-only capability exists but is not enabled by policy (OD-08).
+- Relay-only is the launch policy (OD-08). Local development may use direct paths.
 
 ## 13. Open Questions
 
@@ -141,4 +144,4 @@ OD-08 (IP exposure), OD-24 (recording wording), OD-30 (TURN placement), OD-31 (T
 
 ## 14. Implementation Status
 
-**Not implemented.**
+**Implemented in Phase 7 (2026-12-17), verified in the Codespace with two real browser contexts.** Signaling is relayed by the Call Orchestrator through the Realtime Gateway (`signal.offer`, `signal.answer`, `signal.ice_candidate`): the sender must hold the participation in the named call, the recipient is derived from the call record, the offer is the offerer's and the answer the answerer's, payloads are schema-validated and size-limited (SDP 12,000 characters, a 16 KiB frame for signaling only) and are never logged. TURN credentials are the standard `use-auth-secret` form (username `<expiry>:<callId>.<participant reference>`, HMAC-SHA1 credential), per call and per participant, 1 hour by default (`TURN_CREDENTIAL_TTL_S`, provisional), delivered in `match.found` and refreshed through `call.ice_refresh`; without `TURN_SHARED_SECRET` no TURN credential exists (STUN only). `ICE_RELAY_ONLY` is the per-call relay-only capability (off; OD-08 stays open). The Peer Connection Manager (`services/realtime/peer.ts`) creates the connection from the server's ICE configuration, offers by the assigned role only, buffers candidates until the remote description is set, reports `call.connected`, and lets the offerer restart ICE after a failed connection or a disconnect lasting more than 3 s. Media capture (`media.ts`) happens only from the explicit permission click, every track stops when the call screen is left, an unplugged device is reported. A local coturn (`infra/local/docker-compose.yml`, image pinned by digest) provides STUN/TURN with the private, link-local and shared ranges denied as relay peers. **Evidence:** real-backend Playwright, direct path and forced-relay path (the selected candidate pair was asserted to be `relay`); coturn refused a 10.x peer until one test address was explicitly allowed. **Not verified:** ICE restart after a real network change in a browser (unit-tested with fakes only), a TURN host separate from the application, TURN throughput per relayed call, and browsers other than Chromium.

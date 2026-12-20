@@ -1187,7 +1187,11 @@ describe('security scans (X-2, X-3; Phases.md section D)', () => {
     const all = transcript.join('\n');
     expect(all).not.toContain(PASSWORD);
     expect(all).not.toMatch(/\bat .*\.(ts|js):\d+/); // a stack frame
-    expect(all).not.toMatch(/SELECT |INSERT |violates|constraint "|pg_|ECONNREFUSED/);
+    // Random identifiers (request ids, tokens, references) are 22 or more URL-safe characters and can contain any
+    // short sequence, such as "pg_", by chance (this scan failed once in CI and once locally for that reason).
+    // They are removed before the scan; a driver message or a query is made of words and spaces, so it is not.
+    const words = all.replace(/[A-Za-z0-9_-]{22,}/g, '');
+    expect(words).not.toMatch(/SELECT |INSERT |violates|constraint "|\bpg_|ECONNREFUSED/);
   });
 
   it('session tokens appear in Set-Cookie headers only, never in a body', () => {

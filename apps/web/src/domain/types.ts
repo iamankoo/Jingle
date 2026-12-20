@@ -1,3 +1,5 @@
+import { TUNABLES } from '../config';
+
 export type GenderPreference = 'any' | 'female' | 'male';
 
 /** `all` = no geography preference; otherwise 1-3 continents, each with its selected countries. */
@@ -23,6 +25,11 @@ export const DEFAULT_PREFERENCES: Preferences = {
 export interface UserRef {
   readonly ref: string;
   readonly username: string;
+}
+
+/** A Recent Users entry. Only a registered partner can be saved; absent means no. */
+export interface RecentUser extends UserRef {
+  readonly saveable?: boolean;
 }
 
 export interface DeletionState {
@@ -75,5 +82,5 @@ export const DEFAULT_ENHANCEMENTS: EnhancementSettings = {
   autoLighting: true,
   exposureCorrection: true,
   beautyMode: false,
-  intensity: 50,
+  intensity: TUNABLES.enhanceIntensity,
 };

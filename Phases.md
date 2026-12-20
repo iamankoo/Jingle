@@ -1,6 +1,6 @@
 # Jingle Mingle — Development Phases and Implementation Roadmap
 
-> **Status:** Planning document. **No phase has started, and no application code exists.**
+> **Status (2026-12-18):** Phases 1 to 3 are complete and verified in CI; Phase 4 was closed by the owner; **Phases 5 to 7 are implemented but not closed** (section 4.1); Phases 8 to 10 have not started. The history below records how the roadmap was made.
 > **Last updated:** 2026-12-11. The roadmap was created on 2026-12-10, and gate G2 was updated the same day after `techstack.md` was proposed. On 2026-12-11, `techstack.md` was replaced by a revised proposal, and the owner's email decision (AD-25) was applied to Phases 1, 2, 3, 9 and 10. Later on 2026-12-11, the owner's decision to adopt EdgeFlow from launch (AD-26) added gateway tasks to Phases 1, 5, 9 and 10. No gate was approved at that point.
 > **Update (2026-12-11, G2 and G3):** the owner **approved G2** (the technology stack) on 2026-12-11, recorded in [techstack.md](techstack.md). The G3 database design was then produced as five documents ([database-design.md](database-design.md), [postgresql-schema.md](postgresql-schema.md), [valkey-design.md](valkey-design.md), [system-design/data-lifecycle.md](system-design/data-lifecycle.md), [database-decisions.md](database-decisions.md)). The owner then **approved G3** on 2026-12-11, subject to mandatory review corrections that are now incorporated ([database-decisions.md §4.1](database-decisions.md#41-mandatory-g3-review-corrections)). **G0 and G1 are still not approved, so Phase 1 stays Blocked** ([gate-approval-package.md](gate-approval-package.md)).
 
@@ -99,11 +99,11 @@ Additional standing rules inherited from the architecture:
 |---|---|---|---|---|---|
 | 1 | Project Foundation and Infrastructure | **Completed** (2026-12-11) | Gates G0–G3 (all approved) | 100% | Verified (CI) |
 | 2 | Frontend Foundation and User Interface | **Completed** (2026-12-12) | 1 | 100% | Verified (CI) |
-| 3 | Authentication, Guest Sessions and ARIL Identity | Not Started | 1, 2 | 0% | Not Verified |
-| 4 | User Profiles, Preferences, Social Graph and Account Lifecycle | Not Started | 3 | 0% | Not Verified |
-| 5 | Real-Time Infrastructure, Presence and Notifications | Not Started | 3, 4 | 0% | Not Verified |
-| 6 | Matchmaking Engine, Call Reservation and Connection Requests | Not Started | 4, 5 | 0% | Not Verified |
-| 7 | WebRTC Video Calling, Camera Enhancements, Live Chat and Recent Users | Not Started | 6 | 0% | Not Verified |
+| 3 | Authentication, Guest Sessions and ARIL Identity | **Completed** (2026-12-13) | 1, 2 | 100% | Verified (CI) |
+| 4 | User Profiles, Preferences, Social Graph and Account Lifecycle | **Completed** (2026-12-16; closed by the owner 2026-12-17) | 3 | 100% | Codespace; later passed in CI on pull request 1 (not yet on `main`) |
+| 5 | Real-Time Infrastructure, Presence and Notifications | **Implemented, closure pending** | 3, 4 | Remaining work listed in the closure audit | Codespace and CI on pull request 1 |
+| 6 | Matchmaking Engine, Call Reservation and Connection Requests | **Implemented, closure pending** | 4, 5 | Remaining work listed in the closure audit | Codespace and CI on pull request 1 |
+| 7 | WebRTC Video Calling, Camera Enhancements, Live Chat and Recent Users | **Implemented, closure pending** | 6 | Remaining work listed in the closure audit | Codespace and CI on pull request 1; partial validation on one Android phone |
 | 8 | Safety, Moderation and Administration | Not Started | 4, 5, 6, 7 | 0% | Not Verified |
 | 9 | Integration, Data Lifecycle, Security and Comprehensive Testing | Not Started | 1–8 | 0% | Not Verified |
 | 10 | Production Deployment and Launch | Not Started | 9 | 0% | Not Verified |
@@ -527,21 +527,23 @@ Web Client shell and screens; design system; Layout Manager; chat panel; account
 
 ### G. Completion checklist
 
-- [ ] 2.1 App shell, routing, design system, accessibility baseline
-- [ ] 2.2 Age gate screen and guard
-- [ ] 2.3 Homepage and About page
-- [ ] 2.4 Username prompt and Find People preferences
-- [ ] 2.5 Call screen layouts and controls (mock)
-- [ ] 2.6 Chat panel UI
-- [ ] 2.7 Account, social and settings screens
-- [ ] 2.8 Client service interfaces with mocks
-- [ ] 2.9 Admin Console shell
-- [ ] AC: all screens responsive at four device classes
-- [ ] AC: layouts match requirement 3.6 without stream recreation
-- [ ] AC: age gate wording and blocking verified
-- [ ] AC: no sensitive persistent browser storage
-- [ ] AC: accessibility baseline met
-- [ ] AC: Admin Console isolated
+Ticked on 2026-12-20 from the section I evidence; the boxes had been left empty.
+
+- [x] 2.1 App shell, routing, design system, accessibility baseline
+- [x] 2.2 Age gate screen and guard
+- [x] 2.3 Homepage and About page
+- [x] 2.4 Username prompt and Find People preferences
+- [x] 2.5 Call screen layouts and controls (mock)
+- [x] 2.6 Chat panel UI
+- [x] 2.7 Account, social and settings screens
+- [x] 2.8 Client service interfaces with mocks
+- [x] 2.9 Admin Console shell
+- [x] AC: all screens responsive at four device classes
+- [x] AC: layouts match requirement 3.6 without stream recreation
+- [x] AC: age gate wording and blocking verified
+- [x] AC: no sensitive persistent browser storage
+- [x] AC: accessibility baseline met
+- [x] AC: Admin Console isolated
 
 ### H. Risks and unresolved decisions
 
@@ -726,7 +728,35 @@ Evidence: identity integration suite 57 of 57 and full integration project 113 o
 
 ## Phase 4 — User Profiles, Preferences, Social Graph and Account Lifecycle
 
-**Status:** Not Started · **Started:** — · **Completed:** —
+**Status:** Completed, Codespace verified (Codespace `jingle-phase4`, 2026-12-16). Formally closed by the owner on 2026-12-17 on that evidence. As of 2026-12-17 the full GitHub Actions run had not been made (no push was authorized). · **Started:** 2026-12-16 · **Completed:** — **Update 2026-12-18:** the full workflow has since passed in CI run 50219075490 on commit `4a05260` (pull request 1, not yet on `main`).
+
+> **Implementation record (2026-12-16).**
+>
+> **Decisions made by the implementation (privacy-preserving defaults, recorded as DBD-74 to DBD-77 in [database-decisions.md](database-decisions.md); the owner can overturn any of them):**
+>
+> - **OD-04 / OD-05:** the user's own gender, languages and country are **not collected** in Phase 4. There is no `profiles.user_attributes` table. Only what the user wants to *find* is stored (gender preference, languages, geography, keywords). Collection is revisited in Phase 6, when matching gives it a purpose.
+> - **OD-14:** a new account is **Invisible**. A presence viewer must have saved the user, with no block either way, both accounts active. Saving needs no consent and sends no notification. Unblocking makes earlier saved entries reappear (suspension is computed, not deleted); revisit before Phase 5.
+> - **OD-15:** notifications are in-app only (email excluded by AD-25, Web Push deferred). Opt-in is global (`saved_user_notifications_enabled`, off) plus per saved entry (`notify_online`, off). Quiet hours and rate caps are Phase 5. No column exists for connection-request notifications.
+> - **OD-19:** the email stays reserved while deletion is pending and is freed at purge. Restoration is login with the current password (AD-25). At purge, blocks and saved entries are deleted in both directions; sanctions are kept. Records retained for legal reasons and the user's own reports have no tables yet and are deferred to Phases 8 and 9.
+> - **OD-22:** the public profile is the **username only**.
+> - OD-32 keyword limits remain provisional (10 keywords, 30 characters). Guest preferences stay in the browser and carry over on registration.
+>
+> **What was built:** migrations 0007 to 0010 (`social.saved_users`, `social.blocked_users`, `social.block_set_versions`, `profiles.matchmaking_preferences`, `profiles.user_keywords`, `moderation.user_sanctions`, and a wider outbox type constraint with 17 types); modules `profile-preferences`, `social-graph`, `safety-policy`, `account-lifecycle`; account state primitives in `identity-access`; `roles/compose.ts` wiring; routes `/v1/profile*`, `/v1/saved*`, `/v1/blocked*`, `/v1/account/delete` and `/restore`; a purge sweep in the workers; the web client, Settings, Saved, Blocked and Recent screens.
+>
+> **Enforcement consumers (task 4.8):** the account state is read at request time, so a pending or purged account is excluded from saved lists immediately and there is no cache to invalidate. The block set is a versioned Valkey cache repaired by an outbox handler, and every lookup fails closed. Purge hooks delete profile and social data in the purge transaction.
+>
+> **Owner approvals (2026-12-16):** DBD-74 (OD-04, OD-05), DBD-75 (OD-14, OD-15) and OD-22 approved as written. DBD-76 (OD-19) approved with one condition: sanctions are retained, but the retention period and legal basis must be reviewed in Phases 8 and 9. Owner requirements kept explicit: Invisible means excluded from discoverability and presence exposure (not only hidden in the UI); blocking prevents matching, requests and notifications in both directions (those consumers arrive in Phases 5 and 6 and must call the block check); the unblock behaviour (earlier saved entries reappear) is documented and covered by an integration test; pending deletion blocks ordinary activity; the purge is idempotent and safe to retry.
+>
+> **Verification evidence (Codespace `jingle-phase4`, 4 cores, working tree copied without a push, 2026-12-16):**
+>
+> - Migrations 0001 to 0010 applied to a clean database (`migrations applied: [1..10]`, second run applies nothing).
+> - Integration project **170 of 170** against real PostgreSQL and Valkey (113 earlier tests plus the 57 in `phase4.test.ts`; includes the Phase 1 to 3 regression and the EdgeFlow tests).
+> - Real-backend Playwright **13 of 13** (7 Phase 3 plus 6 new in `phase4.spec.ts`: persistence across reload, preferences and keywords remembered, empty lists, deletion, login offers restoration, restore, guest refusal, axe, 360 px width), repeated **3 times**, each after `dev:reset`.
+> - Mock Playwright **23 of 23**; `npm run ci` (format, lint, typecheck, boundaries, unit, build) exit 0; `npm audit` 0 vulnerabilities. Locally: unit 283, web 70.
+>
+> **Defects found by this verification and fixed:** (1) the Valkey application ACL had no key group for `social:blocks:*` (`~social:*` added in `tools/dev-secrets.mjs`; **production ACLs must add it**); (2) a migration-count assertion in `durable-store.test.ts` still expected six migrations; (3) the Find People form did not show stored preferences after a page reload (it copied them before they loaded); (4) two spec races (a response waited for after the click; navigating before a login finished). An intermittent `503 no_routable_instance` seen in earlier runs was caused by stale development stacks left running by the verification scripts, not by the product (three clean runs afterwards, no stale processes).
+>
+> **Open as of 2026-12-17:** a green full GitHub Actions run (no push was authorized). The 57-test smoke on the in-process harness is not counted as evidence. **Update 2026-12-18:** the full workflow passed in CI run 50219075490 on commit `4a05260` (pull request 1, not yet on `main`).
 
 ### A. Phase overview
 
@@ -804,23 +834,29 @@ Profile & Preferences, Social Graph, Safety Policy (core) and Account Lifecycle 
 
 ### G. Completion checklist
 
-- [ ] 4.1 Profile & Preferences module
-- [ ] 4.2 Public profile projection
-- [ ] 4.3 Saved users
-- [ ] 4.4 Blocks
-- [ ] 4.5 Sanctions registry core
-- [ ] 4.6 Account Lifecycle and purge job
-- [ ] 4.7 Frontend wired
-- [ ] 4.8 Enforcement consumers
-- [ ] AC: preferences persist correctly
-- [ ] AC: saved users and blocks registered-only and idempotent
-- [ ] AC: block checks fail closed
-- [ ] AC: deletion, restoration and purge verified
-- [ ] AC: sanctions block login
+Evidence: integration 170 of 170 and real-backend Playwright 13 of 13 (three runs) in a Codespace on 2026-12-16; as of 2026-12-16 no GitHub Actions run had been made, so the phase was not formally closed at that time (the owner closed it on 2026-12-17). **Update 2026-12-18:** the full workflow passed in CI run 50219075490 on commit `4a05260` (pull request 1, not yet on `main`).
+
+- [x] 4.1 Profile & Preferences module
+- [x] 4.2 Public profile projection (unit-tested allow-list: username only)
+- [x] 4.3 Saved users
+- [x] 4.4 Blocks (versioned cache, repair handler; unit-tested cache logic)
+- [x] 4.5 Sanctions registry core (no admin route; the FKs to reports and admins arrive in Phase 8)
+- [x] 4.6 Account Lifecycle and purge job
+- [x] 4.7 Frontend wired (web, mock and real-backend Playwright pass)
+- [x] 4.8 Enforcement consumers
+- [x] AC: preferences persist correctly
+- [x] AC: saved users and blocks registered-only and idempotent
+- [x] AC: block checks fail closed
+- [x] AC: deletion, restoration and purge verified
+- [x] AC: sanctions block login
+- [x] Phase 3 follow-up: direct tests of `trg_users_transitions` forbidden transitions and expired to purged (in `phase4.test.ts`; trigger unchanged)
+- [ ] Full GitHub Actions run green on `main` (passed on pull request 1 on 2026-12-18; not required for Phase 4 closure, as accepted by the owner)
 
 ### H. Risks and unresolved decisions
 
-- **Blocking:** OD-04, OD-05, OD-14, OD-15, OD-19, OD-22.
+- **Blocking:** OD-04, OD-05, OD-14, OD-15, OD-19, OD-22: **resolved by the implementation with privacy-preserving defaults** (DBD-74 to DBD-77), pending owner confirmation.
+- **Phase 5 and 6 dependency (owner, 2026-12-17):** presence (Phase 5) and matching, connection requests and notifications (Phase 6) must enforce the block check and fail closed. **Production Valkey ACLs must include `~social:*`** for the application user.
+- **Remaining risks (Phase 4):** no rate limits on the Phase 4 write routes (OD-16); the sanction FKs to reports and admins wait for Phase 8; sessions are revoked on a suspension rather than re-checked on every request; unblocking restores earlier saved entries, including the blockee's; a stale block cache is bounded by its 10-minute TTL plus the repair handler; the participation lock is an interim advisory lock; no password recovery (OD-34), so a forgotten password forfeits the account after 30 days; legal-record retention and report handling at purge are deferred (Phases 8 and 9); keyword limits and the enhancement fields are provisional (OD-32, OD-23).
 - **Related:** OD-11 (guest avoidance), OD-20 (retention), OD-34 (account recovery).
 - **Constraint (AD-25):** restoration uses login with the current password only. The password-reset flow is not available, and the unverified email is never accepted as proof of ownership. A user who has forgotten the password cannot restore the account until OD-34 is decided.
 - **Risk:** later phases forget their deletion and block consumers. Mitigation: rule X-1, plus the Phase 9 end-to-end deletion audit.
@@ -829,7 +865,7 @@ Profile & Preferences, Social Graph, Safety Policy (core) and Account Lifecycle 
 
 ## Phase 5 — Real-Time Infrastructure, Presence and Notifications
 
-**Status:** Not Started · **Started:** — · **Completed:** —
+**Status:** Implemented, **closure pending**. Closure steps 2 to 7 are built and committed on pull request 1; steps 8 to 10 (reliability, browser checks, final audit) are recorded in [docs/closure-audit-phases-5-7.md](docs/closure-audit-phases-5-7.md), section 9. Still open: physical-device validation, the production TURN and IP-exposure decisions, the owner's review and merge, and CI on `main`. · **Started:** 2026-12-17 · **Completed:** —
 
 ### A. Phase overview
 
@@ -919,24 +955,39 @@ Realtime Gateway; Presence module; Notifications module; client Realtime Connect
 
 ### G. Completion checklist
 
-- [ ] 5.1 Connection Handler and Registry
-- [ ] 5.2 Event Router, delivery, rate limiting
-- [ ] 5.3 Heartbeats, grace, resync, draining
-- [ ] 5.4 Presence module
-- [ ] 5.5 Online counter
-- [ ] 5.6 Notifications module
-- [ ] 5.7 Client integration
-- [ ] 5.8 Enforcement and metrics
-- [ ] 5.9 WebSocket edge path bypassing EdgeFlow
-- [ ] AC: authenticated, revocable connections
-- [ ] AC: cross-instance delivery
-- [ ] AC: WebSocket path independent of EdgeFlow
-- [ ] AC: no stale presence
-- [ ] AC: Invisible parity verified
-- [ ] AC: notifications de-duplicated
-- [ ] AC: real counter and production guard
+Evidence (Codespace `jingle-phase4`, 2026-12-17, real PostgreSQL 16 and Valkey): `npm run db:migrate` (no new migration in this phase; 0001 to 0010 already applied); integration **215/215** (170 earlier plus 45 in `phase5.test.ts`), run repeatedly; real-backend Playwright **17/17** on three runs after `dev:reset` (13 earlier plus 4 new, including an EdgeFlow container restart with the WebSocket staying open); mock Playwright 23/23; `npm run ci` exit 0 (format, lint, typecheck, boundaries, unit 374/374 incl. web, build); `npm audit` 0 vulnerabilities. GitHub Actions: not run as of 2026-12-17 (update 2026-12-18: GitHub Actions run 50219075490 on commit `4a05260` passed for pull request 1; this is pull-request CI, not CI on `main`).
+
+- [x] 5.1 Connection Handler and Registry
+- [x] 5.2 Event Router, delivery, rate limiting (completed in closure steps 2 to 7)
+- [x] 5.3 Heartbeats, grace, resync, draining (completed in closure steps 2 to 7)
+- [x] 5.4 Presence module
+- [x] 5.5 Online counter
+- [x] 5.6 Notifications module
+- [x] 5.7 Client integration (completed in closure steps 2 to 7)
+- [x] 5.8 Enforcement and metrics
+- [x] 5.9 WebSocket edge path bypassing EdgeFlow
+- [x] AC: authenticated, revocable connections
+- [x] AC: cross-instance delivery
+- [x] AC: WebSocket path independent of EdgeFlow
+- [x] AC: no stale presence
+- [x] AC: Invisible parity verified
+- [x] AC: notifications de-duplicated
+- [x] AC: real counter and production guard
 
 ### H. Risks and unresolved decisions
+
+**Implementation record (Phase 5)**
+
+- **Design as built:** one lease per identity (multi-tab counts once), online epochs, Lua scripts for atomic changes, sweep of `presence:live` for expiry (no keyspace notifications), in-process announce by the gateway, `visibility.changed` and `account.deletion_requested` through the outbox, Pub/Sub delivery (`bus:deliver:user:*`, `bus:broadcast:count`), no Redis Streams, no LISTEN/NOTIFY, no new infrastructure. Nothing about calls, chat, signaling or media is stored; no ARIL ID or internal id reaches a client (payload `{id, ref, username}`).
+- **Decision, no block handler:** there is deliberately no `block.created` consumer for presence, because a resync after a block would reveal the block to the blocked user. Blocks are enforced at dispatch with the fail-closed lookup (tested both directions and with the lookup unavailable). The task 5.8 wording for `block.created` is therefore met by enforcement at dispatch.
+- **Decision, visibility read per heartbeat:** the gateway reads visibility from PostgreSQL on every heartbeat so a stale cache cannot re-announce a user who just went Invisible.
+- **Owner decisions (2026-12-17):** the provisional values below are approved as defaults, stay configurable and provisional until production load testing. No `block.created` presence handler; blocks are checked silently in both directions and fail closed, never revealed through presence, notifications or relationship updates. **OD-13:** anonymous sessions and visible registered users count, Invisible registered users do not (guests count like anonymous sessions); the counter stays aggregate-only. OD-35 stays in Phase 9; EdgeFlow is not modified.
+- **Provisional values** (in-code settings; approved as defaults): lease 45 s, connection 60 s, grace 10 s, debounce 5 s, epoch 24 h, pair cooldown 60 s, recovery window 30 s, heartbeat 15 s, idle timeout 45 s, session re-validation 30 s, 300 messages per minute per identity, counter broadcast 5 s, sweep 15 s.
+- **5.9 edge path:** the WebSocket goes directly to the gateway; locally the Vite `/ws` proxy stands in for the entry proxy. EdgeFlow is unchanged. Restarting the local EdgeFlow container did not close the socket (Playwright test). The real entry-proxy configuration, including drain integration with its upstreams, is Phase 9 (OD-35).
+- **Production ACL (documented only):** the application Valkey user needs `~social:*` and `+@scripting` in addition to the existing key groups, with `KEYS` denied. See valkey-design.md and system-design/deployment-and-scalability.md. No production infrastructure or credential was changed.
+- **Closure audit (2026-12-17), [docs/closure-audit-phases-5-7.md](docs/closure-audit-phases-5-7.md):** every task and acceptance criterion re-checked against the tests that ran that day. Open: (1) OD-17 (multi-tab): a second tab of the same identity receives call-scoped events, which `realtime-communication.md` says should go only to the connection holding the participation; it was then a recorded observation awaiting the owner; (2) the intermittent toast test (1 of 6 runs): the closure audit found that a socket opened before login or registration stayed anonymous until the gateway's 30-second re-validation, a possible explanation; that defect is fixed (the client now reconnects at once, with a browser regression test), but the toast failure was never reproduced and its root cause is unconfirmed; (3) performance: a baseline of 160 gateway connections was recorded (request round trip p50 105 ms, p95 204 ms); heartbeat write load and notification fan-out were not measured (Phase 9 load tests); (4) the entry-proxy drain and edge configuration are Phase 9 (OD-35). **Update 2026-12-18:** OD-17 is decided and built. The root cause of the toast failure remains unconfirmed.
+- **Remaining risks:** notifications are best effort (a watcher with no live connection gets none); the per-instance connection capacity and notification fan-out were not load tested (no performance test in this phase); a Valkey reset is handled by the recovery window plus resync but was tested by simulating the loss of keys, not a real restart; the Playwright notification test seeds the saved entry with SQL because the Recent-users route is Phase 7.
+- **Phase 6 dependencies:** matching, connection requests and request notifications must call `presence.isAvailableForRequest` and the fail-closed block check, and send events through the same dispatcher and bus; `request.received` and `request.updated` still need their consumers; call-scoped events need the OD-17 rule (not every tab).
 
 - **Blocking:** OD-13, OD-14, OD-15, OD-17.
 - **Related:** OD-28, OD-35 (entry proxy for the WebSocket path), OD-37 (no WebSocket support in EdgeFlow).
@@ -947,7 +998,7 @@ Realtime Gateway; Presence module; Notifications module; client Realtime Connect
 
 ## Phase 6 — Matchmaking Engine, Call Reservation and Connection Requests
 
-**Status:** Not Started · **Started:** — · **Completed:** —
+**Status:** Implemented, **closure pending**. Closure steps 2 to 7 are built and committed on pull request 1; steps 8 to 10 (reliability, browser checks, final audit) are recorded in [docs/closure-audit-phases-5-7.md](docs/closure-audit-phases-5-7.md), section 9. Still open: physical-device validation, the production TURN and IP-exposure decisions, the owner's review and merge, and CI on `main`. · **Started:** 2026-12-17 · **Completed:** —
 
 ### A. Phase overview
 
@@ -1039,22 +1090,22 @@ Call Orchestrator core; Matchmaking module and workers; Connection Requests modu
 
 ### G. Completion checklist
 
-- [ ] 6.1 Participant state and reservation primitive
-- [ ] 6.2 Queue admission and queue store
-- [ ] 6.3 Keyword normalization
-- [ ] 6.4 Candidate generation and hard constraints
-- [ ] 6.5 Scoring and gender tracker
-- [ ] 6.6 Relaxation scheduler
-- [ ] 6.7 Matchmaking workers
-- [ ] 6.8 Match delivery and cleanup
-- [ ] 6.9 Connection Requests
-- [ ] 6.10 Client integration
-- [ ] 6.11 Enforcement, metrics, reconciliation
-- [ ] AC: zero double reservations
-- [ ] AC: soft preferences never filter; 45-second relaxation
-- [ ] AC: gender distribution convergence
-- [ ] AC: connection requests correct
-- [ ] AC: clean termination paths
+- [x] 6.1 Participant state and reservation primitive
+- [x] 6.2 Queue admission and queue store
+- [x] 6.3 Keyword normalization
+- [x] 6.4 Candidate generation and hard constraints
+- [x] 6.5 Scoring and gender tracker
+- [x] 6.6 Relaxation scheduler
+- [x] 6.7 Matchmaking workers
+- [x] 6.8 Match delivery and cleanup (completed in closure steps 2 to 7)
+- [x] 6.9 Connection Requests (completed in closure steps 2 to 7)
+- [x] 6.10 Client integration (completed in closure steps 2 to 7)
+- [x] 6.11 Enforcement, metrics, reconciliation (completed in closure steps 2 to 7)
+- [x] AC: zero double reservations
+- [x] AC: soft preferences never filter; 45-second relaxation
+- [x] AC: gender distribution convergence
+- [x] AC: connection requests correct
+- [x] AC: clean termination paths
 
 ### H. Risks and unresolved decisions
 
@@ -1065,9 +1116,20 @@ Call Orchestrator core; Matchmaking module and workers; Connection Requests modu
 
 ---
 
+### I. Implementation record (2026-12-17)
+
+- **Built:** migration `0011` (six tables); `modules/call-orchestrator` (atomic reservation, end, sweeps, hint reconciliation, purge hook); `modules/matchmaking` (admission, Valkey queue store with Lua, scoring, gender window, worker pass, relaxation, liveness sweep, reconcile); `modules/connection-requests` (send, respond, cancel, list, expiry, silent cancellation); gateway events `match.join`, `match.cancel`, `call.end`, `match.state` and deliveries `match.queued`, `match.relaxed`, `match.cancelled`, `match.found`, `call.ended`, `request.received`, `request.updated`; worker loops (pass 1 s, relaxation 2 s, cleanups 5 s, request expiry 10 s, queue reconcile 30 s, presence-sweep removals); outbox consumers for `block.created`, `sanction.applied`, `account.deletion_requested`, `session.revoked`; HTTP routes under `/v1/requests`; metrics; web: real call controller (matching only; media stays mock until Phase 7), request UI, notification of incoming requests, redirect to the call screen after an accepted request.
+- **Rules held:** exactly two participants (unique index plus mutual deferred foreign keys); hard constraints re-read from PostgreSQL inside the reservation; blocks in both directions for matching, requests and notifications and never revealed; no ARIL or internal id on the wire (peer = username plus a per-call reference); neutral `call.ended` reasons; nothing about calls persisted; EdgeFlow untouched; no WebSocket or media through EdgeFlow.
+- **Interim, provisional launch values (kept provisional by the owner, 2026-12-18):** OD-06 weights, shared keyword as ranking only, one relaxation step, gender window 20, rematch cooldown 5 minutes, requeue keeps `enqueued_at`, no maximum queue time; OD-16 expiry 2 minutes, 10 per requester per hour, 3 per pair per hour, 10 minutes decline cooldown; connect timeout 30 s, liveness 60 s; OD-33 enforced on the client only; OD-25 and own attributes (DBD-74, DBD-79): gender and geography scoring is neutral; OD-28: PostgreSQL-authoritative design implemented and tested, the Valkey outage and loss behaviour verified, no load figures.
+- **Evidence (Codespace `jingle-phase4`, real PostgreSQL and Valkey):** `phase6.test.ts` 42 integration tests (reservation atomicity and exactly-two, racing reservations, three concurrent workers over 30 users, block in both directions including a stale cache, request lifecycle and expiry, uniform unavailable answers, fail-closed Valkey outage, connect timeout, liveness, worker restart and index rebuild, sanction, deletion and logout enforcement, no content columns); 15 scoring unit tests including a gender-convergence simulation; 5 real-backend Playwright tests (J2 to `match.found`, cancel, J8 request to accepted call, Invisible recipient, guest refusal). Full suites are in the CHANGELOG entry.
+- **Open issues tracked before Phase 6 is fully closed (owner list, 2026-12-17):** (1) intermittent failure of the Phase 5 saved-user toast real-backend test (1 run in 6 failed; the timing race is to be investigated, not ignored); (2) matching throughput and concurrency under load are unmeasured; (3) a disconnected user can stay queued for about 25 s; (4) session revocation ends matching even when another live session exists; (5) reconnection of a reserved call is deferred to Phase 7; (6) as of 2026-12-17 GitHub Actions had not run for Phase 6. The OD-06, OD-16, OD-25, OD-33 and timeout values stay provisional and are not permanent product decisions. **Update 2026-12-18:** items (2) and (6) are answered by the capacity baseline and CI; the current list is in the closure audit, section 8.
+- **Phase 5 toast test investigation (2026-12-17):** the one failure (1 of 6 full real-backend runs, after Phase 6 was added) was **not reproduced**: 20 isolated runs, 8 consecutive full suites in one stack, 20 further isolated runs after the change below, a run with the watcher page CPU-throttled 20x, and a run with the watcher's WebSocket handshake delayed 6 s all passed. Reading the path found no defect: a heartbeat cannot overwrite a lease's visibility (the connect script keeps the stored value), subscription precedes `session.ready`, reconnect attach/detach of the same identity keeps the subscription, dedup and cooldown keys are per user id and Valkey is emptied with the database. The only genuine gap is in the test: it waited for the watcher socket's creation, not for `session.ready`, and a notification published before the watcher's channel is subscribed is dropped by design (no inbox; already covered by an integration test). The test now waits for `session.ready`. The worker now logs the skip reasons (counts only) when a visibility switch does not notify, so a recurrence is diagnosable. **The root cause is unconfirmed; this is not claimed as fixed.** The failure artifacts of the original run were overwritten by later runs. The closure audit later fixed a related defect (finding A10) that is a possible explanation; the root cause remains unconfirmed.
+- **Closure audit (2026-12-17), [docs/closure-audit-phases-5-7.md](docs/closure-audit-phases-5-7.md):** (1) fixed: a reload during a call left the partner in a dead call and the reloaded user could not search (see Phase 7 record); (2) added: the J6 browser test (different languages wait, then match after the 45-second relaxation: matched after 48 s); (3) measured, not a claim: 160 queued users and three concurrent workers on one Codespace were matched exactly once each in about 10 s (`capacity-baseline.test.ts`, numbers in CHANGELOG.md); (4) not done: a long-run starvation simulation; (5) the OD-06, OD-16, OD-25, OD-33 values stay provisional.
+- **Known limits:** no load or throughput measurement; relaxation and fallback quality depend on the unset OD-06 values; a vanished user leaves the queue after the presence grace plus the sweep interval (about 25 s) at worst, and a ghost match ends at the 30 s connect timeout; `session.revoked` ends the user's matching participation even if another session of theirs is live (conservative); candidate generation reads at most 300 entries per seeker; reconnect resume of a RESERVED call is not implemented (Phase 7); as of 2026-12-17 GitHub Actions had not run. **Update 2026-12-18:** a capacity baseline now exists and GitHub Actions passed on pull request 1.
+
 ## Phase 7 — WebRTC Video Calling, Camera Enhancements, Live Chat and Recent Users
 
-**Status:** Not Started · **Started:** — · **Completed:** —
+**Status:** Implemented, **closure pending**. Closure steps 2 to 7 are built and committed on pull request 1; steps 8 to 10 (reliability, browser checks, final audit) are recorded in [docs/closure-audit-phases-5-7.md](docs/closure-audit-phases-5-7.md), section 9. Still open: physical-device validation, the production TURN and IP-exposure decisions, the owner's review and merge, and CI on `main`. · **Started:** 2026-12-17 · **Completed:** —
 
 ### A. Phase overview
 
@@ -1159,23 +1221,23 @@ Signaling relay; TURN credential issuer and development STUN/TURN setup; Peer Co
 
 ### G. Completion checklist
 
-- [ ] 7.1 Signaling relay and authorization
-- [ ] 7.2 TURN credentials and STUN/TURN integration
-- [ ] 7.3 Peer Connection Manager
-- [ ] 7.4 Call lifecycle completion
-- [ ] 7.5 Media capture and permissions
-- [ ] 7.6 Call controls
-- [ ] 7.7 Live layouts
-- [ ] 7.8 Camera enhancement pipeline
-- [ ] 7.9 Live chat
-- [ ] 7.10 Recent Users
-- [ ] 7.11 Enforcement, metrics, reconciliation
-- [ ] AC: direct and relayed calls; no server media
-- [ ] AC: signaling and chat authorization
-- [ ] AC: all controls; uninterrupted layout switches
-- [ ] AC: enhancement requirements and fallbacks
-- [ ] AC: chat lifecycle
-- [ ] AC: Recent Users lifecycle
+- [x] 7.1 Signaling relay and authorization (completed in closure steps 2 to 7)
+- [x] 7.2 TURN credentials and STUN/TURN integration
+- [x] 7.3 Peer Connection Manager (completed in closure steps 2 to 7)
+- [x] 7.4 Call lifecycle completion
+- [x] 7.5 Media capture and permissions
+- [x] 7.6 Call controls
+- [x] 7.7 Live layouts
+- [x] 7.8 Camera enhancement pipeline (completed in closure steps 2 to 7)
+- [x] 7.9 Live chat (completed in closure steps 2 to 7)
+- [x] 7.10 Recent Users (completed in closure steps 2 to 7)
+- [x] 7.11 Enforcement, metrics, reconciliation
+- [x] AC: direct and relayed calls; no server media
+- [x] AC: signaling and chat authorization
+- [x] AC: all controls; uninterrupted layout switches
+- [~] AC: enhancement requirements and fallbacks (implemented and tested; device frame budgets unmeasured, see section I)
+- [x] AC: chat lifecycle (completed in closure steps 2 to 7)
+- [x] AC: Recent Users lifecycle (completed in closure steps 2 to 7)
 
 ### H. Risks and unresolved decisions
 
@@ -1184,6 +1246,23 @@ Signaling relay; TURN credential issuer and development STUN/TURN setup; Peer Co
 - **Related:** OD-17, OD-30 (TURN placement).
 - **Risk:** browser and device fragmentation. Mitigation: the device test matrix and tier fallback.
 - **Risk:** phase size. Mitigation: the recommended internal order and multi-session continuation (rule 3).
+
+### I. Implementation record (2026-12-17)
+
+**Device testing (2026-12-19, not committed):** partly run on one Android phone, including real calls with a PC participant; it led to fixes in camera switching, permission messages and video frame rate. See [docs/closure-audit-phases-5-7.md](docs/closure-audit-phases-5-7.md) section 10.
+
+**Owner decisions (2026-12-20, not committed):** paused-video notice, camera and microphone release, guest Save, outbox retention, relay-only, TURN host, Caddy routing. See [docs/closure-audit-phases-5-7.md](docs/closure-audit-phases-5-7.md) section 11. Production hosting is not approved.
+
+- **Built (server):** `call-orchestrator/ice.ts` (STUN list, per-call per-participant TURN credentials in the `use-auth-secret` form, relay-only capability), signaling relay with role enforcement (`signal.offer` from the offerer only, `signal.answer` from the answerer only, candidates from either), `call.connected` to `call.active`, `call.next`, `call.media_state` to `call.peer_media_state`, `call.ice_refresh`, `call.quality`, Recent Users entries in `call.ended`, `peerOfRef` (block from inside a call); `modules/chat` (validation, rate and duplicate control, relay, no storage); optional config `STUN_URLS`, `TURN_URLS`, `TURN_CREDENTIAL_TTL_S`, `ICE_RELAY_ONLY` and the optional secret `TURN_SHARED_SECRET`; metrics (signals, chat outcomes, call path and relay share, connect time, RTT, loss, enhancement tier, anonymous); Reference Service `revokeAll` called on logout, login and register; a pinned coturn in the local Compose stack (`dev-secrets` creates its secret).
+- **Built (web):** real Media Pipeline, Peer Connection Manager, chat and call controller for real mode (the mocks stay for mock mode); the enhancement pipeline (`services/enhance`); peer camera and microphone state on the remote tile; device-lost notice; block from inside the call is real; the Phase 2 layouts are unchanged and keep one connection and one capture.
+- **Rules held:** media is peer to peer or through TURN and never through an application server (the gateway carries SDP and candidates only, 16 KiB frames for signaling and 4 KiB for everything else); signaling and chat are accepted only from a participant of that live call and the peer is derived from the call record; no SDP, candidate, credential or chat text in logs, Valkey values or PostgreSQL (tested); no ARIL ID in any call, chat or recent payload; camera and microphone are requested only from the explicit click and stopped on leaving; enforcement still ends calls with the neutral `ended` reason, and a block gives no recent entry.
+- **Provisional launch values (kept provisional by the owner, 2026-12-18):** OD-07 (Next: see open-decisions.md), OD-09 limits (1,000 characters, 10 per 10 s, no buffer as decided), OD-23 (classical techniques, four tiers, defaults), the TURN credential lifetime (1 hour), the 6-hour Recent Users reference lifetime. OD-08 (IP exposure) and OD-24 (recording) are launch decisions: the relay-only switch exists and is off; there is no recording path.
+- **Evidence (Codespace `jingle-phase4`, real PostgreSQL and Valkey, two real Chromium contexts with synthetic camera and microphone):** see the verification table in CHANGELOG.md. Direct path: live video and audio both ways, `call.active` for both, chat, Next, Recent Users with save and refresh clearing, block from the call, socket drop and return with media uninterrupted, permission denied. Forced relay (`ICE_RELAY_ONLY=true`, local coturn): the same call and chat and Recent Users tests with the selected candidate pair asserted to be `relay`; the TURN log showed allocations. coturn refused relaying to a 10.x peer until one test address was explicitly allowed (evidence for the private-range rule).
+- **Not verified, or deferred (updated by the closure audit, 2026-12-17):** (1) the cross-device manual matrix (phone, tablet, laptop, desktop, browsers other than Chromium, mobile camera switch, fullscreen) and enhancement frame budgets on real low, mid and high devices (the pixel stage was measured on the Codespace CPU only: tier 3 about 15 to 18 ms at the 95th percentile against a 20 ms budget; run it with `JINGLE_BENCH=true`); (2) a real GPU context loss cannot be provoked here (the events were dispatched in a real browser: the call continues and sending resumes; while lost the peer keeps the last frame, the raw camera is not swapped in); (3) TURN throughput per relayed call and a TURN host separate from the application (OD-30); (4) the production TURN configuration (public address, TLS, review of denied ranges); (5) multi-tab behaviour (OD-17): built 2026-12-18, so only the owning tab receives call-scoped events; (6) Recent Users references: bound to the page session since 2026-12-18, and all of a user's references are still invalidated on logout, login and register in any session; (7) as of 2026-12-17 GitHub Actions had not run (the workflow runs on `main` and pull requests only); (8) report is Phase 8. **Resolved by the audit:** ICE restart after an interruption (browser test with the media path blackholed), TURN unavailable (browser test: `connect_timeout`, nobody stuck), the reload orphan (see below). **Update 2026-12-18:** item (7) is resolved for pull request 1; items (5) and (6) are built (closure audit, section 8).
+- **Tracked, unchanged:** the Phase 5 saved-user toast test failure remains OPEN with the root cause UNCONFIRMED (see the Phase 6 record). In addition, `identity.test.ts` "no response echoes a password, and no error reveals a stack, a query or a driver message" failed once in a full integration run and passed on every rerun, including alone (57/57); it scans a transcript containing random tokens with the pattern `pg_`, so a chance match is the likely, but UNCONFIRMED, cause.
+- **Closure audit findings (2026-12-17), [docs/closure-audit-phases-5-7.md](docs/closure-audit-phases-5-7.md):** (a) a page reload during an active call left the partner in a dead call; fixed: the page that reports `call.connected` is recorded in Valkey (`call:page:<call>:<user>`, removed with the call), and when that page closes and does not return within the presence grace period the call ends (`left` for that user, `peer_left` for the partner); integration tests and a browser test (the partner was told after 12 s); (b) `identity.test.ts` flake root cause established (random tokens matched `pg_`), test fixed; (c) enhancer context-loss comments corrected; (d) new browser tests: ICE restart under a real blackhole, TURN stopped, reload, canvas context events; J6 (Phase 6) added.
+- **Closure steps 5 to 7 (2026-12-18):** a call whose media cannot recover ends after 30 s (D5); chat is retransmitted through the reconnect grace period until the partner confirms it (D6); the raw camera is sent while the canvas context is lost (D7); the outbox no longer drops a wake-up that arrives during a pass, failed reservation-hint removals are retried, and the provisional launch values are configurable (D8). Forced-relay TURN was not repeated and physical devices are still untested. OD-33 is decided: both permissions to enter matchmaking, then camera and microphone switched independently, while searching and in a call.
+- **Phase 7 does not start Phase 8.** The work was committed after this record was written and is in pull request 1.
 
 ---
 

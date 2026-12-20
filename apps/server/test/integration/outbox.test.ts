@@ -17,7 +17,7 @@ import {
   type OutboxHandler,
 } from '../../src/infra/outbox/outbox-dispatcher.js';
 import { wakeDispatchers, writeOutboxEvent } from '../../src/infra/outbox/outbox-writer.js';
-import { appStore, bus, eventually, resetDatabase, valkey } from './helpers.js';
+import { appStore, bus, eventually, sleep, resetDatabase, valkey } from './helpers.js';
 
 const schemas: EventPayloadSchemas = {
   'config.changed': z.strictObject({ seq: z.number().int() }),
@@ -98,12 +98,71 @@ describe('dispatcher', () => {
     const written = await write('agg-1', 1);
     await wakeDispatchers(eventBus);
     await eventually(
-      async () => seen.length,
-      (n) => n === 1,
+      async () => (await statusOf(written.eventId))?.status,
+      (s) => s === 'dispatched',
     );
-    expect(await statusOf(written.eventId)).toMatchObject({ status: 'dispatched' });
+    expect(seen).toHaveLength(1);
     const consumed = await app.query('SELECT 1 FROM platform.consumed_events WHERE event_id = $1', [written.eventId]);
     expect(consumed.rowCount).toBe(1);
+    await d.stop();
+    await eventBus.close();
+    await store.close();
+  });
+
+  it('a hint that arrives during a pass starts another pass instead of being dropped', async () => {
+    const store = valkey('outbox-rewake');
+    const eventBus = bus(store);
+    let hints = 0;
+    await eventBus.subscribe(CHANNELS.wakeOutbox, () => (hints += 1));
+    const seen: string[] = [];
+    let second: string | undefined;
+    const handler: OutboxHandler = {
+      name: 'test.rewake',
+      eventTypes: ['config.changed'],
+      async handle(event) {
+        seen.push(event.aggregateId);
+        if (second !== undefined) return;
+        second = (await write('agg-late', 2)).eventId; // committed after this pass claimed its batch
+        await wakeDispatchers(eventBus);
+        await eventually(
+          async () => hints,
+          (n) => n === 1,
+        );
+      },
+    };
+    const d = new OutboxDispatcher(settings('d1', { pollIntervalMs: 60_000 }), { store: app, bus: eventBus, logger }, [
+      handler,
+    ]);
+    await write('agg-first', 1);
+    await d.start();
+    await eventually(
+      async () => seen.length,
+      (n) => n === 2,
+    ); // far sooner than the 60 s poll
+    expect(seen).toEqual(['agg-first', 'agg-late']);
+    await d.stop();
+    await eventBus.close();
+    await store.close();
+  });
+
+  it('duplicate, late and lost wake-up hints change nothing about what takes effect', async () => {
+    const { seen, handler } = recorder();
+    const store = valkey('outbox-hints');
+    const eventBus = bus(store);
+    const d = new OutboxDispatcher(settings('d1', { pollIntervalMs: 200 }), { store: app, bus: eventBus, logger }, [
+      handler,
+    ]);
+    await d.start();
+    const hinted = await write('agg-dup', 1);
+    for (let i = 0; i < 20; i += 1) await wakeDispatchers(eventBus); // duplicates
+    const lost = await write('agg-lost', 2); // no hint at all: polling finds it
+    await eventually(
+      async () => [(await statusOf(hinted.eventId))?.status, (await statusOf(lost.eventId))?.status],
+      (s) => s.every((x) => x === 'dispatched'),
+    );
+    for (let i = 0; i < 5; i += 1) await wakeDispatchers(eventBus); // late: nothing left to do
+    await sleep(500);
+    expect(seen.map((s) => s.aggregate).sort()).toEqual(['agg-dup', 'agg-lost']);
     await d.stop();
     await eventBus.close();
     await store.close();
@@ -243,5 +302,104 @@ describe('dispatcher', () => {
     await unsubscribe();
     await eventBus.close();
     await store.close();
+  });
+});
+
+describe('retention', () => {
+  it('deletes only delivered events older than the period, with their consumer records', async () => {
+    const { handler } = recorder();
+    const d = new OutboxDispatcher(settings('d1'), { store: app, logger }, [handler]);
+    const old = [await write('a', 1), await write('b', 2), await write('c', 3)];
+    const recent = await write('d', 4);
+    await d.runOnce();
+    await app.query(
+      "UPDATE platform.outbox_events SET dispatched_at = now() - interval '2 hours' WHERE event_id = ANY($1::bigint[])",
+      [old.map((e) => e.eventId)],
+    );
+    const pending = await write('e', 5);
+    const dead = await write('f', 6);
+    await app.query("UPDATE platform.outbox_events SET status = 'dead' WHERE event_id = $1", [dead.eventId]);
+    await app.query("UPDATE platform.outbox_events SET occurred_at = now() - interval '30 days'");
+
+    // A batch smaller than the backlog: everything due still goes.
+    expect(await d.purgeDispatched(3_600, 2)).toBe(3);
+    for (const e of old) expect(await statusOf(e.eventId)).toBeUndefined();
+    expect((await statusOf(recent.eventId))?.status).toBe('dispatched');
+    expect((await statusOf(pending.eventId))?.status).toBe('pending');
+    expect((await statusOf(dead.eventId))?.status).toBe('dead');
+    const consumed = await app.query<{ n: number }>('SELECT count(*)::int AS n FROM platform.consumed_events');
+    expect(consumed.rows[0]?.n).toBe(1);
+    expect(await d.purgeDispatched(3_600)).toBe(0);
+  });
+
+  it('keeps an event until the period has passed, and two workers delete each due event once', async () => {
+    const { handler } = recorder();
+    const d = new OutboxDispatcher(settings('d1'), { store: app, logger }, [handler]);
+    const other = new OutboxDispatcher(settings('d2'), { store: app, logger }, [handler]);
+    const inside = await write('a', 1);
+    const due = [];
+    for (let i = 0; i < 20; i++) due.push(await write(`b${i}`, i));
+    await d.runOnce();
+    await d.runOnce();
+    const age = 'UPDATE platform.outbox_events SET dispatched_at = now() - make_interval(secs => $2)';
+    await app.query(`${age} WHERE event_id = $1`, [inside.eventId, 3_540]);
+    for (const e of due) await app.query(`${age} WHERE event_id = $1`, [e.eventId, 3_660]);
+
+    const [first, second] = await Promise.all([d.purgeDispatched(3_600, 3), other.purgeDispatched(3_600, 3)]);
+    // A worker may stop early on rows the other holds; the next sweep takes the rest.
+    expect(first + second + (await d.purgeDispatched(3_600))).toBe(20);
+    expect((await statusOf(inside.eventId))?.status).toBe('dispatched');
+  });
+
+  it('deletes dead events a period after they died, in bounded runs, and lets their aggregate move on', async () => {
+    const { handler, seen } = recorder();
+    const d = new OutboxDispatcher(settings('d1'), { store: app, logger }, [handler]);
+    const bury = (ids: string[], secondsAgo: number) =>
+      app.query(
+        `UPDATE platform.outbox_events SET status = 'dead', dead_at = now() - make_interval(secs => $2)
+          WHERE event_id = ANY($1::bigint[])`,
+        [ids, secondsAgo],
+      );
+    const expired = [await write('a', 1), await write('b', 2), await write('c', 3)];
+    const fresh = await write('d', 4);
+    await bury(
+      expired.map((e) => e.eventId),
+      3_660,
+    );
+    await bury([fresh.eventId], 3_540);
+    const blocked = await write('a', 5); // behind the dead event of the same aggregate
+    await app.query("UPDATE platform.outbox_events SET occurred_at = now() - interval '30 days'");
+    expect(await d.runOnce()).toBe(0);
+
+    // One run takes at most batch size × batches.
+    const first = await d.purgeDead(3_600, 2, 1);
+    expect(Object.values(first).reduce((x, y) => x + y, 0)).toBe(2);
+    expect(Object.values(await d.purgeDead(3_600))).toEqual([1]);
+    for (const e of expired) expect(await statusOf(e.eventId)).toBeUndefined();
+    expect((await statusOf(fresh.eventId))?.status).toBe('dead');
+    expect((await statusOf(blocked.eventId))?.status).toBe('pending'); // never deleted, however old
+    expect(await d.purgeDead(3_600)).toEqual({});
+
+    await d.runOnce();
+    expect((await statusOf(blocked.eventId))?.status).toBe('dispatched');
+    expect(seen).toHaveLength(1);
+  });
+
+  it('records when an event died, and reports only event types when it is deleted', async () => {
+    const failing: OutboxHandler = {
+      name: 'test.always_fails',
+      eventTypes: ['config.changed'],
+      handle: () => Promise.reject(new Error('person@example.com could not be processed')),
+    };
+    const d = new OutboxDispatcher({ ...settings('d1'), maxAttempts: 1 }, { store: app, logger }, [failing]);
+    const event = await write('a', 1);
+    await d.runOnce();
+    const row = await app.query<{ recent: boolean }>(
+      `SELECT dead_at > now() - interval '1 minute' AS recent FROM platform.outbox_events WHERE event_id = $1`,
+      [event.eventId],
+    );
+    expect(row.rows[0]?.recent).toBe(true);
+    await app.query("UPDATE platform.outbox_events SET dead_at = now() - interval '8 days'");
+    expect(await d.purgeDead(604_800)).toEqual({ 'config.changed': 1 });
   });
 });

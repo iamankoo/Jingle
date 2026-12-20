@@ -16,7 +16,7 @@ import type { Metrics } from '../observability/metrics.js';
 import type { Readiness } from '../roles/runtime.js';
 import type { DurableStore } from '../infra/durable/durable-store.js';
 import type { IdentityService } from '../modules/identity-access/index.js';
-import { identityRoutes, sendError } from './identity-routes.js';
+import { identityRoutes, sendError, type IdentityRoutesOptions } from './identity-routes.js';
 import { clientAddress, isAllowedOrigin } from './request-context.js';
 
 declare module 'fastify' {
@@ -39,6 +39,8 @@ export interface HttpApiDeps {
     readonly durable: DurableStore;
     readonly cookieSecure: boolean;
     readonly under18CookieTtlS: number;
+    /** Phase 4 services; when absent the account routes are not served. */
+    readonly account?: IdentityRoutesOptions['account'];
   };
 }
 
@@ -102,6 +104,7 @@ export async function buildHttpApi(deps: HttpApiDeps) {
       durable: deps.identity.durable,
       cookieSecure: deps.identity.cookieSecure,
       under18CookieTtlS: deps.identity.under18CookieTtlS,
+      ...(deps.identity.account ? { account: deps.identity.account } : {}),
     });
   }
 

@@ -31,6 +31,7 @@ const prodEnv = (extra: Record<string, string> = {}): NodeJS.ProcessEnv => ({
   VALKEY_HOST: 'valkey.internal',
   VALKEY_USERNAME: 'jingle_app',
   PUBLIC_ORIGINS: 'https://jingle.example',
+  TURN_URLS: 'turns:turn.jingle.example:443?transport=tcp',
   ARIL_LEDGER_PATH: '/var/lib/jingle/ledger',
   DATABASE_PASSWORD_FILE: '/run/secrets/db',
   VALKEY_PASSWORD_FILE: '/run/secrets/valkey',
@@ -146,6 +147,17 @@ describe('loadConfig', () => {
   });
 });
 
+describe('outbox retention', () => {
+  it('defaults to seven days and refuses a period outside one hour to ninety days', () => {
+    expect(loadConfig(devEnv(), { readFile }).OUTBOX_RETENTION_S).toBe(604_800);
+    for (const value of ['3599', '7776001', '1.5', 'week']) {
+      const problems = problemsOf(() => loadConfig(devEnv({ OUTBOX_RETENTION_S: value }), { readFile }));
+      expect(problems.join()).toContain('OUTBOX_RETENTION_S');
+    }
+    expect(loadConfig(devEnv({ OUTBOX_RETENTION_S: '3600' }), { readFile }).OUTBOX_RETENTION_S).toBe(3_600);
+  });
+});
+
 describe('online-count placeholder guard (AD-22)', () => {
   it('is available in development when enabled', () => {
     const c = loadConfig(devEnv({ DEV_ONLINE_COUNT_PLACEHOLDER: 'true' }), { readFile });
@@ -179,5 +191,30 @@ describe('placeholder guard ordering', () => {
       loadConfig({ APP_ENV: 'production', DEV_ONLINE_COUNT_PLACEHOLDER: 'true' }, { readFile }),
     );
     expect(problems[0]).toMatch(/^DEV_ONLINE_COUNT_PLACEHOLDER/);
+  });
+});
+
+describe('launch call policy (OD-08, OD-30)', () => {
+  it('is relay-only in production with TURN over TLS on a host of its own', () => {
+    const c = loadConfig(prodEnv(), { readFile });
+    expect(c.ICE_RELAY_ONLY).toBe(true);
+    expect(loadConfig(devEnv(), { readFile }).ICE_RELAY_ONLY).toBe(false);
+  });
+
+  it('refuses direct media in production and staging', () => {
+    for (const APP_ENV of ['production', 'staging']) {
+      const problems = problemsOf(() => loadConfig(prodEnv({ APP_ENV, ICE_RELAY_ONLY: 'false' }), { readFile }));
+      expect(problems).toEqual([expect.stringMatching(/^ICE_RELAY_ONLY/)]);
+    }
+  });
+
+  it.each([
+    ['no TURN at all', ''],
+    ['plain TURN', 'turn:turn.jingle.example:3478?transport=udp'],
+    ['TLS on another port', 'turns:turn.jingle.example:5349?transport=tcp'],
+    ['TLS on the site host', 'turns:jingle.example:443?transport=tcp'],
+  ])('refuses %s in production', (_, TURN_URLS) => {
+    const problems = problemsOf(() => loadConfig(prodEnv({ TURN_URLS }), { readFile }));
+    expect(problems).toEqual([expect.stringMatching(/^TURN_URLS/)]);
   });
 });

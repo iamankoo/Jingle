@@ -1,6 +1,12 @@
 # Presence and Notifications
 
-> **Implementation status: Not implemented.**
+> **Implementation status: Implemented in Phase 5; closure pending** (leases, epochs, Transition Detector, Visibility Filter, Counter Aggregator, Notification Dispatcher; verified in a Codespace, see Phases.md). Implementation notes:
+>
+> - Timings are provisional: lease 45 s, connection 60 s, disconnect grace 10 s, flap debounce 5 s, epoch 24 h, pair cooldown 60 s, store-reset recovery window 30 s, counter broadcast every 5 s, presence sweep every 15 s.
+> - Presence changes are applied atomically with Valkey Lua scripts (`modules/presence/scripts.ts`), so the application ACL needs `+@scripting`. Offline detection is a sweep of the `presence:live` sorted set; keyspace notifications are not used.
+> - The gateway announces a new Online epoch in-process (`notifications.onUserOnline`). `visibility.changed` and `account.deletion_requested` reach presence through the outbox (idempotent handlers). No handler reacts to `block.created`: a resync after a block would tell the blocked user about it. Blocks are enforced at dispatch, failing closed.
+> - Notifications are best effort and not durable: a watcher with no live connection gets nothing, and the attempt is released so a later epoch can notify. Payload: `{id, ref, username}` only.
+> - Visibility is read from PostgreSQL on every heartbeat on purpose, so a stale cache can never re-announce a user who just went Invisible.
 
 ## 1. Overview and Purpose
 
@@ -68,11 +74,11 @@ sequenceDiagram
 
 - **Online epoch:** each new lease after an expiry starts a new epoch. Reconnects inside the grace period keep the same lease, so no new notification is sent. A repeat for the same `(watcher, target, epoch)` is suppressed. A per-pair cooldown also stops notification storms when someone's connection is unstable.
 - **Invisible does not interrupt use:** an Invisible user can still use random matchmaking, and an existing call continues when they switch.
-- **Invisible:** an Invisible identity's lease exists (for the aggregate count, OD-13, and for internal availability), but `presence.online` and `presence.offline` are never emitted for it. Switching Online → Invisible emits nothing to watchers; the user simply appears offline. Switching Invisible → Online while connected starts a new epoch and may notify watchers.
+- **Invisible:** an Invisible identity's lease exists (for internal availability only; an Invisible registered user is not counted in the aggregate, OD-13 decided 2026-12-17), but `presence.online` and `presence.offline` are never emitted for it. Switching Online → Invisible emits nothing to watchers; the user simply appears offline. Switching Invisible → Online while connected starts a new epoch and may notify watchers.
 
 ### 6.2 Online counter
 
-- `count = number of distinct identities with a live lease`. Several tabs or devices of one identity count once. Age-confirmed anonymous sessions (no username yet) have no identity. Whether they are counted, once per session, is OD-13; the interim assumption is that they are counted, as unique active users.
+- `count = number of distinct identities with a live lease, excluding Invisible registered users`. Several tabs or devices of one identity count once. Age-confirmed anonymous sessions (no username yet) have no identity. Whether they are counted, once per session, is OD-13; the interim assumption is that they are counted, as unique active users.
 - Recomputed and broadcast at a fixed interval (a parameter), not per change.
 - **Development placeholder:** the value 100 is returned only when the non-production configuration flag is set. Production deployments reject that flag at startup (AD-22).
 
@@ -123,4 +129,4 @@ OD-13 (counter semantics), OD-14 (eligibility, default visibility), OD-15 (chann
 
 ## 14. Implementation Status
 
-**Not implemented.**
+See [Phases.md](../Phases.md) for the current implementation status.

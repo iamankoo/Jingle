@@ -1,6 +1,6 @@
 # Frontend Architecture
 
-> **Implementation status: Not implemented.** No framework or library is selected (OD-31).
+> **Implementation status: this is a design document; what is built so far is recorded in [Phases.md](../Phases.md).**
 
 ## 1. Overview and Purpose
 
@@ -161,7 +161,7 @@ The Web Client uses only the operations in [backend-architecture.md](backend-arc
 | Failure | Behaviour |
 |---|---|
 | WebSocket drop | Automatic reconnect with backoff and a "reconnecting" indicator. An active call continues if media still flows, until the server grace period ends ([video-call.md](video-call.md)). |
-| Camera or microphone permission denied | Explain how to grant permission. No queueing without the required media (interim assumption, OD-33). |
+| Camera or microphone permission denied | Explain how to grant permission. No queueing until both permissions are granted; after that each device can be switched off independently (OD-33, decided). |
 | Device unplugged or switched | Re-acquire the device and replace the track on the sender without renegotiation. |
 | Weak device | The enhancement pipeline degrades through its tiers ([camera-enhancements.md](camera-enhancements.md)). |
 | HTTP failure | Retry idempotent operations. Show errors on the others. |
@@ -179,8 +179,8 @@ AD-04, AD-13, AD-15, AD-19, AD-22.
 
 ## 13. Open Questions
 
-OD-07 (Next UX), OD-33 (media required to queue), OD-17 (multiple tabs), OD-22 (what is shown about the peer), OD-25 (continent and country data), OD-23 (enhancement defaults), OD-31 (framework).
+OD-07 (Next UX), OD-17 (multiple tabs), OD-22 (what is shown about the peer), OD-25 (continent and country data), OD-23 (enhancement defaults), OD-31 (framework).
 
 ## 14. Implementation Status
 
-**Not implemented.**
+See [Phases.md](../Phases.md) for the current implementation status.

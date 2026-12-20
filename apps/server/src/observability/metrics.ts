@@ -19,6 +19,30 @@ export interface Metrics {
   readonly arilAllocations: Counter<'kind'>;
   readonly authOperations: Counter<'operation' | 'outcome'>;
   readonly wsConnections: Gauge;
+  /** Phase 5 (task 5.8). Labels are fixed sets, never user data. */
+  readonly wsOpened: Counter<'outcome'>;
+  readonly wsRejected: Counter<'reason'>;
+  readonly wsEvents: Counter<'event' | 'outcome'>;
+  readonly wsDeliveryLatency: Histogram;
+  readonly presenceLeases: Gauge;
+  readonly notificationsDelivered: Counter;
+  readonly notificationsSkipped: Counter<'reason'>;
+  readonly busDeliveries: Counter<'kind'>;
+  /** Phase 6 (task 6.12). Fixed label sets only: no user, call or queue content. */
+  readonly matchQueueSeekers: Gauge;
+  readonly matchJoined: Counter<'kind'>;
+  readonly matchReservations: Counter<'outcome'>;
+  readonly matchWait: Histogram<'stage'>;
+  readonly matchRelaxed: Counter;
+  readonly callsEnded: Counter<'reason'>;
+  readonly signals: Counter<'kind' | 'outcome'>;
+  readonly callPaths: Counter<'path'>;
+  readonly callConnectSeconds: Histogram;
+  readonly callRttSeconds: Histogram;
+  readonly callLossRatio: Histogram;
+  readonly enhancementTiers: Counter<'tier'>;
+  readonly chatMessages: Counter<'outcome'>;
+  readonly requestOutcomes: Counter<'outcome'>;
 }
 
 export function createMetrics(role: string): Metrics {
@@ -88,6 +112,135 @@ export function createMetrics(role: string): Metrics {
     wsConnections: new Gauge({
       name: 'jingle_ws_connections',
       help: 'Open WebSocket connections',
+      registers: [registry],
+    }),
+    wsOpened: new Counter({
+      name: 'jingle_ws_opened_total',
+      help: 'WebSocket connections accepted (new, or resumed within the disconnect grace period)',
+      labelNames: ['outcome'],
+      registers: [registry],
+    }),
+    wsRejected: new Counter({
+      name: 'jingle_ws_rejected_total',
+      help: 'WebSocket upgrades refused',
+      labelNames: ['reason'],
+      registers: [registry],
+    }),
+    wsEvents: new Counter({
+      name: 'jingle_ws_events_total',
+      help: 'Client events handled by the gateway',
+      labelNames: ['event', 'outcome'],
+      registers: [registry],
+    }),
+    wsDeliveryLatency: new Histogram({
+      name: 'jingle_ws_delivery_latency_seconds',
+      help: 'Time from publishing a delivery on the bus to writing it on a socket',
+      buckets: [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5],
+      registers: [registry],
+    }),
+    presenceLeases: new Gauge({
+      name: 'jingle_presence_live_identities',
+      help: 'Distinct identities with a live presence lease (the online counter)',
+      registers: [registry],
+    }),
+    matchQueueSeekers: new Gauge({
+      name: 'jingle_match_queue_seekers',
+      help: 'Searches seen in the last matching pass',
+      registers: [registry],
+    }),
+    matchJoined: new Counter({
+      name: 'jingle_match_joined_total',
+      help: 'Queue admissions',
+      labelNames: ['kind'],
+      registers: [registry],
+    }),
+    matchReservations: new Counter({
+      name: 'jingle_match_reservations_total',
+      help: 'Reservation attempts by outcome',
+      labelNames: ['outcome'],
+      registers: [registry],
+    }),
+    matchWait: new Histogram({
+      name: 'jingle_match_wait_seconds',
+      help: 'Time from admission to reservation',
+      labelNames: ['stage'],
+      buckets: [1, 2, 5, 10, 20, 45, 90, 180, 300],
+      registers: [registry],
+    }),
+    matchRelaxed: new Counter({
+      name: 'jingle_match_relaxed_total',
+      help: 'Searches moved to the relaxed stage',
+      registers: [registry],
+    }),
+    callPaths: new Counter({
+      name: 'jingle_call_paths_total',
+      help: 'Calls that connected, by media path (direct or relay): the relay share',
+      labelNames: ['path'],
+      registers: [registry],
+    }),
+    callConnectSeconds: new Histogram({
+      name: 'jingle_call_connect_seconds',
+      help: 'Time from match to media connected, reported by clients (anonymous)',
+      buckets: [0.5, 1, 2, 3, 5, 8, 13, 21, 30],
+      registers: [registry],
+    }),
+    callRttSeconds: new Histogram({
+      name: 'jingle_call_rtt_seconds',
+      help: 'Round-trip time of a call, reported by clients (anonymous)',
+      buckets: [0.02, 0.05, 0.1, 0.2, 0.4, 0.8, 1.6],
+      registers: [registry],
+    }),
+    callLossRatio: new Histogram({
+      name: 'jingle_call_loss_ratio',
+      help: 'Packet loss ratio of a call, reported by clients (anonymous)',
+      buckets: [0.001, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5],
+      registers: [registry],
+    }),
+    enhancementTiers: new Counter({
+      name: 'jingle_enhancement_tier_total',
+      help: 'Calls by the enhancement tier in use when quality was reported (anonymous distribution)',
+      labelNames: ['tier'],
+      registers: [registry],
+    }),
+    signals: new Counter({
+      name: 'jingle_signals_total',
+      help: 'Signaling events by kind and outcome (relayed or rejected); never any payload',
+      labelNames: ['kind', 'outcome'],
+      registers: [registry],
+    }),
+    chatMessages: new Counter({
+      name: 'jingle_chat_messages_total',
+      help: 'Chat messages by outcome; never any content',
+      labelNames: ['outcome'],
+      registers: [registry],
+    }),
+    callsEnded: new Counter({
+      name: 'jingle_calls_ended_total',
+      help: 'Calls and reservations ended, by neutral reason',
+      labelNames: ['reason'],
+      registers: [registry],
+    }),
+    requestOutcomes: new Counter({
+      name: 'jingle_connection_request_outcomes_total',
+      help: 'Connection request outcomes',
+      labelNames: ['outcome'],
+      registers: [registry],
+    }),
+    notificationsDelivered: new Counter({
+      name: 'jingle_notifications_delivered_total',
+      help: 'Saved-user online notifications published to a watcher',
+      registers: [registry],
+    }),
+    notificationsSkipped: new Counter({
+      name: 'jingle_notifications_skipped_total',
+      help: 'Notifications not sent, by reason (duplicates suppressed, not eligible, ...)',
+      labelNames: ['reason'],
+      registers: [registry],
+    }),
+    busDeliveries: new Counter({
+      name: 'jingle_bus_deliveries_total',
+      help: 'Deliveries received from the event bus by a gateway',
+      labelNames: ['kind'],
       registers: [registry],
     }),
   };

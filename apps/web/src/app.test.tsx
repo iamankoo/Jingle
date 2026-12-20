@@ -27,7 +27,7 @@ describe('age gate (2.2)', () => {
     renderApp();
     expect(await screen.findByText(/self-declaration/i)).toBeInTheDocument();
     expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
-    expect(screen.queryByText(/people online/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/(people|person) online/)).not.toBeInTheDocument();
     expect(screen.queryByText(/verified/i)).not.toBeInTheDocument();
   });
 
@@ -38,7 +38,7 @@ describe('age gate (2.2)', () => {
     expect(screen.getByRole('heading', { name: /cannot use Jingle Mingle/ })).toBeInTheDocument();
     expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Find People/ })).not.toBeInTheDocument();
-    expect(screen.queryByText(/people online/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/(people|person) online/)).not.toBeInTheDocument();
   });
 
   it('declaring 18+ shows the homepage', async () => {
@@ -351,6 +351,32 @@ describe('account, social, settings (2.7)', () => {
     services.mock.scenario.update((s) => ({ ...s, list: 'error' }));
     await u.click(screen.getByRole('link', { name: 'Requests' }));
     expect(await screen.findByText('We could not load this list')).toBeInTheDocument();
+  });
+
+  it('saved and blocked lists change through the service: remove, per-entry notification, unblock', async () => {
+    const u = user();
+    renderApp({ path: '/login' });
+    await loginAs(u);
+    await u.click(screen.getByRole('link', { name: 'Saved' }));
+    await screen.findByText('Maya');
+    await u.click(screen.getByRole('button', { name: 'Notify me when Maya is online' }));
+    expect(await screen.findAllByText('Notifications on')).toHaveLength(1);
+    await u.click(screen.getByRole('button', { name: 'Remove Maya from saved' }));
+    await waitFor(() => expect(screen.queryByText('Maya')).not.toBeInTheDocument());
+    await u.click(screen.getByRole('link', { name: 'Blocked' }));
+    await u.click(await screen.findByRole('button', { name: 'Unblock Spammer42' }));
+    expect(await screen.findByText('You have not blocked anyone')).toBeInTheDocument();
+  });
+
+  it('settings: a new account is Invisible and notifications are off until chosen (OD-14, OD-15)', async () => {
+    const u = user();
+    renderApp({ path: '/login' });
+    await loginAs(u);
+    await u.click(screen.getByRole('link', { name: 'Settings' }));
+    expect(await screen.findByRole('switch', { name: /Appear online/ })).not.toBeChecked();
+    expect(screen.getByRole('switch', { name: /Saved user comes online/ })).not.toBeChecked();
+    await u.click(screen.getByRole('switch', { name: /Appear online/ }));
+    expect(screen.getByRole('switch', { name: /Appear online/ })).toBeChecked();
   });
 
   it('account deletion then restoration needs the current password', async () => {

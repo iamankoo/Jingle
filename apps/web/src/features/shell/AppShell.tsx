@@ -4,6 +4,7 @@ import { Logo } from '../../components/Logo';
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../components/ui/cn';
 import { usernameOf, useAppState } from '../../state/appState';
+import { useProfileSync } from '../../state/useProfileSync';
 import { useSessionActions } from '../../state/useSession';
 import { ToastRegion } from './ToastRegion';
 
@@ -32,6 +33,7 @@ export function AppShell() {
   const identity = useAppState((s) => s.identity);
   const username = usernameOf(identity);
   const { logout } = useSessionActions();
+  useProfileSync();
   const [menuOpen, setMenuOpen] = useState(false);
   const location = useLocation();
   const main = useRef<HTMLElement>(null);

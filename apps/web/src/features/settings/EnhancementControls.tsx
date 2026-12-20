@@ -1,4 +1,5 @@
 import * as Switch from '@radix-ui/react-switch';
+import { USES_MOCK_SERVICES } from '../../config';
 import type { EnhancementSettings } from '../../domain/types';
 import { useAppState } from '../../state/appState';
 import { useServices } from '../../services/context';
@@ -101,7 +102,9 @@ export function EnhancementControls() {
           className="accent-brand-600"
         />
       </div>
-      <p className="text-sm text-muted">Prototype: these settings do not change any video yet.</p>
+      {USES_MOCK_SERVICES ? (
+        <p className="text-sm text-muted">Prototype: these settings do not change any video yet.</p>
+      ) : null}
     </div>
   );
 }

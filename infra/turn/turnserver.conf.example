@@ -1,0 +1,42 @@
+# Jingle Mingle: the launch TURN service (OD-30; owner 2026-12-20). An EXAMPLE: nothing is provisioned (OD-31).
+#
+# A host of its own, serving TURN over TLS on port 443. Launch is relay-only (OD-08), so every call's media passes
+# through here. The application is given:
+#   TURN_URLS=turns:turn.example.org:443?transport=tcp
+# The shared secret is NOT in this file: start coturn with
+#   turnserver -c turnserver.conf --static-auth-secret="$(cat /run/secrets/turn_shared_secret)"
+# Binding port 443 needs CAP_NET_BIND_SERVICE.
+
+realm=turn.example.org
+use-auth-secret
+fingerprint
+
+tls-listening-port=443
+cert=/etc/turn/fullchain.pem
+pkey=/etc/turn/privkey.pem
+no-tlsv1
+no-tlsv1_1
+no-udp
+no-tcp
+no-dtls
+
+# This host's address. Behind NAT add: external-ip=PUBLIC_IP/PRIVATE_IP
+listening-ip=HOST_IP
+relay-ip=HOST_IP
+min-port=49160
+max-port=65535
+
+no-cli
+no-multicast-peers
+# Both sides of a relay-only call are relayed by this server, so its own address must be an allowed peer.
+allowed-peer-ip=HOST_IP
+# The relay must not reach into private networks.
+denied-peer-ip=0.0.0.0-0.255.255.255
+denied-peer-ip=10.0.0.0-10.255.255.255
+denied-peer-ip=100.64.0.0-100.127.255.255
+denied-peer-ip=127.0.0.0-127.255.255.255
+denied-peer-ip=169.254.0.0-169.254.255.255
+denied-peer-ip=172.16.0.0-172.31.255.255
+denied-peer-ip=192.168.0.0-192.168.255.255
+
+max-allocate-lifetime=600

@@ -21,7 +21,13 @@ export type IdentityErrorCode =
   /** CSRF token missing or wrong. */
   | 'csrf'
   /** A dependency is down or ARIL allocation is temporarily unavailable. Retryable. */
-  | 'unavailable';
+  | 'unavailable'
+  /** The account has an active suspension or ban (Safety Policy, Phase 4). Login is refused. */
+  | 'account_restricted'
+  /** A registered, active account is required (guests and accounts pending deletion are refused). */
+  | 'registered_only'
+  /** The account is pending deletion: only restoration and logout are offered. */
+  | 'deletion_pending';
 
 export type FieldReason = string;
 
