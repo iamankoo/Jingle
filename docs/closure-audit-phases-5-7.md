@@ -9,7 +9,8 @@ Status words: **Verified** (the behaviour is implemented and a test that ran tod
 follows the decision), **Not verified here** (cannot be shown in this environment; what is needed is named), **Deferred by
 plan** (the roadmap itself assigns it to a later phase).
 
-Sections 2, 3 and 5 record 2026-12-17; sections 8 and 9 supersede them where they differ.
+Sections 2, 3 and 5 record 2026-12-17; later sections supersede earlier ones where they differ. **Phases 1 to 7 were formally
+closed by owner approval on 2026-12-20: section 12.**
 
 ## 1. Defects and gaps found by the audit
 
@@ -289,7 +290,7 @@ Firefox and WebKit 37 passed and 1 skipped each; forced relay with TURN stopped 
 5 skipped; mock Chromium 23/23 (Firefox and WebKit mock runs, 23/23 each, predate B2's fix). Skips are the opt-in
 benchmark and the specs that need the other media path. These results are from the Codespace; they are not a GitHub Actions result.
 
-## 10. Android device session and outbox retention (2026-12-19 and 20, on top of `61e5bf5`, not committed)
+## 10. Android device session and outbox retention (2026-12-19 and 20, on top of `61e5bf5`; committed later as `1da5ca7`)
 
 Where this section differs from section 9, it applies.
 
@@ -417,3 +418,28 @@ existing layout test rejected it.
 
 Not run on the phone: connection loss and network switching (the app and media reach the phone over USB), permission
 revoked in a call, camera held by another app, chat during an outage, canvas loss, iPhone, tablet, Windows.
+
+## 12. Formal closure of Phases 1 to 7 (2026-12-20)
+
+The owner approved merging pull request 1 and closing Phases 1 to 7. Checked before the merge: head `1da5ca7`, all four
+CI checks green, no conflicts, no reviews or unresolved threads. Merged with a merge commit (`4938a66`, 15 commits kept);
+the tree of `main` at that commit is identical to the tree of `1da5ca7`.
+
+Phases 1 to 4 were already complete. Phases 5 to 7 are **closed by owner approval, not by meeting every criterion**
+(`Phases.md` section 4.3, rule 6). Closure does not mean ready for production or for release.
+
+**Carried forward, unverified:**
+
+- Devices: network loss and Wi-Fi/mobile switching, permission revoked in a call, camera held by another app, device
+  unplug, chat during an outage, canvas loss on hardware, enhancement under heavy load; iPhone, tablet, Windows and
+  Safari.
+- Cross-device and enhancement frame-budget items of sections 2, 3 and 5; the root cause of the Phase 5 toast test
+  failure is unconfirmed.
+
+**Carried forward, production readiness (not ready):**
+
+- Production hosting is not approved (OD-31).
+- A real TURN server with a trusted certificate; no browser has used TURN over TLS; real NAT traversal and throughput.
+- Deployment assets, production secrets, the production Valkey ACL, backups and a restore test, log collection, alerting.
+- Capacity on the target host (Phase 9); entry-proxy drain integration (Phase 9).
+- Launch parameters that are still provisional (D8); dead outbox events are deleted after 7 days with no replay tool.

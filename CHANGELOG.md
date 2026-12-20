@@ -4,7 +4,11 @@ All notable changes to Jingle Mingle. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
-### Owner decisions of 2026-12-20 (not committed)
+### Phases 1 to 7 closed (2026-12-20)
+
+- Pull request 1 merged into `main` (`4938a66`). The owner formally closed Phases 1 to 7; open items are in the closure audit, section 12. Entries below that say "not yet on `main`" describe the state when they were written.
+
+### Owner decisions of 2026-12-20
 
 - A backgrounded participant shows to the partner as "Video paused" until they return.
 - Camera off closes the camera and reopens it when switched on, with no renegotiation. The call-ended screen releases camera and microphone at once.

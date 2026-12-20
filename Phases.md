@@ -100,13 +100,15 @@ Additional standing rules inherited from the architecture:
 | 1 | Project Foundation and Infrastructure | **Completed** (2026-12-11) | Gates G0–G3 (all approved) | 100% | Verified (CI) |
 | 2 | Frontend Foundation and User Interface | **Completed** (2026-12-12) | 1 | 100% | Verified (CI) |
 | 3 | Authentication, Guest Sessions and ARIL Identity | **Completed** (2026-12-13) | 1, 2 | 100% | Verified (CI) |
-| 4 | User Profiles, Preferences, Social Graph and Account Lifecycle | **Completed** (2026-12-16; closed by the owner 2026-12-17) | 3 | 100% | Codespace; later passed in CI on pull request 1 (not yet on `main`) |
-| 5 | Real-Time Infrastructure, Presence and Notifications | **Implemented, closure pending** | 3, 4 | Remaining work listed in the closure audit | Codespace and CI on pull request 1 |
-| 6 | Matchmaking Engine, Call Reservation and Connection Requests | **Implemented, closure pending** | 4, 5 | Remaining work listed in the closure audit | Codespace and CI on pull request 1 |
-| 7 | WebRTC Video Calling, Camera Enhancements, Live Chat and Recent Users | **Implemented, closure pending** | 6 | Remaining work listed in the closure audit | Codespace and CI on pull request 1; partial validation on one Android phone |
+| 4 | User Profiles, Preferences, Social Graph and Account Lifecycle | **Completed** (2026-12-16; closed by the owner 2026-12-17) | 3 | 100% | Codespace; later passed in CI; merged to `main` 2026-12-20 |
+| 5 | Real-Time Infrastructure, Presence and Notifications | **Closed by owner approval** (2026-12-20), with exceptions | 3, 4 | Accepted with open items (closure audit, section 12) | Codespace and CI; partial validation on one Android phone |
+| 6 | Matchmaking Engine, Call Reservation and Connection Requests | **Closed by owner approval** (2026-12-20), with exceptions | 4, 5 | Accepted with open items (closure audit, section 12) | Codespace and CI; partial validation on one Android phone |
+| 7 | WebRTC Video Calling, Camera Enhancements, Live Chat and Recent Users | **Closed by owner approval** (2026-12-20), with exceptions | 6 | Accepted with open items (closure audit, section 12) | Codespace and CI; partial validation on one Android phone |
 | 8 | Safety, Moderation and Administration | Not Started | 4, 5, 6, 7 | 0% | Not Verified |
 | 9 | Integration, Data Lifecycle, Security and Comprehensive Testing | Not Started | 1–8 | 0% | Not Verified |
 | 10 | Production Deployment and Launch | Not Started | 9 | 0% | Not Verified |
+
+**Phases 1 to 7 were formally closed by the owner on 2026-12-20**, when pull request 1 was merged into `main` (merge commit `4938a66`). For Phases 5 to 7 this is an owner-approved exception to section 4.3, rule 6: unticked tasks and criteria stay unticked, and nothing untested is recorded as verified. Open items: [closure audit](docs/closure-audit-phases-5-7.md), section 12. Phase 8 is not started.
 
 Phase order and dependencies:
 
@@ -865,7 +867,7 @@ Evidence: integration 170 of 170 and real-backend Playwright 13 of 13 (three run
 
 ## Phase 5 — Real-Time Infrastructure, Presence and Notifications
 
-**Status:** Implemented, **closure pending**. Closure steps 2 to 7 are built and committed on pull request 1; steps 8 to 10 (reliability, browser checks, final audit) are recorded in [docs/closure-audit-phases-5-7.md](docs/closure-audit-phases-5-7.md), section 9. Still open: physical-device validation, the production TURN and IP-exposure decisions, the owner's review and merge, and CI on `main`. · **Started:** 2026-12-17 · **Completed:** —
+**Status:** **Closed by owner approval (2026-12-20)**, with exceptions to section 4.3, rule 6. Merged into `main` in pull request 1 (`4938a66`). Evidence and open items: [docs/closure-audit-phases-5-7.md](docs/closure-audit-phases-5-7.md), sections 9 to 12. Unticked items below remain unverified. · **Started:** 2026-12-17 · **Closed:** 2026-12-20
 
 ### A. Phase overview
 
@@ -998,7 +1000,7 @@ Evidence (Codespace `jingle-phase4`, 2026-12-17, real PostgreSQL 16 and Valkey):
 
 ## Phase 6 — Matchmaking Engine, Call Reservation and Connection Requests
 
-**Status:** Implemented, **closure pending**. Closure steps 2 to 7 are built and committed on pull request 1; steps 8 to 10 (reliability, browser checks, final audit) are recorded in [docs/closure-audit-phases-5-7.md](docs/closure-audit-phases-5-7.md), section 9. Still open: physical-device validation, the production TURN and IP-exposure decisions, the owner's review and merge, and CI on `main`. · **Started:** 2026-12-17 · **Completed:** —
+**Status:** **Closed by owner approval (2026-12-20)**, with exceptions to section 4.3, rule 6. Merged into `main` in pull request 1 (`4938a66`). Evidence and open items: [docs/closure-audit-phases-5-7.md](docs/closure-audit-phases-5-7.md), sections 9 to 12. Unticked items below remain unverified. · **Started:** 2026-12-17 · **Closed:** 2026-12-20
 
 ### A. Phase overview
 
@@ -1129,7 +1131,7 @@ Call Orchestrator core; Matchmaking module and workers; Connection Requests modu
 
 ## Phase 7 — WebRTC Video Calling, Camera Enhancements, Live Chat and Recent Users
 
-**Status:** Implemented, **closure pending**. Closure steps 2 to 7 are built and committed on pull request 1; steps 8 to 10 (reliability, browser checks, final audit) are recorded in [docs/closure-audit-phases-5-7.md](docs/closure-audit-phases-5-7.md), section 9. Still open: physical-device validation, the production TURN and IP-exposure decisions, the owner's review and merge, and CI on `main`. · **Started:** 2026-12-17 · **Completed:** —
+**Status:** **Closed by owner approval (2026-12-20)**, with exceptions to section 4.3, rule 6. Merged into `main` in pull request 1 (`4938a66`). Evidence and open items: [docs/closure-audit-phases-5-7.md](docs/closure-audit-phases-5-7.md), sections 9 to 12. Unticked items below remain unverified. · **Started:** 2026-12-17 · **Closed:** 2026-12-20
 
 ### A. Phase overview
 
