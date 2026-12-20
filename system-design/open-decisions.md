@@ -169,6 +169,7 @@ See [Phases.md](../Phases.md) for the current implementation status.
   - (c) A user-selectable privacy mode.
   - (d) Relay only for guests or for flagged sessions.
 - **Impact:** privacy, doxxing and harassment risk, and TURN capacity and cost (relay share could approach 100%). The requirement "peer-to-peer first" is kept as finalized. This item decides whether a privacy exception is added.
+- **Decided by the owner (2026-12-20):** **relay-only at launch.** All call media goes through TURN, so partners do not learn each other's addresses. The TURN service still sees them. TURN bandwidth then carries every call, and no call connects while TURN is down.
 - **Affects:** [webrtc-and-media.md](webrtc-and-media.md), [security.md](security.md), [deployment-and-scalability.md](deployment-and-scalability.md).
 
 #### OD-23 — Camera enhancement techniques, device tiers and defaults
@@ -309,7 +310,9 @@ See [Phases.md](../Phases.md) for the current implementation status.
 
 #### OD-20 — Retention periods per data class
 
+- **Interim value (not an owner decision):** delivered outbox events are deleted after 7 days (`OUTBOX_RETENTION_S`, DBD-46). Their payloads hold internal user ids, including those of accounts purged since. Dead events keep those ids until they are resolved. The period and a rule for dead events need the owner's decision.
 - **Question:** How long are reports, moderation actions, audit logs, operational logs, security logs, password-reset records (none exist while AD-25 disables email-based reset), expired sessions, analytics events and connection-request history kept?
+- **Decided by the owner (2026-12-20), outbox only:** delivered **and dead** events are kept seven days, then deleted automatically in bounded batches. Pending events are never deleted. This replaces the interim value above. Deleting a dead event gives up its effect for good and releases later events of the same aggregate. All other data classes stay open.
 - **Affects:** [data-lifecycle.md](data-lifecycle.md).
 
 #### OD-21 — Password policy and the unverified-email risk
@@ -383,6 +386,7 @@ See [Phases.md](../Phases.md) for the current implementation status.
 - **Note (2026-12-11):** the revised [../techstack.md](../techstack.md) proposal (section 3.2) starts public deployment on one VPS, with TURN preferably on a separate host. That is a single point of failure, and it does not meet the launch shape in [deployment-and-scalability.md](deployment-and-scalability.md) §10 and §11.1: at least two instances per runtime role across failure domains, a durable-store replica, and a highly available ephemeral store. Before launch the owner must either provision that shape or explicitly accept the reduced availability, together with OD-27 (targets). The architecture requirements are unchanged until then.
 - **Note (2026-12-11, EdgeFlow):** adopting one EdgeFlow instance (AD-26) does not change this item. One EdgeFlow instance is an additional single point of failure for HTTP API traffic, and several EdgeFlow processes on one host would not give host-level availability ([../edgeflow-integration-assessment.md](../edgeflow-integration-assessment.md) §5.4). This stays **open**.
 - **Note (2026-12-11, G2 approval):** the owner approved a zero-cost-first deployment on free tiers and usage-based services, with no mandatory paid VPS. The single-VPS proposal above is superseded. The availability question remains: free-tier services are typically single-instance and may sleep or be limited [verify, OD-41]. This stays **open**.
+- **Decided by the owner (2026-12-20), TURN only:** TURN runs on a **separate host** and offers **TLS on port 443**. Nothing is provisioned. Region, instance count and environments stay open.
 - **Affects:** [deployment-and-scalability.md](deployment-and-scalability.md).
 
 #### OD-31 — Technology stack selection
@@ -403,6 +407,7 @@ See [Phases.md](../Phases.md) for the current implementation status.
   The stack was fully reconciled against AD-01 … AD-26 and OD-01 … OD-38 on 2026-12-11. The initial release has no email provider (AD-25). This item remains open until the owner approves that document. Selection criteria implied by the architecture are listed in [deployment-and-scalability.md](deployment-and-scalability.md).
 - **Owner direction (2026-12-11):** EdgeFlow is adopted from the initial launch as the HTTP API gateway ([../techstack.md](../techstack.md) §5A; AD-26). This settles one component's direction only. OD-31 stays **open** until the owner approves the whole stack at G2.
 - **Decided by the owner (G2 approval, 2026-12-11).** The approved stack is recorded at the top of [../techstack.md](../techstack.md): TypeScript; React + Vite; Tailwind CSS, Radix UI and selected shadcn/ui; Node.js + Fastify (HTTP API); Node.js + `ws` (Realtime Gateway); Background Workers in the same codebase; EdgeFlow; PostgreSQL and Valkey; in-house authentication; native WebRTC with STUN and TURN; Caddy; file-based secrets; Prometheus and Alertmanager; zero-cost-first hosting. Hosting providers remain to be verified and chosen (OD-41).
+- **Owner (2026-12-20):** **production hosting is not approved.** No production infrastructure may be provisioned or exposed.
 - **Affects:** all documents.
 
 #### OD-35 — Entry proxy: Caddy or Nginx
@@ -418,6 +423,7 @@ See [Phases.md](../Phases.md) for the current implementation status.
   
   The Caddy and Nginx facts listed here were not verified against current documentation ([../edgeflow-integration-assessment.md](../edgeflow-integration-assessment.md) §10, U-1).
 - **Status:** **decided by the owner (G2 approval, 2026-12-11): Caddy** is the entry reverse proxy (automatic HTTPS, static files, HTTP API routed to EdgeFlow, WebSocket routed directly to the Realtime Gateway). The Caddy facts above (per-source limiting, reload behaviour) still need verification during implementation.
+- **Confirmed by the owner (2026-12-20):** Caddy does entry routing: HTTP API through EdgeFlow; WebSocket straight to the Realtime Gateway, bypassing EdgeFlow; media, STUN and TURN never through EdgeFlow. EdgeFlow itself is not modified.
 - **Affects:** [deployment-and-scalability.md](deployment-and-scalability.md), [security.md](security.md), [realtime-communication.md](realtime-communication.md).
 
 #### OD-36 — Trusted-proxy client identification in EdgeFlow

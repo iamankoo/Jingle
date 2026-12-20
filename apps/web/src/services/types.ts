@@ -13,6 +13,7 @@ import type {
   NetworkQuality,
   Preferences,
   SessionInfo,
+  RecentUser,
   UserRef,
   Visibility,
 } from '../domain/types';
@@ -157,7 +158,7 @@ export interface StreamHandle {
 export type MediaPermission = 'unknown' | 'granted' | 'denied';
 export type CameraFacing = 'front' | 'back';
 /** Why the camera or microphone could not be opened: refused, not present, in use or broken, or something else. */
-export type MediaProblem = 'denied' | 'missing' | 'busy' | 'failed';
+export type MediaProblem = 'denied' | 'dismissed' | 'missing' | 'busy' | 'failed';
 
 export interface MediaPipeline {
   readonly permission: Observable<MediaPermission>;
@@ -197,6 +198,8 @@ export interface IceConfig {
 export interface PeerMediaState {
   readonly cameraOn: boolean;
   readonly micOn: boolean;
+  /** Their camera is on but their page is in the background, so no live picture arrives. */
+  readonly videoPaused?: boolean;
 }
 
 export interface PeerConnectionManager {
@@ -249,8 +252,8 @@ export interface ChatService {
 }
 
 export interface RecentUsersStore {
-  readonly users: Observable<readonly UserRef[]>;
-  add(user: UserRef): void;
+  readonly users: Observable<readonly RecentUser[]>;
+  add(user: RecentUser): void;
   /** Clearing recent users never touches saved users. */
   clear(): void;
 }

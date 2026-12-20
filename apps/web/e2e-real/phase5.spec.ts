@@ -152,11 +152,13 @@ test('restarting EdgeFlow does not close the WebSocket (the signaling path does 
   page,
 }) => {
   const EDGEFLOW = process.env['JINGLE_EDGEFLOW_CONTAINER'] ?? 'jingle-local-edgeflow-1';
-  const opened = page.waitForEvent('websocket');
+  // Listening starts as the socket appears: `session.ready` can arrive before an awaited event returns.
+  const opened = new Promise<{ ws: WebSocket; seen: string[] }>((resolve) =>
+    page.once('websocket', (ws) => resolve({ ws, seen: frames(ws) })),
+  );
   await page.goto('/');
   await page.getByRole('button', { name: 'I am 18 or older' }).click();
-  const ws = await opened;
-  const seen = frames(ws);
+  const { ws, seen } = await opened;
   await expect.poll(() => seen.some((f) => f.includes('session.ready'))).toBe(true);
 
   execFileSync('docker', ['restart', EDGEFLOW], { stdio: 'pipe' }); // the local development container, not production

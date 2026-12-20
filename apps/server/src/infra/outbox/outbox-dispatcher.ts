@@ -213,6 +213,7 @@ export class OutboxDispatcher {
               last_error = $4,
               status = CASE WHEN $5::boolean THEN 'dead' ELSE 'pending' END,
               next_attempt_at = now() + make_interval(secs => $6::double precision / 1000),
+              dead_at = CASE WHEN $5::boolean THEN now() END,
               claimed_by = NULL, claimed_until = NULL
         WHERE event_id = $1 AND status = 'pending' AND claimed_by = $2`,
       [event.eventId, this.settings.instanceId, attempts, cls, dead, delayMs],
@@ -222,6 +223,52 @@ export class OutboxDispatcher {
       // Alertmanager rule: any dead event alerts (postgresql-schema.md §8.1).
       this.deps.logger.error({ eventId: event.eventId, eventType: event.eventType, attempts }, 'outbox event is dead');
     }
+  }
+
+  /**
+   * Retention (postgresql-schema.md §3): dispatched events, with their `consumed_events` rows (cascade), are deleted once
+   * older than the period. Pending events are never touched. One call deletes at most `batchSize × maxBatches` rows (the
+   * next sweep takes the rest), and several workers may run it at once.
+   */
+  async purgeDispatched(retentionSeconds: number, batchSize = 1_000, maxBatches = 100): Promise<number> {
+    return (await this.purge('dispatched', 'dispatched_at', retentionSeconds, batchSize, maxBatches)).length;
+  }
+
+  /**
+   * The same for dead events, counted from the day they died (owner decision 2026-12-20). Their effect is given up for
+   * good, and later events of the same aggregate are no longer held back. Returns how many of each type went: the type
+   * names an action, never a person.
+   */
+  async purgeDead(retentionSeconds: number, batchSize = 1_000, maxBatches = 100): Promise<Record<string, number>> {
+    const counts: Record<string, number> = {};
+    for (const type of await this.purge('dead', 'dead_at', retentionSeconds, batchSize, maxBatches)) {
+      counts[type] = (counts[type] ?? 0) + 1;
+    }
+    return counts;
+  }
+
+  /** `status` and `column` are the two fixed pairs above, never input. */
+  private async purge(
+    status: 'dispatched' | 'dead',
+    column: 'dispatched_at' | 'dead_at',
+    retentionSeconds: number,
+    batchSize: number,
+    maxBatches: number,
+  ): Promise<string[]> {
+    const types: string[] = [];
+    for (let batch = 0; batch < maxBatches; batch += 1) {
+      const { rows } = await this.deps.store.query<{ event_type: string }>(
+        `DELETE FROM platform.outbox_events WHERE event_id IN (
+           SELECT event_id FROM platform.outbox_events
+            WHERE status = '${status}' AND ${column} < now() - make_interval(secs => $1::double precision)
+            ORDER BY ${column} LIMIT $2 FOR UPDATE SKIP LOCKED)
+         RETURNING event_type`,
+        [retentionSeconds, batchSize],
+      );
+      types.push(...rows.map((r) => r.event_type));
+      if (rows.length < batchSize) break;
+    }
+    return types;
   }
 
   /** Updates the backlog gauges. */

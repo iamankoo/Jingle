@@ -743,6 +743,41 @@ describe('7.10 Recent Users references', () => {
     await m.b.c.waitFor('call.active');
   };
 
+  it('relays a paused video to the peer, and its return', async () => {
+    const m = await matched();
+    m.a.c.send('call.media_state', { callId: m.callId, cameraOn: true, micOn: true, videoPaused: true });
+    const paused = await m.b.c.waitFor('call.peer_media_state');
+    expect(paused.data).toEqual({ callId: m.callId, cameraOn: true, micOn: true, videoPaused: true });
+    m.a.c.events.length = 0;
+    m.b.c.events.length = 0;
+    m.a.c.send('call.media_state', { callId: m.callId, cameraOn: true, micOn: true });
+    const resumed = await m.b.c.waitFor('call.peer_media_state');
+    expect(resumed.data).toEqual({ callId: m.callId, cameraOn: true, micOn: true });
+    expect(m.a.c.count('call.peer_media_state')).toBe(0);
+  });
+
+  it('marks a recent entry saveable only when the partner is registered', async () => {
+    const member = await online();
+    const guest = await Browser.guest();
+    await goOnline(guest);
+    const visitor = { b: guest, c: await ready(primary, guest) };
+    keepAlive(visitor.c);
+    await enqueue(member.b);
+    await enqueue(visitor.b);
+    expect(await passUntil()).toBe(1);
+    const callId = (await member.c.waitFor('match.found')).data!['callId'] as string;
+    await visitor.c.waitFor('match.found');
+    member.c.send('call.connected', { callId });
+    visitor.c.send('call.connected', { callId });
+    await member.c.waitFor('call.active');
+    await visitor.c.waitFor('call.active');
+    member.c.send('call.end');
+    const seenByMember = (await member.c.waitFor('call.ended')).data!['recent'] as Record<string, unknown>;
+    const seenByGuest = (await visitor.c.waitFor('call.ended')).data!['recent'] as Record<string, unknown>;
+    expect(seenByMember['saveable']).toBe(false);
+    expect(seenByGuest['saveable']).toBe(true);
+  });
+
   it('a call that reached ACTIVE yields a viewer-bound recent entry for each side', async () => {
     const m = await matched();
     await activate(m);

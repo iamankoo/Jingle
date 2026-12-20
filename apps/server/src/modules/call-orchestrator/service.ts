@@ -160,6 +160,12 @@ export function createCallOrchestrator(deps: CallDeps) {
     return names;
   }
 
+  /** Which of these can be saved: registered identities. A failed lookup offers no Save rather than a failing one. */
+  async function registeredOf(ids: readonly number[]): Promise<Set<number>> {
+    const facts = await identityFacts(durable, [...ids]).catch(() => null);
+    return new Set(ids.filter((id) => facts?.get(id)?.kind === 'registered'));
+  }
+
   /** The `match.found` payload of one participant (also what a reconnecting client is given again). */
   const foundData = (matchId: string, offerer: boolean, peerName: string, ref: string): Record<string, unknown> => ({
     callId: matchId,
@@ -369,6 +375,7 @@ export function createCallOrchestrator(deps: CallDeps) {
       const names = wantsRecent
         ? await usernamesOf([ended.low, ended.high]).catch(() => new Map<number, string>())
         : null;
+      const saveable = wantsRecent ? await registeredOf([ended.low, ended.high]) : new Set<number>();
       for (const [id, peer] of [
         [ended.low, ended.high],
         [ended.high, ended.low],
@@ -387,7 +394,7 @@ export function createCallOrchestrator(deps: CallDeps) {
               ttlMs: RECENT_TTL_MS,
               page: ended.pages.get(id) ?? undefined,
             });
-            data['recent'] = { ref, username: peerName };
+            data['recent'] = { ref, username: peerName, saveable: saveable.has(peer) };
             recentRef = ref;
           } catch (error) {
             logger.warn({ error: error instanceof Error ? error.name : 'unknown' }, 'recent entry not issued');
@@ -431,7 +438,9 @@ export function createCallOrchestrator(deps: CallDeps) {
       return {
         callId,
         reason: kept.reason,
-        ...(kept.ref && name ? { recent: { ref: kept.ref, username: name } } : {}),
+        ...(kept.ref && name && kept.peer !== undefined
+          ? { recent: { ref: kept.ref, username: name, saveable: (await registeredOf([kept.peer])).has(kept.peer) } }
+          : {}),
       };
     },
 
@@ -620,7 +629,7 @@ export function createCallOrchestrator(deps: CallDeps) {
     async relayMediaState(
       userId: number,
       callId: string,
-      state: { cameraOn: boolean; micOn: boolean },
+      state: { cameraOn: boolean; micOn: boolean; videoPaused?: boolean },
     ): Promise<boolean> {
       const me = await service.participantOf(userId, callId);
       if (me === null) return false;

@@ -35,7 +35,7 @@ flowchart LR
 
 | Component | Responsibility |
 |---|---|
-| Frame source | Pulls frames from the camera track at the target resolution and frame rate |
+| Frame source | Pulls frames from the camera track at the target resolution and frame rate (640×360 requested at 30 fps; the tiers bound the longer side, so portrait and landscape cost the same) |
 | Analysis stage | Computes exposure statistics and a white-point estimate per frame (or every N frames). Optionally finds face regions with an **on-device** method (OD-23). |
 | Lighting correction | Adjusts exposure and gamma, applies a tone curve for under- and over-exposure, and white-balance gain. Changes are smoothed over time to avoid flicker. |
 | Skin smoothing | Edge-preserving smoothing. Restricted to face and skin regions when face-aware processing is available, otherwise applied gently to the whole frame. |
@@ -95,7 +95,8 @@ Not applicable to processing. Preferences follow the profile rules.
 | GPU context lost | Rebuild the pipeline; meanwhile drop to tier 1 or 0 without stopping the outgoing track. |
 | Processing too slow | The Adaptive Controller steps down a tier. |
 | Pipeline error | Fall back to tier 0 (passthrough) so the call continues. |
-| Camera switch | The new capture feeds the same pipeline, and the sender track is replaced. |
+| Camera switch | The new capture feeds the same pipeline; the sender keeps the processed track. |
+| Camera off | The capture is stopped and the canvas blanked; switching on opens a new capture into the same pipeline. |
 
 ## 11. Scalability Considerations
 

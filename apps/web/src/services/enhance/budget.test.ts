@@ -35,7 +35,7 @@ describe('enhancement frame cost per tier', () => {
     () => {
       const rows: Record<string, string | number>[] = [];
       for (const tier of [3, 2, 1] as Tier[]) {
-        const w = TIER_SETTINGS[tier].width;
+        const w = TIER_SETTINGS[tier].longEdge;
         const h = Math.round((w * 9) / 16);
         const params: EnhanceParams = {
           strength: 1,

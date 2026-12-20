@@ -22,7 +22,7 @@ export function OnlineCounter() {
         <span>Online count unavailable</span>
       ) : (
         <span>
-          <span data-testid="online-count">{count}</span> people online
+          <span data-testid="online-count">{count}</span> {count === 1 ? 'person' : 'people'} online
         </span>
       )}
       {placeholder ? <span className="text-sm font-normal text-ink-soft">(development placeholder)</span> : null}

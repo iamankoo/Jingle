@@ -276,7 +276,7 @@ backgrounding and enhancement performance are unverified on hardware. Procedure:
 
 - `features.md` and `SOURCE_OF_TRUTH.md`, named as audit sources, do not exist in the repository or its history. The audit used `Phases.md`, `architecture.md`, `system-design/` and this file.
 - Corrected: stale status text in `Phases.md`, `webrtc-and-media.md`, `matchmaking.md`; `valkey-design.md` now says the designed call-key `SCAN` sweep was not built.
-- **Open, not a Phase 5 to 7 requirement:** processed rows in `platform.outbox_events` are never deleted and hold internal user ids, including after account purge. Retention sweeps are Phase 9 (DBD-76).
+- **Open on 2026-12-18, addressed in section 10:** processed rows in `platform.outbox_events` were never deleted and held internal user ids, including after account purge.
 - **Deployment readiness: not ready.** Present: forward-only checksummed migrations (rollback means a backup restore or a new migration), `/livez`, `/readyz`, `/metrics` on an internal port, bounded graceful shutdown, gateway draining. Missing: entry proxy (Caddy, OD-35) configuration, application container images or manifests, hosting approval (OD-31), production secrets handling, TURN with TLS, backups and a restore test, log collection, alerting.
 - Release gates: physical-device validation, OD-08 and OD-30, review and merge of pull request 1, and then CI on `main`.
 
@@ -288,3 +288,132 @@ real-backend Chromium with network faults 37 passed and 1 skipped (TURN stopped)
 Firefox and WebKit 37 passed and 1 skipped each; forced relay with TURN stopped (Chromium, Phase 7 specs) 8 passed and
 5 skipped; mock Chromium 23/23 (Firefox and WebKit mock runs, 23/23 each, predate B2's fix). Skips are the opt-in
 benchmark and the specs that need the other media path. These results are from the Codespace; they are not a GitHub Actions result.
+
+## 10. Android device session and outbox retention (2026-12-19 and 20, on top of `61e5bf5`, not committed)
+
+Where this section differs from section 9, it applies.
+
+### 10.1 Device and access
+
+vivo V2129, Android 13 (patch 2024-10-01), arm64, 5.8 GB RAM, 720×1600 (CSS 384×741, pixel ratio 1.875), Chrome
+158.0.8127.107. The app ran in Codespace `jingle-phase4` and was reached privately: `adb reverse` from the phone to the
+Windows PC, then an authenticated `gh codespace ports forward`. Nothing was made public. The phone's page was
+`http://127.0.0.1:4173`, a secure context because it is loopback. Camera and microphone were the phone's real hardware.
+The phone was on mobile data only, and the app traffic went over USB, so this says nothing about real networks.
+
+### 10.2 Result
+
+Two sessions: 2026-12-19 (phone alone) and 2026-12-20 (phone plus a second participant in Playwright Chromium on the
+PC, synthetic camera and microphone there). Real two-way calls ran on the phone. Testing is still **partial**: see the
+cells in [device-test-plan.md](device-test-plan.md).
+
+| Check on 2026-12-20 | Observed |
+|---|---|
+| Same keyword | matched in 1.1 s |
+| Different keywords, same language | matched |
+| Four users: "cricket", "painting", none, "music" | all four in calls about 21 s after the first joined (mostly page setup); nobody needed relaxation |
+| English against French, no shared keyword | not matched at 20 s; `match.relaxed` at 45.0 s; matched at 49.1 s |
+| Rematch after a call | the same two were not paired again while waiting (cooldown) |
+| Camera off/on, microphone off/on, camera switch in a call | partner saw "Camera is off" and "Muted"; muted audio carried no energy; both switches kept the call. After camera on, video dipped for 1 to 2 s |
+| Chat | both directions; the sender saw "Sent" |
+| End Call | the partner saw "left the call"; capture stopped on leaving the call screen |
+| Home button for 10 s and 60 s | call stayed up; audio continued; **partner saw a frozen picture**; live again on return |
+| Register, Recent Users, reload, logout | registered on the phone; partner listed; reload cleared the list; logout returned to anonymous. Saving a guest partner is refused (guests cannot be saved) |
+| Path | direct over IPv6 between the phone on mobile data and the PC, round trip about 75 to 130 ms; the first sample used the relay |
+
+Not run on a device: connection loss, Wi-Fi and mobile switching, lock screen, permission revoke in a call, device busy,
+landscape, second tab, full screen and layouts, relay-only, a timed enhancement soak.
+
+### 10.3 Defects found on the phone and fixed
+
+| # | Finding | Fix and proof |
+|---|---|---|
+| C1 | **Switch camera did nothing:** the browser returned `NotReadableError` for the rear camera while the front one was held. | The current camera is released first; if the other cannot open, the previous one is taken again; if neither, the camera is shown as off. Unit tests; rechecked on the phone, alone and in a call. |
+| C2 | Closing Chrome's permission prompt showed "access is blocked", although permission was still undecided. | A separate "were not allowed" message. The regression showed Firefox also leaves the permission undecided after a refusal that is not remembered, so it says "closed or declined" and points to site settings (that wording not rechecked on the phone). |
+| C3 | "Prototype: mock data only" wording was shown with the real services. | Shown only with mock services. Unit test; rechecked on the phone. |
+| C4 | The home page read "1 people online". | Singular for one. Unit test; rechecked on the phone. |
+| C5 | **The phone sent 7 frames per second at 640×1138.** The tiers bounded the width, so a portrait camera cost 3.2 times the pixels of landscape, even at the lowest tier. | Tiers now bound the longer side (360×640 in portrait). Unit test; encode time fell from about 79 ms to 22 ms. |
+| C6 | Still about 9 frames per second: copying the 720×1280 capture into the canvas took about 78 ms per frame, enhancement on or off. | The camera is asked for 640×360, the most that is ever sent. **19.8 frames per second** with enhancement on, in a fresh call on the phone. |
+
+Resource reading during one call, not a soak: overall CPU about 54% of 8 cores, Chrome about 222 MB, battery 33.0 to
+35.6 °C while charging over USB.
+
+### 10.4 Outbox retention
+
+The Background Workers delete dispatched events older than `OUTBOX_RETENTION_S` (default 604800, range 3600 to
+7776000, startup validation), at start and then every 10 minutes, in batches that several workers can run at once.
+`consumed_events` rows cascade. Pending and dead events are never touched. Delivery order does not depend on the deleted
+rows (claims order by `event_id` from a sequence and look only at pending and dead events). Tested: age boundary, batch
+smaller than the backlog, two concurrent sweeps, pending and dead kept, configuration range.
+
+**Owner review:** 7 days is provisional (OD-20). Dead events keep internal user ids until resolved, and no resolution
+procedure or tool exists yet.
+
+### 10.5 Choices found on the device
+
+The frozen picture of a backgrounded phone, the camera left open on the ended screen and while off, and the failing Save
+for a guest were decided on 2026-12-20: section 11.
+
+### 10.6 Regression on these files
+
+Codespace `jingle-phase4`, 2026-12-20, on the final product code: `npm run ci` (unit and web 535 passed, 1 skipped);
+`npm audit` 0 vulnerabilities; gitleaks no leaks (history and working tree); integration 13 files, 304/304;
+real-backend Chromium with network faults 37 passed and 1 skipped, without 35 passed and 3 skipped; Firefox 37 passed
+and 1 skipped; WebKit 36 passed, 1 skipped and 1 failed; forced relay with TURN stopped 8 passed and 5 skipped; mock
+Chromium 23/23. The WebKit failure was a race in the EdgeFlow restart test (it could miss `session.ready`, 1 of 3
+repeats); the test now listens from the moment the socket appears, and passed 10 of 10 on WebKit. Load and recovery at 200, 500 and 1,000 users passed
+all checks earlier the same day; no server product code has changed since.
+
+## 11. Owner decisions of 2026-12-20
+
+| # | Decision | Implementation | Tests needed |
+|---|---|---|---|
+| 1 | A backgrounded participant shows as "Video paused" to the partner; cleared on return | `call.media_state` gains `videoPaused`; the client sends it when the page is hidden or shown; the gateway relays it | unit (client, tile), integration (relay), browser |
+| 2 | The call-ended screen releases camera and microphone at once | stop capture when the call is over; "Find someone new" asks again | unit, browser |
+| 3 | Camera off releases the camera; on reacquires it without renegotiation | stop the captured track; the processed track stays in the sender and is fed the new camera (the raw fallback uses `replaceTrack`) | unit, browser |
+| 4 | No Save button for a guest | the recent entry says whether it can be saved | integration, unit, browser |
+| 5 | Outbox: delivered and dead events kept 7 days; bounded cleanup; pending never deleted | `dead_at` column (migration 0013), bounded sweep, counts and event types only in logs | integration |
+| 6 | OD-08: relay-only at launch | staging and production refuse to start without `ICE_RELAY_ONLY=true` | config unit, forced-relay browser |
+| 7 | OD-30: separate TURN host, TLS on 443 | staging and production require a `turns:` address on 443 on a host of its own; example coturn configuration | config unit, TLS allocation on a local coturn |
+| 8 | OD-31: production hosting not approved | record only | none |
+| 9 | OD-35: Caddy routing | `infra/caddy/Caddyfile`; EdgeFlow unchanged | config unit, browser suites through a loopback Caddy |
+
+### 11.1 Results (Codespace `jingle-phase4`, 2026-12-20; no physical device)
+
+All nine decisions are recorded and implemented (8 is a record only). `npm run ci` (unit and web 558 passed, 1 skipped);
+`npm audit` 0 vulnerabilities; gitleaks no leaks (history and working tree); integration 308/308; real-backend Chromium
+with network faults 38 passed, 1 skipped, without 36 passed, 3 skipped; Firefox 38 passed, 1 skipped; WebKit 38 passed,
+1 skipped; forced relay with TURN stopped 9 passed, 5 skipped; mock Chromium 24/24 (all run again after the landscape fix);
+load and recovery at 200, 500 and 1,000 users all checks passed (no server code has changed since); real-backend Chromium through Caddy with the committed Caddyfile 36 passed, 3 skipped,
+listening on loopback only. TURN example: certificate verified on 443 (self-signed test certificate), a relay-to-relay
+allocation carried traffic, a wrong secret was refused.
+
+Defect found by these tests and fixed: with the camera released nothing was drawn on the canvas, so a partner joining a
+camera-off user received no video frames and their player never started.
+
+Changed existing assertions, because decision 3 changes the behaviour: two browser tests now expect one new camera
+request after switching the camera on again (still no new connection), and one unit test expects a new camera in the raw
+fallback. The migration list gained 13 and the production configuration fixture a TURN address.
+
+Limits: the browser suites reach TURN without TLS, because browsers reject a self-signed TURN certificate; TURN over TLS
+was exercised with coturn's own client only. "Video paused" was tested by simulating a hidden page. Sweeping dead events
+loses their effects for good, so someone must act on the dead-event alert within 7 days; no resolution tool exists.
+
+### 11.2 Phone run of the decisions (vivo V2129, 2026-12-20, relay-only through Caddy, over USB)
+
+Camera off: Android listed no camera client, the partner saw "Camera is off"; on: the camera reopened. Home (10 s, 60 s)
+and screen lock (15 s, 60 s): the partner saw "Video paused", audio continued, video returned. Call ended: no camera or
+microphone track left on either side. Guest partner: Block only; registered partner: Save worked. Logout in a call
+released the partner and the camera. A second tab said the call is elsewhere. Layouts and full screen kept the videos
+playing. A 9.5 minute call with enhancement on stayed at 16 to 17 frames per second with flat memory. Cells:
+[device-test-plan.md](device-test-plan.md).
+
+**Defect found and fixed:** in landscape the call controls, End Call included, were off screen and the partner's video
+was cut off. On short landscape screens the controls now sit in a column beside the videos and the screen fits the height.
+The videos stay stacked on a phone, as frontend-architecture.md section 3.2 fixes. Rechecked on the phone (call: partner
+video 573×195, camera, microphone, switch, full screen, Next and End Call visible; the layout buttons scroll within the
+column; waiting: nothing clipped) and covered by a browser test. A first version put the videos side by side; the
+existing layout test rejected it.
+
+Not run on the phone: connection loss and network switching (the app and media reach the phone over USB), permission
+revoked in a call, camera held by another app, chat during an outage, canvas loss, iPhone, tablet, Windows.

@@ -71,9 +71,13 @@ export function iceSettingsOf(config: {
   readonly ICE_RELAY_ONLY: boolean;
   readonly secrets: { readonly TURN_SHARED_SECRET: string };
 }): IceSettings {
+  const turnUrls = splitUrls(config.TURN_URLS);
+  if (config.ICE_RELAY_ONLY && (turnUrls.length === 0 || config.secrets.TURN_SHARED_SECRET === '')) {
+    throw new Error('ICE_RELAY_ONLY needs TURN_URLS and TURN_SHARED_SECRET: without them no call could connect');
+  }
   return {
     stunUrls: splitUrls(config.STUN_URLS),
-    turnUrls: splitUrls(config.TURN_URLS),
+    turnUrls,
     turnSecret: config.secrets.TURN_SHARED_SECRET,
     credentialTtlS: config.TURN_CREDENTIAL_TTL_S,
     relayOnly: config.ICE_RELAY_ONLY,

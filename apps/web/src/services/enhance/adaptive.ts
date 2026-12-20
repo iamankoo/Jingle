@@ -15,12 +15,21 @@ export type Tier = 0 | 1 | 2 | 3;
 
 const [high, middle, low] = TUNABLES.enhanceBudgetMs;
 export const TIER_BUDGET_MS: Record<Tier, number> = { 3: high, 2: middle, 1: low, 0: Infinity };
-export const TIER_SETTINGS: Record<Tier, { readonly width: number; readonly smoothRadius: number }> = {
-  3: { width: 640, smoothRadius: 2 },
-  2: { width: 480, smoothRadius: 1 },
-  1: { width: 480, smoothRadius: 0 },
-  0: { width: 0, smoothRadius: 0 },
+export const TIER_SETTINGS: Record<Tier, { readonly longEdge: number; readonly smoothRadius: number }> = {
+  3: { longEdge: 640, smoothRadius: 2 },
+  2: { longEdge: 480, smoothRadius: 1 },
+  1: { longEdge: 480, smoothRadius: 0 },
+  0: { longEdge: 0, smoothRadius: 0 },
 };
+
+/**
+ * The frame to draw and send: the camera's shape with its longer side bounded, so that a phone in portrait costs the same
+ * as a landscape camera. Passthrough (tier 0, no bound of its own) uses the full 640.
+ */
+export function frameSize(vw: number, vh: number, longEdge: number): { readonly w: number; readonly h: number } {
+  const scale = Math.min(1, (longEdge > 0 ? longEdge : 640) / Math.max(vw, vh));
+  return { w: Math.round(vw * scale), h: Math.round(vh * scale) };
+}
 
 export const ADAPTIVE = {
   /** Consecutive over-budget frames before stepping down. */

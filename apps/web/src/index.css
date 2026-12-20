@@ -1,3 +1,6 @@
 @import 'tailwindcss';
 @import '@jingle/design-tokens/tokens.css';
+
+/* A phone held sideways: too little height to stack the videos above the controls. */
+@custom-variant short (@media (orientation: landscape) and (max-height: 500px));
 @source '.';

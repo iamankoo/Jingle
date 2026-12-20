@@ -114,7 +114,11 @@ export interface CallHandlers {
   /** The page session closed: after the presence grace the call it held ends unless the page resumed. */
   pageClosed(userId: number, pageSessionId: string): void;
   quality(userId: number, report: CallQualityReport): Promise<boolean>;
-  mediaState(userId: number, callId: string, state: { cameraOn: boolean; micOn: boolean }): Promise<boolean>;
+  mediaState(
+    userId: number,
+    callId: string,
+    state: { cameraOn: boolean; micOn: boolean; videoPaused?: boolean },
+  ): Promise<boolean>;
   next(userId: number): Promise<void>;
   refreshIce(userId: number, callId: string): Promise<Record<string, unknown> | null>;
   chatSend(userId: number, data: Record<string, unknown>): Promise<Record<string, unknown>>;
@@ -177,7 +181,12 @@ const qualityData = z.strictObject({
   lossRatio: z.number().min(0).max(1).nullable(),
   tier: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]).nullable(),
 });
-const mediaStateData = z.strictObject({ callId: UUID, cameraOn: z.boolean(), micOn: z.boolean() });
+const mediaStateData = z.strictObject({
+  callId: UUID,
+  cameraOn: z.boolean(),
+  micOn: z.boolean(),
+  videoPaused: z.boolean().optional(),
+});
 const ackData = z.strictObject({ id: z.string().min(1).max(64) });
 
 const refuse = (socket: Duplex, status: number, text: string) => {
@@ -536,7 +545,11 @@ export async function startGateway(settings: GatewaySettings, deps: GatewayDeps)
         const p = mediaStateData.safeParse(data);
         if (
           !p.success ||
-          !(await call.mediaState(userId, p.data.callId, { cameraOn: p.data.cameraOn, micOn: p.data.micOn }))
+          !(await call.mediaState(userId, p.data.callId, {
+            cameraOn: p.data.cameraOn,
+            micOn: p.data.micOn,
+            ...(p.data.videoPaused ? { videoPaused: true } : {}),
+          }))
         )
           return drop();
         break;

@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router';
 import { Button } from '../../components/ui/Button';
 import { StatePanel } from '../../components/ui/StatePanel';
 import { cn } from '../../components/ui/cn';
-import { showMockPanel } from '../../config';
+import { showMockPanel, USES_MOCK_SERVICES } from '../../config';
 import { INITIAL_LAYOUT, layoutReducer, placementOf } from '../../layout/layoutManager';
 import { useServices } from '../../services/context';
 import { useObservable } from '../../services/observable';
@@ -20,6 +20,10 @@ const BLOCKED: Record<MediaProblem, { title: string; text: string }> = {
   denied: {
     title: 'Camera and microphone access is blocked',
     text: `${BOTH} Allow access in your browser's site settings, then try again.`,
+  },
+  dismissed: {
+    title: 'Camera and microphone were not allowed',
+    text: `${BOTH} The request was closed or declined. Try again and allow both; if your browser does not ask, allow access in its site settings.`,
   },
   missing: {
     title: 'No camera or microphone found',
@@ -83,6 +87,7 @@ function PermissionScreen({
 
 const RETRY_FAILED: Record<MediaProblem, string> = {
   denied: 'Your browser is still blocking it.',
+  dismissed: 'The permission request was closed or declined.',
   missing: 'No device was found.',
   busy: 'Another app may be using it.',
   failed: 'It could not be started.',
@@ -92,17 +97,17 @@ function SearchingPanel({ onCancel }: { onCancel: () => void }) {
   const { mock } = useServices();
   return (
     <div
-      className="relative flex min-h-0 flex-1 flex-col items-center justify-center gap-3 rounded-card bg-surface-alt p-6 text-center"
+      className="relative flex min-h-0 flex-1 flex-col items-center justify-center gap-3 rounded-card bg-surface-alt p-6 text-center short:gap-1 short:p-1"
       data-testid="searching-panel"
       role="status"
       aria-live="polite"
     >
       <span
         aria-hidden="true"
-        className="h-10 w-10 animate-spin rounded-full border-4 border-brand-200 border-t-brand-600"
+        className="h-10 w-10 animate-spin rounded-full border-4 border-brand-200 border-t-brand-600 short:hidden"
       />
       <h2 className="text-xl font-bold text-ink">Looking for someone…</h2>
-      <p className="text-ink-soft">Prototype: no real matching yet.</p>
+      {USES_MOCK_SERVICES ? <p className="text-ink-soft">Prototype: no real matching yet.</p> : null}
       {showMockPanel() ? (
         <Button variant="secondary" onClick={() => mock.simulateMatch()}>
           Simulate a match
@@ -165,6 +170,12 @@ export function CallPage() {
     }
   }, [callState.status, navigate]);
 
+  // A call that is over needs no camera or microphone: they are released at once, not when the screen is left.
+  const over = callState.status === 'ended';
+  useEffect(() => {
+    if (over) media.stop();
+  }, [over, media]);
+
   // Leaving the call screen stops capture and the call.
   useEffect(
     () => () => {
@@ -182,16 +193,6 @@ export function CallPage() {
           Continue there, or close that tab to use this one.
         </StatePanel>
       </div>
-    );
-  }
-
-  if (permission !== 'granted') {
-    return (
-      <PermissionScreen
-        problem={permission === 'denied' ? (problem ?? 'failed') : null}
-        onAllow={() => void media.requestPermissions()}
-        onBack={() => navigate('/find')}
-      />
     );
   }
 
@@ -215,6 +216,7 @@ export function CallPage() {
                 onClick={() => {
                   started.current = false;
                   call.reset();
+                  void media.requestPermissions();
                 }}
               >
                 Find someone new
@@ -231,6 +233,16 @@ export function CallPage() {
     );
   }
 
+  if (permission !== 'granted') {
+    return (
+      <PermissionScreen
+        problem={permission === 'denied' ? (problem ?? 'failed') : null}
+        onAllow={() => void media.requestPermissions()}
+        onBack={() => navigate('/find')}
+      />
+    );
+  }
+
   const matched = layout.phase === 'matched';
   const peerName = callState.peer?.username ?? '';
   const showChat = matched && chatOpen;
@@ -243,7 +255,7 @@ export function CallPage() {
   };
 
   return (
-    <div className="flex h-[calc(100dvh-7rem)] min-h-[22rem] flex-col">
+    <div className="flex h-[calc(100dvh-7rem)] min-h-[22rem] flex-col short:h-[calc(100dvh-3.8rem)] short:min-h-0">
       <h1 className="sr-only">Video chat</h1>
       {deviceLost ? (
         <p role="alert" className="bg-danger/10 px-3 py-2 text-center text-sm text-danger">
@@ -251,64 +263,68 @@ export function CallPage() {
           button to turn it on again.{problem ? ` ${RETRY_FAILED[problem]}` : ''}
         </p>
       ) : null}
-      <div className="relative flex min-h-0 flex-1 flex-col gap-2 p-2 lg:flex-row">
-        <div
-          ref={stage}
-          data-testid="stage"
-          data-layout={layout.phase === 'matching' ? 'matching' : layout.mode}
-          className={cn('relative flex min-h-0 flex-1 gap-2 bg-white', 'flex-col lg:flex-row')}
-        >
-          <VideoTile
-            video="local"
-            label="You"
-            stream={local}
-            placement={placementOf(layout, 'local')}
-            muted
-            cameraOff={!cameraOn}
-          />
-          <VideoTile
-            video="remote"
-            label={peerName || 'Them'}
-            stream={remote}
-            placement={placementOf(layout, 'remote')}
-            cameraOff={matched && !peerMedia.cameraOn}
-            micOff={matched && !peerMedia.micOn}
-          />
-          {!matched ? (
-            <SearchingPanel
-              onCancel={() => {
-                started.current = false;
-                call.cancelFind();
-                navigate('/find');
-              }}
+      {/* A short screen has no height for the controls below the videos: they go beside them. */}
+      <div className="flex min-h-0 flex-1 flex-col short:flex-row">
+        <div className="relative flex min-h-0 flex-1 flex-col gap-2 p-2 lg:flex-row">
+          <div
+            ref={stage}
+            data-testid="stage"
+            data-layout={layout.phase === 'matching' ? 'matching' : layout.mode}
+            className={cn('relative flex min-h-0 flex-1 gap-2 bg-white', 'flex-col lg:flex-row')}
+          >
+            <VideoTile
+              video="local"
+              label="You"
+              stream={local}
+              placement={placementOf(layout, 'local')}
+              muted
+              cameraOff={!cameraOn}
             />
+            <VideoTile
+              video="remote"
+              label={peerName || 'Them'}
+              stream={remote}
+              placement={placementOf(layout, 'remote')}
+              cameraOff={matched && !peerMedia.cameraOn}
+              micOff={matched && !peerMedia.micOn}
+              paused={matched && peerMedia.videoPaused === true}
+            />
+            {!matched ? (
+              <SearchingPanel
+                onCancel={() => {
+                  started.current = false;
+                  call.cancelFind();
+                  navigate('/find');
+                }}
+              />
+            ) : null}
+          </div>
+          {showChat ? (
+            <div className="absolute inset-x-2 bottom-2 z-20 h-1/2 overflow-hidden rounded-card border border-line shadow-card lg:static lg:h-auto lg:w-96 lg:shrink-0 lg:shadow-none">
+              <ChatPanel peerName={peerName} />
+            </div>
           ) : null}
         </div>
-        {showChat ? (
-          <div className="absolute inset-x-2 bottom-2 z-20 h-1/2 overflow-hidden rounded-card border border-line shadow-card lg:static lg:h-auto lg:w-96 lg:shrink-0 lg:shadow-none">
-            <ChatPanel peerName={peerName} />
-          </div>
-        ) : null}
+        <ControlBar
+          layout={layout}
+          dispatch={dispatch}
+          cameraOn={cameraOn}
+          micOn={micOn}
+          quality={quality}
+          chatOpen={chatOpen}
+          searching={!matched}
+          onCamera={() => media.setCameraOn(!cameraOn)}
+          onMic={() => media.setMicOn(!micOn)}
+          onSwitchCamera={() => media.switchCamera()}
+          onFullscreen={toggleFullscreen}
+          onNext={() => {
+            chat.clear();
+            call.next();
+          }}
+          onEnd={() => (matched ? call.endCall() : ((started.current = false), call.cancelFind(), navigate('/find')))}
+          onChat={() => setChatOpen((o) => !o)}
+        />
       </div>
-      <ControlBar
-        layout={layout}
-        dispatch={dispatch}
-        cameraOn={cameraOn}
-        micOn={micOn}
-        quality={quality}
-        chatOpen={chatOpen}
-        searching={!matched}
-        onCamera={() => media.setCameraOn(!cameraOn)}
-        onMic={() => media.setMicOn(!micOn)}
-        onSwitchCamera={() => media.switchCamera()}
-        onFullscreen={toggleFullscreen}
-        onNext={() => {
-          chat.clear();
-          call.next();
-        }}
-        onEnd={() => (matched ? call.endCall() : ((started.current = false), call.cancelFind(), navigate('/find')))}
-        onChat={() => setChatOpen((o) => !o)}
-      />
       {showMockPanel() ? <MockPanel /> : null}
     </div>
   );

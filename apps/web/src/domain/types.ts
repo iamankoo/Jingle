@@ -27,6 +27,11 @@ export interface UserRef {
   readonly username: string;
 }
 
+/** A Recent Users entry. Only a registered partner can be saved; absent means no. */
+export interface RecentUser extends UserRef {
+  readonly saveable?: boolean;
+}
+
 export interface DeletionState {
   /** ISO date until which the account can be restored with the current password. */
   readonly recoverUntil: string;

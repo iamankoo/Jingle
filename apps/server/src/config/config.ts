@@ -101,6 +101,8 @@ const EnvSchema = z.object({
   OUTBOX_BACKOFF_BASE_MS: ms(10, 60_000),
   OUTBOX_BACKOFF_CAP_MS: ms(100, 3_600_000),
   OUTBOX_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(100),
+  /** How long a dispatched or dead event is kept before it is deleted (7 days, owner 2026-12-20; OD-20). */
+  OUTBOX_RETENTION_S: int(3_600, 7_776_000),
 
   ARIL_LEDGER_PATH: z.string().min(1),
 
@@ -202,13 +204,14 @@ const CODE_DEFAULTS: Record<string, string> = {
   DATABASE_IDLE_IN_TX_TIMEOUT_MS: '10000',
   VALKEY_PORT: '6379',
   VALKEY_TLS: 'true',
-  // [provisional] postgresql-schema.md §8.1 (DBD-60)
+  // [provisional] postgresql-schema.md §8.1 (DBD-60); the retention period is the owner's (OD-20)
   OUTBOX_POLL_INTERVAL_MS: '1000',
   OUTBOX_CLAIM_LEASE_MS: '30000',
   OUTBOX_BATCH_SIZE: '50',
   OUTBOX_BACKOFF_BASE_MS: '1000',
   OUTBOX_BACKOFF_CAP_MS: '300000',
   OUTBOX_MAX_ATTEMPTS: '10',
+  OUTBOX_RETENTION_S: '604800',
   DEV_ONLINE_COUNT_PLACEHOLDER: 'false',
   CLIENT_IP_XFF_POSITION: '1',
   // [provisional, DBD-37] session lifetimes
@@ -286,8 +289,9 @@ const PROFILE_DEFAULTS: Record<AppEnv, Record<string, string>> = {
     ARIL_LEDGER_PATH: '.data/aril-ledger.test.jsonl',
     SESSION_COOKIE_SECURE: 'false',
   },
-  staging: {},
-  production: {},
+  // Launch policy (owner, 2026-12-20): all call media goes through TURN (OD-08).
+  staging: { ICE_RELAY_ONLY: 'true' },
+  production: { ICE_RELAY_ONLY: 'true' },
 };
 
 function readSecret(
@@ -401,6 +405,16 @@ function profileGuards(c: EnvValues): string[] {
     if (!c.SESSION_COOKIE_SECURE) problems.push(`SESSION_COOKIE_SECURE: must be true in ${c.APP_ENV}`);
     if (c.ARGON2_MEMORY_KIB < 19_456 || c.ARGON2_TIME_COST < 2) {
       problems.push(`ARGON2_MEMORY_KIB/ARGON2_TIME_COST: below the minimum Argon2id profile in ${c.APP_ENV}`);
+    }
+    if (!c.ICE_RELAY_ONLY) problems.push(`ICE_RELAY_ONLY: must be true in ${c.APP_ENV} (OD-08)`);
+    const appHosts = c.PUBLIC_ORIGINS.map((origin) => URL.parse(origin)?.hostname);
+    const turnTls = c.TURN_URLS.split(',')
+      .map((url) => /^turns:([^:?]+|\[[^\]]+\]):443(\?transport=tcp)?$/.exec(url.trim())?.[1])
+      .filter((host) => host !== undefined);
+    if (!turnTls.some((host) => !appHosts.includes(host))) {
+      problems.push(
+        `TURN_URLS: ${c.APP_ENV} needs a turns: address on port 443, on a host separate from the site (OD-30)`,
+      );
     }
     if (c.PUBLIC_ORIGINS.length === 0) problems.push('PUBLIC_ORIGINS: required');
     for (const origin of c.PUBLIC_ORIGINS) {

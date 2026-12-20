@@ -103,7 +103,7 @@ Additional standing rules inherited from the architecture:
 | 4 | User Profiles, Preferences, Social Graph and Account Lifecycle | **Completed** (2026-12-16; closed by the owner 2026-12-17) | 3 | 100% | Codespace; later passed in CI on pull request 1 (not yet on `main`) |
 | 5 | Real-Time Infrastructure, Presence and Notifications | **Implemented, closure pending** | 3, 4 | Remaining work listed in the closure audit | Codespace and CI on pull request 1 |
 | 6 | Matchmaking Engine, Call Reservation and Connection Requests | **Implemented, closure pending** | 4, 5 | Remaining work listed in the closure audit | Codespace and CI on pull request 1 |
-| 7 | WebRTC Video Calling, Camera Enhancements, Live Chat and Recent Users | **Implemented, closure pending** | 6 | Remaining work listed in the closure audit | Codespace and CI on pull request 1; no device validation yet |
+| 7 | WebRTC Video Calling, Camera Enhancements, Live Chat and Recent Users | **Implemented, closure pending** | 6 | Remaining work listed in the closure audit | Codespace and CI on pull request 1; partial validation on one Android phone |
 | 8 | Safety, Moderation and Administration | Not Started | 4, 5, 6, 7 | 0% | Not Verified |
 | 9 | Integration, Data Lifecycle, Security and Comprehensive Testing | Not Started | 1–8 | 0% | Not Verified |
 | 10 | Production Deployment and Launch | Not Started | 9 | 0% | Not Verified |
@@ -527,21 +527,23 @@ Web Client shell and screens; design system; Layout Manager; chat panel; account
 
 ### G. Completion checklist
 
-- [ ] 2.1 App shell, routing, design system, accessibility baseline
-- [ ] 2.2 Age gate screen and guard
-- [ ] 2.3 Homepage and About page
-- [ ] 2.4 Username prompt and Find People preferences
-- [ ] 2.5 Call screen layouts and controls (mock)
-- [ ] 2.6 Chat panel UI
-- [ ] 2.7 Account, social and settings screens
-- [ ] 2.8 Client service interfaces with mocks
-- [ ] 2.9 Admin Console shell
-- [ ] AC: all screens responsive at four device classes
-- [ ] AC: layouts match requirement 3.6 without stream recreation
-- [ ] AC: age gate wording and blocking verified
-- [ ] AC: no sensitive persistent browser storage
-- [ ] AC: accessibility baseline met
-- [ ] AC: Admin Console isolated
+Ticked on 2026-12-20 from the section I evidence; the boxes had been left empty.
+
+- [x] 2.1 App shell, routing, design system, accessibility baseline
+- [x] 2.2 Age gate screen and guard
+- [x] 2.3 Homepage and About page
+- [x] 2.4 Username prompt and Find People preferences
+- [x] 2.5 Call screen layouts and controls (mock)
+- [x] 2.6 Chat panel UI
+- [x] 2.7 Account, social and settings screens
+- [x] 2.8 Client service interfaces with mocks
+- [x] 2.9 Admin Console shell
+- [x] AC: all screens responsive at four device classes
+- [x] AC: layouts match requirement 3.6 without stream recreation
+- [x] AC: age gate wording and blocking verified
+- [x] AC: no sensitive persistent browser storage
+- [x] AC: accessibility baseline met
+- [x] AC: Admin Console isolated
 
 ### H. Risks and unresolved decisions
 
@@ -1246,6 +1248,10 @@ Signaling relay; TURN credential issuer and development STUN/TURN setup; Peer Co
 - **Risk:** phase size. Mitigation: the recommended internal order and multi-session continuation (rule 3).
 
 ### I. Implementation record (2026-12-17)
+
+**Device testing (2026-12-19, not committed):** partly run on one Android phone, including real calls with a PC participant; it led to fixes in camera switching, permission messages and video frame rate. See [docs/closure-audit-phases-5-7.md](docs/closure-audit-phases-5-7.md) section 10.
+
+**Owner decisions (2026-12-20, not committed):** paused-video notice, camera and microphone release, guest Save, outbox retention, relay-only, TURN host, Caddy routing. See [docs/closure-audit-phases-5-7.md](docs/closure-audit-phases-5-7.md) section 11. Production hosting is not approved.
 
 - **Built (server):** `call-orchestrator/ice.ts` (STUN list, per-call per-participant TURN credentials in the `use-auth-secret` form, relay-only capability), signaling relay with role enforcement (`signal.offer` from the offerer only, `signal.answer` from the answerer only, candidates from either), `call.connected` to `call.active`, `call.next`, `call.media_state` to `call.peer_media_state`, `call.ice_refresh`, `call.quality`, Recent Users entries in `call.ended`, `peerOfRef` (block from inside a call); `modules/chat` (validation, rate and duplicate control, relay, no storage); optional config `STUN_URLS`, `TURN_URLS`, `TURN_CREDENTIAL_TTL_S`, `ICE_RELAY_ONLY` and the optional secret `TURN_SHARED_SECRET`; metrics (signals, chat outcomes, call path and relay share, connect time, RTT, loss, enhancement tier, anonymous); Reference Service `revokeAll` called on logout, login and register; a pinned coturn in the local Compose stack (`dev-secrets` creates its secret).
 - **Built (web):** real Media Pipeline, Peer Connection Manager, chat and call controller for real mode (the mocks stay for mock mode); the enhancement pipeline (`services/enhance`); peer camera and microphone state on the remote tile; device-lost notice; block from inside the call is real; the Phase 2 layouts are unchanged and keep one connection and one capture.

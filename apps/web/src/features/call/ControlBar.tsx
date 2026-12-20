@@ -65,7 +65,11 @@ export function ControlBar(p: ControlBarProps) {
   const matched = p.layout.phase === 'matched';
   const q = QUALITY[p.quality];
   return (
-    <div role="toolbar" aria-label="Call controls" className="flex flex-col gap-2 bg-white/95 px-3 py-2">
+    <div
+      role="toolbar"
+      aria-label="Call controls"
+      className="flex flex-col gap-2 bg-white/95 px-3 py-2 short:w-60 short:shrink-0 short:gap-1 short:overflow-y-auto short:px-1 short:py-1"
+    >
       <div className="flex flex-wrap items-center justify-center gap-2">
         <ToolButton pressed={p.cameraOn} label={p.cameraOn ? 'Turn camera off' : 'Turn camera on'} onClick={p.onCamera}>
           {p.cameraOn ? '📷' : '🚫'}

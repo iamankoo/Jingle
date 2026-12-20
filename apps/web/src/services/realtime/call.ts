@@ -55,9 +55,10 @@ export function createRealtimeCallController(options: RealtimeCallOptions): Call
     if (typeof data['callId'] === 'string' && callId !== null && data['callId'] !== callId) return; // an older call
     callId = null;
     left = null;
-    const entry = data['recent'] as { ref?: unknown; username?: unknown } | undefined;
+    const entry = data['recent'] as { ref?: unknown; username?: unknown; saveable?: unknown } | undefined;
     if (typeof entry?.ref === 'string' && typeof entry.username === 'string') {
-      recent.add({ ref: entry.ref, username: entry.username });
+      const saveable = entry.saveable === true ? { saveable: true } : {};
+      recent.add({ ref: entry.ref, username: entry.username, ...saveable });
     }
     peer.close();
     chat.clear();

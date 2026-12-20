@@ -24,6 +24,8 @@ export interface PeerOptions {
   readonly realtime: Pick<RealtimeConnectionManager, 'send' | 'subscribe'>;
   readonly media: Pick<MediaPipeline, 'localStream' | 'cameraOn' | 'micOn'> &
     Partial<Pick<MediaPipeline, 'enhancementTier'>>;
+  /** Defaults to the page's `document`: a hidden page tells the partner that its video is paused. */
+  readonly page?: Pick<Document, 'visibilityState' | 'addEventListener' | 'removeEventListener'>;
   /** Test seam. */
   readonly createConnection?: (config: RTCConfiguration) => RTCPeerConnection;
   /** How often connection statistics are sampled. */
@@ -85,10 +87,17 @@ export function createPeerConnectionManager(options: PeerOptions): PeerConnectio
   let generation = 0;
 
   const send = (event: string, data: Record<string, unknown>) => realtime.send(event, data);
+  const page = options.page ?? (typeof document === 'undefined' ? undefined : document);
 
   function sendMediaState(): void {
     if (!session) return;
-    send('call.media_state', { callId: session.callId, cameraOn: media.cameraOn.get(), micOn: media.micOn.get() });
+    const cameraOn = media.cameraOn.get();
+    send('call.media_state', {
+      callId: session.callId,
+      cameraOn,
+      micOn: media.micOn.get(),
+      ...(cameraOn && page?.visibilityState === 'hidden' ? { videoPaused: true } : {}),
+    });
   }
 
   function scheduleRefresh(ice: IceConfig): void {
@@ -299,7 +308,11 @@ export function createPeerConnectionManager(options: PeerOptions): PeerConnectio
         break;
       }
       case 'call.peer_media_state':
-        peerMedia.set({ cameraOn: data['cameraOn'] !== false, micOn: data['micOn'] !== false });
+        peerMedia.set({
+          cameraOn: data['cameraOn'] !== false,
+          micOn: data['micOn'] !== false,
+          ...(data['videoPaused'] === true ? { videoPaused: true } : {}),
+        });
         break;
       case 'call.ice': {
         const ice = data['ice'] as IceConfig | undefined;
@@ -384,6 +397,8 @@ export function createPeerConnectionManager(options: PeerOptions): PeerConnectio
         media.micOn.subscribe(sendMediaState),
         media.localStream.subscribe(replaceTracks),
       ];
+      page?.addEventListener('visibilitychange', sendMediaState);
+      unwatchMedia.push(() => page?.removeEventListener('visibilitychange', sendMediaState));
       sendMediaState();
       scheduleRefresh(callSession.ice);
       statsTimer = setInterval(() => void sampleStats().catch(() => undefined), statsMs);

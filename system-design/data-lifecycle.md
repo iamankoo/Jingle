@@ -56,7 +56,7 @@ This document defines **where each kind of data lives** (PostgreSQL, Valkey or c
 | Staff sessions | Admin | Valkey `session:admin:*` [proposal] | Short TTL |
 | Audit log | Admin | PostgreSQL `administration.admin_audit_logs`, append-only | OD-20 |
 | Runtime configuration | Admin | PostgreSQL `administration.configuration_versions` [proposal] | OD-20 |
-| Outbox events (durable domain events only; never call, chat or participant data, DBD-59) | Infrastructure | PostgreSQL `platform.outbox_events`, `platform.consumed_events` | Short period after dispatch [provisional]; dead events until resolved |
+| Outbox events (durable domain events only; never call, chat or participant data, DBD-59) | Infrastructure | PostgreSQL `platform.outbox_events`, `platform.consumed_events` | Delivered and dead events deleted after 7 days (OD-20); pending events are kept |
 | Rate-limit and notification de-duplication state | Owning modules | Valkey `rate_limit:*`, `notification:*` | TTL |
 | Operational logs and metrics | Observability | Observability tooling | OD-20 |
 | Analytics events | Admin | Not designed (OD-29) | OD-29 |
@@ -81,7 +81,7 @@ This document defines **where each kind of data lives** (PostgreSQL, Valkey or c
 | Resolved connection requests and events | A short period [provisional] | No: OD-20 |
 | Reports, reviews, moderation events, sanctions | Not set | No: OD-20, OD-26, OD-19 |
 | Audit log | Not set | No: OD-20 |
-| Outbox events | A short period after dispatch [provisional] | No: OD-20 |
+| Outbox events | Delivered: 7 days after dispatch. Dead: 7 days after death. Then deleted in bounded batches; pending never (`OUTBOX_RETENTION_S`) | **Yes: owner, 2026-12-20 (OD-20)** |
 | Backups | Not set | No: OD-42, OD-20, OD-26 |
 | Operational logs and metrics | Not set | No: OD-20 |
 

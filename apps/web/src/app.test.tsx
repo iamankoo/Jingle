@@ -27,7 +27,7 @@ describe('age gate (2.2)', () => {
     renderApp();
     expect(await screen.findByText(/self-declaration/i)).toBeInTheDocument();
     expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
-    expect(screen.queryByText(/people online/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/(people|person) online/)).not.toBeInTheDocument();
     expect(screen.queryByText(/verified/i)).not.toBeInTheDocument();
   });
 
@@ -38,7 +38,7 @@ describe('age gate (2.2)', () => {
     expect(screen.getByRole('heading', { name: /cannot use Jingle Mingle/ })).toBeInTheDocument();
     expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Find People/ })).not.toBeInTheDocument();
-    expect(screen.queryByText(/people online/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/(people|person) online/)).not.toBeInTheDocument();
   });
 
   it('declaring 18+ shows the homepage', async () => {

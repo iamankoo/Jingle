@@ -152,6 +152,19 @@ await runRole('workers', async (deps) => {
     }
   });
 
+  // Delivered and dead outbox events hold internal user ids, including of accounts purged since: they are kept only briefly.
+  const outboxRetention = every(SESSION_SWEEP_INTERVAL_MS, async () => {
+    try {
+      const deleted = await dispatcher.purgeDispatched(config.OUTBOX_RETENTION_S);
+      if (deleted > 0) logger.info({ deleted }, 'delivered outbox events deleted');
+      const dead = await dispatcher.purgeDead(config.OUTBOX_RETENTION_S);
+      // Their effects never happened: say how many of which type, and nothing about whom.
+      if (Object.keys(dead).length > 0) logger.warn({ deleted: dead }, 'expired dead outbox events deleted');
+    } catch (error) {
+      logger.error({ error: errorClass(error) }, 'outbox retention failed');
+    }
+  });
+
   // The purge job (task 4.6): idempotent and resumable; each account is its own transaction.
   const purge = every(PURGE_SWEEP_INTERVAL_MS, async () => {
     try {
@@ -254,6 +267,7 @@ await runRole('workers', async (deps) => {
         epoch.stop(),
         guests.stop(),
         endedSessions.stop(),
+        outboxRetention.stop(),
         purge.stop(),
         counter.stop(),
         presenceSweep.stop(),

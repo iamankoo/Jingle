@@ -304,3 +304,102 @@ describe('dispatcher', () => {
     await store.close();
   });
 });
+
+describe('retention', () => {
+  it('deletes only delivered events older than the period, with their consumer records', async () => {
+    const { handler } = recorder();
+    const d = new OutboxDispatcher(settings('d1'), { store: app, logger }, [handler]);
+    const old = [await write('a', 1), await write('b', 2), await write('c', 3)];
+    const recent = await write('d', 4);
+    await d.runOnce();
+    await app.query(
+      "UPDATE platform.outbox_events SET dispatched_at = now() - interval '2 hours' WHERE event_id = ANY($1::bigint[])",
+      [old.map((e) => e.eventId)],
+    );
+    const pending = await write('e', 5);
+    const dead = await write('f', 6);
+    await app.query("UPDATE platform.outbox_events SET status = 'dead' WHERE event_id = $1", [dead.eventId]);
+    await app.query("UPDATE platform.outbox_events SET occurred_at = now() - interval '30 days'");
+
+    // A batch smaller than the backlog: everything due still goes.
+    expect(await d.purgeDispatched(3_600, 2)).toBe(3);
+    for (const e of old) expect(await statusOf(e.eventId)).toBeUndefined();
+    expect((await statusOf(recent.eventId))?.status).toBe('dispatched');
+    expect((await statusOf(pending.eventId))?.status).toBe('pending');
+    expect((await statusOf(dead.eventId))?.status).toBe('dead');
+    const consumed = await app.query<{ n: number }>('SELECT count(*)::int AS n FROM platform.consumed_events');
+    expect(consumed.rows[0]?.n).toBe(1);
+    expect(await d.purgeDispatched(3_600)).toBe(0);
+  });
+
+  it('keeps an event until the period has passed, and two workers delete each due event once', async () => {
+    const { handler } = recorder();
+    const d = new OutboxDispatcher(settings('d1'), { store: app, logger }, [handler]);
+    const other = new OutboxDispatcher(settings('d2'), { store: app, logger }, [handler]);
+    const inside = await write('a', 1);
+    const due = [];
+    for (let i = 0; i < 20; i++) due.push(await write(`b${i}`, i));
+    await d.runOnce();
+    await d.runOnce();
+    const age = 'UPDATE platform.outbox_events SET dispatched_at = now() - make_interval(secs => $2)';
+    await app.query(`${age} WHERE event_id = $1`, [inside.eventId, 3_540]);
+    for (const e of due) await app.query(`${age} WHERE event_id = $1`, [e.eventId, 3_660]);
+
+    const [first, second] = await Promise.all([d.purgeDispatched(3_600, 3), other.purgeDispatched(3_600, 3)]);
+    // A worker may stop early on rows the other holds; the next sweep takes the rest.
+    expect(first + second + (await d.purgeDispatched(3_600))).toBe(20);
+    expect((await statusOf(inside.eventId))?.status).toBe('dispatched');
+  });
+
+  it('deletes dead events a period after they died, in bounded runs, and lets their aggregate move on', async () => {
+    const { handler, seen } = recorder();
+    const d = new OutboxDispatcher(settings('d1'), { store: app, logger }, [handler]);
+    const bury = (ids: string[], secondsAgo: number) =>
+      app.query(
+        `UPDATE platform.outbox_events SET status = 'dead', dead_at = now() - make_interval(secs => $2)
+          WHERE event_id = ANY($1::bigint[])`,
+        [ids, secondsAgo],
+      );
+    const expired = [await write('a', 1), await write('b', 2), await write('c', 3)];
+    const fresh = await write('d', 4);
+    await bury(
+      expired.map((e) => e.eventId),
+      3_660,
+    );
+    await bury([fresh.eventId], 3_540);
+    const blocked = await write('a', 5); // behind the dead event of the same aggregate
+    await app.query("UPDATE platform.outbox_events SET occurred_at = now() - interval '30 days'");
+    expect(await d.runOnce()).toBe(0);
+
+    // One run takes at most batch size × batches.
+    const first = await d.purgeDead(3_600, 2, 1);
+    expect(Object.values(first).reduce((x, y) => x + y, 0)).toBe(2);
+    expect(Object.values(await d.purgeDead(3_600))).toEqual([1]);
+    for (const e of expired) expect(await statusOf(e.eventId)).toBeUndefined();
+    expect((await statusOf(fresh.eventId))?.status).toBe('dead');
+    expect((await statusOf(blocked.eventId))?.status).toBe('pending'); // never deleted, however old
+    expect(await d.purgeDead(3_600)).toEqual({});
+
+    await d.runOnce();
+    expect((await statusOf(blocked.eventId))?.status).toBe('dispatched');
+    expect(seen).toHaveLength(1);
+  });
+
+  it('records when an event died, and reports only event types when it is deleted', async () => {
+    const failing: OutboxHandler = {
+      name: 'test.always_fails',
+      eventTypes: ['config.changed'],
+      handle: () => Promise.reject(new Error('person@example.com could not be processed')),
+    };
+    const d = new OutboxDispatcher({ ...settings('d1'), maxAttempts: 1 }, { store: app, logger }, [failing]);
+    const event = await write('a', 1);
+    await d.runOnce();
+    const row = await app.query<{ recent: boolean }>(
+      `SELECT dead_at > now() - interval '1 minute' AS recent FROM platform.outbox_events WHERE event_id = $1`,
+      [event.eventId],
+    );
+    expect(row.rows[0]?.recent).toBe(true);
+    await app.query("UPDATE platform.outbox_events SET dead_at = now() - interval '8 days'");
+    expect(await d.purgeDead(604_800)).toEqual({ 'config.changed': 1 });
+  });
+});

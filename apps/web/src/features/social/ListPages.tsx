@@ -241,14 +241,16 @@ export function RecentPage() {
                   <bdi className="font-semibold">{u.username}</bdi>
                   {registered ? (
                     <span className="flex gap-2">
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        aria-label={`Save ${u.username}`}
-                        onClick={() => act(() => api.saveUser(u.ref), `${u.username} was saved.`)}
-                      >
-                        Save
-                      </Button>
+                      {u.saveable ? (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          aria-label={`Save ${u.username}`}
+                          onClick={() => act(() => api.saveUser(u.ref), `${u.username} was saved.`)}
+                        >
+                          Save
+                        </Button>
+                      ) : null}
                       <Button
                         size="sm"
                         variant="secondary"

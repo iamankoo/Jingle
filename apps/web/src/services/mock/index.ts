@@ -14,6 +14,7 @@ import {
   type Identity,
   type NetworkQuality,
   type SessionInfo,
+  type RecentUser,
   type UserRef,
   type Visibility,
 } from '../../domain/types';
@@ -313,7 +314,7 @@ export function createMockServices(options: MockOptions = {}): Services {
     },
   };
 
-  const recentUsers = createObservable<readonly UserRef[]>([]);
+  const recentUsers = createObservable<readonly RecentUser[]>([]);
   const recent: Services['recent'] = {
     users: recentUsers,
     add: (user) => recentUsers.update((all) => [user, ...all.filter((u) => u.ref !== user.ref)]),
@@ -344,7 +345,7 @@ export function createMockServices(options: MockOptions = {}): Services {
     },
     endCall() {
       const who = callState.get().peer;
-      if (who) recent.add(who); // a completed call joins the page-session Recent Users
+      if (who) recent.add({ ...who, saveable: true }); // a completed call joins the page-session Recent Users
       peer.close();
       chat.clear();
       callState.set({ status: 'ended', peer: who, endedReason: 'ended-by-me' });
@@ -370,7 +371,7 @@ export function createMockServices(options: MockOptions = {}): Services {
     simulatePeerLeft() {
       const who = callState.get().peer;
       if (callState.get().status !== 'active' || !who) return;
-      recent.add(who);
+      recent.add({ ...who, saveable: true });
       peer.close();
       chat.clear();
       callState.set({ status: 'ended', peer: who, endedReason: 'peer-left' });

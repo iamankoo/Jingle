@@ -5,9 +5,11 @@ import {
   expectPlaying,
   gumCount,
   matchedPair,
+  openDevices,
   pcCount,
   registered,
   selectedPath,
+  setPageHidden,
   startFinding,
   unique,
 } from './phase7-support';
@@ -79,7 +81,7 @@ test('layout switching, camera off and mute never touch the connection or captur
   await expect(b.getByText('Camera is off')).toBeHidden({ timeout: 10_000 });
   await expectPlaying(b);
   expect(await pcCount(a)).toBe(pcs); // no new peer connection
-  expect(await gumCount(a)).toBe(gum); // no new capture
+  expect(await gumCount(a)).toBe(gum + 1); // the camera alone, opened again
   await ca.close();
   await cb.close();
 });
@@ -125,7 +127,38 @@ test('camera and microphone chosen while searching carry into the match and swit
   await a.getByRole('button', { name: 'Unmute microphone' }).click();
   await expect(b.getByText('Muted', { exact: true })).toBeHidden({ timeout: 10_000 });
   expect(await pcCount(a)).toBe(pcs);
-  expect(await gumCount(a)).toBe(gum);
+  expect(await gumCount(a)).toBe(gum + 1); // the camera alone, opened again
+  await ca.close();
+  await cb.close();
+});
+
+test('camera off and the ended screen release the devices; a hidden page shows as paused to the partner', async ({
+  browser,
+}) => {
+  const { ca, cb, a, b } = await matchedPair(browser);
+  await expectPlaying(a);
+  await expectPlaying(b);
+  const pcs = await pcCount(a);
+
+  await a.getByRole('button', { name: 'Turn camera off' }).click();
+  await expect.poll(() => openDevices(a)).toEqual(['audio']); // the camera is closed, not merely blanked
+  await a.getByRole('button', { name: 'Turn camera on' }).click();
+  await expect.poll(() => openDevices(a)).toEqual(['audio', 'video']);
+  await expect(b.getByText('Camera is off')).toBeHidden({ timeout: 10_000 });
+  await expectPlaying(b);
+  expect(await pcCount(a)).toBe(pcs);
+
+  await setPageHidden(a, true);
+  await expect(b.getByText('Video paused')).toBeVisible({ timeout: 10_000 });
+  await setPageHidden(a, false);
+  await expect(b.getByText('Video paused')).toBeHidden({ timeout: 10_000 });
+  await expectPlaying(b);
+
+  await a.getByRole('button', { name: 'End Call' }).click();
+  await expect(a.getByText('Call ended')).toBeVisible();
+  await expect.poll(() => openDevices(a)).toEqual([]);
+  await expect(b.getByText(/left the call/)).toBeVisible({ timeout: 10_000 });
+  await expect.poll(() => openDevices(b)).toEqual([]);
   await ca.close();
   await cb.close();
 });
@@ -224,7 +257,9 @@ test('a denied camera or microphone shows the blocked screen and never searches'
   await page.keyboard.press('Enter');
   await page.getByRole('button', { name: 'Start finding people' }).click();
   await page.getByRole('button', { name: 'Allow camera and microphone' }).click();
-  await expect(page.getByText('Camera and microphone access is blocked')).toBeVisible();
+  // Which of the two is shown depends on whether the browser remembers a permission decision (Firefox does not here).
+  await expect(page.getByText(/Camera and microphone (access is blocked|were not allowed)/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
   expect(sent.some((f) => f.includes('match.join'))).toBe(false);
   await ctx.close();
 });

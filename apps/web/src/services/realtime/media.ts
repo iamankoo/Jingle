@@ -9,7 +9,8 @@ import { createEnhancer, type Enhancer } from '../enhance/enhancer';
  * Camera and microphone are requested ONLY from `requestPermissions`, which the page calls from an explicit click, and
  * every track is stopped when the call screen is left. The outgoing video is the enhancer's single processed track, so the
  * preview and the peer connection use the same stream; switching the camera replaces the enhancer's SOURCE and never
- * changes that stream. Camera off and mute disable the tracks (no renegotiation).
+ * changes that stream. Camera off RELEASES the camera and switching it on opens it again, into the same processed track (no
+ * renegotiation). Mute only disables the microphone track.
  *
  * Camera and microphone are switched independently, while searching and during a call, and the choice carries into the
  * match (OD-33). A device that was unplugged or revoked shows as off; switching it on asks the browser for it again.
@@ -20,6 +21,8 @@ import { createEnhancer, type Enhancer } from '../enhance/enhancer';
 export interface RealMediaOptions {
   /** Defaults to the real `navigator.mediaDevices`. */
   readonly devices?: Pick<MediaDevices, 'getUserMedia'>;
+  /** Defaults to the real `navigator.permissions`, where the browser has it. */
+  readonly permissions?: Pick<Permissions, 'query'>;
   readonly initialEnhancements?: EnhancementSettings;
   /** Test seam: replaces the canvas pipeline (no canvas in a unit-test environment). */
   readonly createEnhancer?: typeof createEnhancer;
@@ -54,6 +57,11 @@ export function createRealMediaPipeline(options: RealMediaOptions = {}): MediaPi
   let generation = 0;
   let requesting: Promise<MediaPermission> | null = null;
   const restoring = new Set<Kind>();
+  let switching = false;
+  /** What the person last asked for; a device that arrives after they changed their mind is closed again. */
+  const wanted: Record<Kind, boolean> = { video: true, audio: true };
+  /** The camera was closed on purpose (camera off), which is not a lost device. */
+  let cameraReleased = false;
 
   /** The outgoing stream: the processed video, or the raw camera while the canvas cannot draw. */
   function publish(): void {
@@ -70,10 +78,30 @@ export function createRealMediaPipeline(options: RealMediaOptions = {}): MediaPi
   }
 
   const devices = () => options.devices ?? navigator.mediaDevices;
+
+  /**
+   * A refusal and a prompt closed without an answer raise the same error. A permission still undecided means asking
+   * again can show the prompt. Firefox also stays undecided after a refusal that was not remembered, so the wording for
+   * that case covers both; browsers that cannot say keep the "blocked" explanation.
+   */
+  async function explain(error: unknown): Promise<MediaProblem> {
+    const found = problemOf(error);
+    if (found !== 'denied') return found;
+    try {
+      const api = options.permissions ?? navigator.permissions;
+      const states = await Promise.all(
+        ['camera', 'microphone'].map(async (name) => (await api.query({ name: name as PermissionName })).state),
+      );
+      return !states.includes('denied') && states.includes('prompt') ? 'dismissed' : 'denied';
+    } catch {
+      return 'denied';
+    }
+  }
   const videoConstraint = (f: CameraFacing): MediaTrackConstraints => ({
     facingMode: f === 'front' ? 'user' : 'environment',
-    width: { ideal: 1280 },
-    height: { ideal: 720 },
+    // Nothing longer than 640 is ever sent (TIER_SETTINGS); a larger capture only costs phones the copy into the canvas.
+    width: { ideal: 640 },
+    height: { ideal: 360 },
     frameRate: { ideal: 30 },
   });
 
@@ -105,8 +133,11 @@ export function createRealMediaPipeline(options: RealMediaOptions = {}): MediaPi
       raw.removeTrack(old);
       old.stop();
     }
-    if (track.kind === 'video') enhancer?.setSource(track); // the processed track, and so the sender, stays the same
-    const lost = raw.getTracks().some((t) => t.readyState === 'ended');
+    if (track.kind === 'video') {
+      cameraReleased = false;
+      enhancer?.setSource(track); // the processed track, and so the sender, stays the same
+    }
+    const lost = raw.getTracks().some((t) => t.readyState === 'ended' && !(t.kind === 'video' && cameraReleased));
     deviceLost.set(lost);
     if (!lost) problem.set(null);
   }
@@ -120,7 +151,7 @@ export function createRealMediaPipeline(options: RealMediaOptions = {}): MediaPi
       const constraints = kind === 'video' ? { video: videoConstraint(facing.get()) } : { audio: true };
       const fresh = await devices().getUserMedia(constraints);
       const track = fresh.getTracks().find((t) => t.kind === kind);
-      if (mine !== generation || !raw || !track) {
+      if (mine !== generation || !raw || !track || !wanted[kind]) {
         fresh.getTracks().forEach((t) => t.stop());
         return;
       }
@@ -128,17 +159,75 @@ export function createRealMediaPipeline(options: RealMediaOptions = {}): MediaPi
       (kind === 'video' ? cameraOn : micOn).set(true);
       publish();
     } catch (error) {
-      if (mine === generation) problem.set(problemOf(error));
+      const found = await explain(error);
+      if (mine !== generation) return;
+      deviceLost.set(true);
+      problem.set(found);
     } finally {
       restoring.delete(kind);
     }
   }
 
-  /** Switching a lost device on means opening it again. */
+  /** Camera off closes the camera itself, so its light goes out and other apps may use it. */
+  function releaseCamera(): void {
+    cameraReleased = true;
+    raw?.getVideoTracks().forEach((t) => t.stop());
+    enhancer?.releaseSource();
+  }
+
+  /** Switching a closed device on (camera off, unplugged, revoked) means opening it again. */
   function choose(kind: Kind, on: boolean): void {
+    wanted[kind] = on;
     const captured = (kind === 'video' ? raw?.getVideoTracks() : raw?.getAudioTracks())?.[0];
-    if (on && captured?.readyState === 'ended') void restore(kind);
-    else switchTo(kind, on);
+    if (on && captured?.readyState === 'ended') {
+      // A camera change in progress opens the camera itself.
+      if (!(kind === 'video' && switching)) void restore(kind);
+      return;
+    }
+    switchTo(kind, on);
+    if (kind === 'video' && !on && captured) releaseCamera();
+  }
+
+  /**
+   * Changes to the other camera. Many phones cannot open the second camera while the first is held, so it is released
+   * first; if the other one cannot be opened, the previous one is taken again.
+   */
+  async function flip(): Promise<void> {
+    const mine = generation;
+    const previous = facing.get();
+    const next: CameraFacing = previous === 'front' ? 'back' : 'front';
+    const open = async (side: CameraFacing) => {
+      const fresh = await devices().getUserMedia({ video: videoConstraint(side) });
+      const track = fresh.getVideoTracks()[0];
+      if (mine !== generation || !raw || !track) {
+        fresh.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      facing.set(side);
+      if (!wanted.video) {
+        track.stop(); // switched off while the camera was changing
+        return;
+      }
+      adopt(track);
+      const wasOff = !cameraOn.get();
+      if (wasOff) cameraOn.set(true);
+      if (wasOff || canvasLost) publish();
+    };
+    raw?.getVideoTracks().forEach((t) => t.stop());
+    try {
+      await open(next);
+    } catch {
+      try {
+        if (mine === generation) await open(previous);
+      } catch (error) {
+        const found = await explain(error);
+        if (mine !== generation || !wanted.video) return;
+        // Neither camera opens: show it as off; switching it on asks the browser again.
+        deviceLost.set(true);
+        switchTo('video', false);
+        problem.set(found);
+      }
+    }
   }
 
   async function acquire(): Promise<MediaPermission> {
@@ -150,6 +239,8 @@ export function createRealMediaPipeline(options: RealMediaOptions = {}): MediaPi
         return 'unknown';
       }
       raw = stream;
+      wanted.video = wanted.audio = true;
+      cameraReleased = false;
       stream.getTracks().forEach(watch);
       const video = stream.getVideoTracks()[0];
       const audio = stream.getAudioTracks()[0];
@@ -173,7 +264,9 @@ export function createRealMediaPipeline(options: RealMediaOptions = {}): MediaPi
       if (mine !== generation) return 'unknown';
       // Denied, no device, or in use by another application: the same screen, with the way out.
       teardown();
-      problem.set(problemOf(error));
+      const found = await explain(error);
+      if (mine !== generation) return 'unknown';
+      problem.set(found);
       permission.set('denied');
       return 'denied';
     }
@@ -208,22 +301,13 @@ export function createRealMediaPipeline(options: RealMediaOptions = {}): MediaPi
     setCameraOn: (on) => choose('video', on),
     setMicOn: (on) => choose('audio', on),
     switchCamera() {
-      const next: CameraFacing = facing.get() === 'front' ? 'back' : 'front';
-      void (async () => {
-        try {
-          const fresh = await devices().getUserMedia({ video: videoConstraint(next) });
-          const track = fresh.getVideoTracks()[0];
-          if (!track || !enhancer || !raw) {
-            fresh.getTracks().forEach((t) => t.stop());
-            return;
-          }
-          adopt(track);
-          facing.set(next);
-          if (canvasLost) publish();
-        } catch {
-          /* no second camera: the current one stays */
-        }
-      })();
+      if (switching || !raw) return;
+      if (!wanted.video) {
+        facing.set(facing.get() === 'front' ? 'back' : 'front'); // used when the camera is switched on again
+        return;
+      }
+      switching = true;
+      void flip().finally(() => (switching = false));
     },
     setEnhancements(next) {
       settings = next;

@@ -35,10 +35,15 @@ export const INSPECT = () => {
       w.__pcs.push(this);
     }
   } as typeof RTCPeerConnection;
+  // Every captured device track, so a test can see whether the hardware was let go.
+  const captured: MediaStreamTrack[] = [];
+  (w as unknown as { __captured: MediaStreamTrack[] }).__captured = captured;
   const gum = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
-  navigator.mediaDevices.getUserMedia = (c) => {
+  navigator.mediaDevices.getUserMedia = async (c) => {
     w.__gum += 1;
-    return gum(c);
+    const stream = await gum(c);
+    captured.push(...stream.getTracks());
+    return stream;
   };
 };
 
@@ -105,6 +110,25 @@ export async function expectPlaying(page: Page) {
 
 export const pcCount = (page: Page) => page.evaluate(() => (window as unknown as { __pcs: unknown[] }).__pcs.length);
 export const gumCount = (page: Page) => page.evaluate(() => (window as unknown as { __gum: number }).__gum);
+
+/** The kinds of the devices this page still holds open. */
+export const openDevices = (page: Page) =>
+  page.evaluate(() =>
+    (window as unknown as { __captured: MediaStreamTrack[] }).__captured
+      .filter((t) => t.readyState === 'live')
+      .map((t) => t.kind)
+      .sort(),
+  );
+
+/** Puts the page in the background, or brings it back, as a browser reports it. */
+export const setPageHidden = (page: Page, hidden: boolean) =>
+  page.evaluate((value) => {
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => (value ? 'hidden' : 'visible'),
+    });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, hidden);
 
 /** The type of the local candidate of the selected pair: host, srflx or relay. */
 export async function selectedPath(page: Page): Promise<string> {

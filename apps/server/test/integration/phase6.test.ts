@@ -702,6 +702,14 @@ describe('6.4 to 6.6 candidate selection, scoring and relaxation', () => {
     }
   });
 
+  it('keywords never keep people apart: different keywords and none at all are all paired at once', async () => {
+    const users = await Promise.all([1, 2, 3, 4, 5, 6].map(() => Browser.registered()));
+    const keywords = [['cricket'], ['painting'], [], ['music'], [], ['chess']];
+    for (const [i, u] of users.entries()) await enqueue(u!, { keywords: keywords[i]! });
+    expect(await passUntil(3)).toBe(3); // no relaxation was needed
+    for (const u of users) expect(await reservationCount(u.userId)).toBe(1);
+  });
+
   it('language mismatch waits in preferred, matches after relaxation, and the client is told once', async () => {
     const { b: a, c: ca } = await online();
     const { b, c: cb } = await online();

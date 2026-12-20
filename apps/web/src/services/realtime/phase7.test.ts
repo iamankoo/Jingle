@@ -44,6 +44,7 @@ class FakeTrack {
   constructor(public kind: 'video' | 'audio') {}
   stop() {
     this.stopped = true;
+    this.readyState = 'ended'; // as a real track does, without firing `ended`
   }
   addEventListener(type: string, fn: () => void) {
     if (type === 'ended') this.ended.push(fn);
@@ -320,6 +321,62 @@ describe('a connection state that lags behind the media (WebKit)', () => {
     FakePc.last.setState('connected');
     expect(f.sentOf('call.connected')).toHaveLength(1);
     peer.close();
+  });
+});
+
+describe('video paused while the page is in the background (owner decision 2026-12-20)', () => {
+  const fakePage = () => {
+    const listeners = new Set<() => void>();
+    const page = {
+      visibilityState: 'visible' as DocumentVisibilityState,
+      addEventListener: (_: string, fn: () => void) => void listeners.add(fn),
+      removeEventListener: (_: string, fn: () => void) => void listeners.delete(fn),
+    };
+    const show = (state: DocumentVisibilityState) => {
+      page.visibilityState = state;
+      listeners.forEach((l) => l());
+    };
+    return { page: page as never, show, listeners };
+  };
+  const setup = () => {
+    const f = fakeRealtime();
+    const view = fakePage();
+    const cameraOn = createObservable(true);
+    const media = { localStream: createObservable(null), cameraOn, micOn: createObservable(true) };
+    const peer = createPeerConnectionManager({
+      realtime: f.realtime,
+      media,
+      page: view.page,
+      createConnection: (c) => new FakePc(c) as never,
+    });
+    peer.connect(PEER, { callId: CALL, role: 'answerer', ice: ICE });
+    const last = () => f.sentOf('call.media_state').at(-1)!.data;
+    return { f, view, cameraOn, peer, last };
+  };
+
+  it('tells the partner when the page is hidden and again when it returns', () => {
+    const { view, last } = setup();
+    view.show('hidden');
+    expect(last()).toEqual({ callId: CALL, cameraOn: true, micOn: true, videoPaused: true });
+    view.show('visible');
+    expect(last()).toEqual({ callId: CALL, cameraOn: true, micOn: true });
+  });
+
+  it('a camera that is off is off, not paused; closing the call stops listening', () => {
+    const { view, cameraOn, peer, last } = setup();
+    cameraOn.set(false);
+    view.show('hidden');
+    expect(last()).toEqual({ callId: CALL, cameraOn: false, micOn: true });
+    peer.close();
+    expect(view.listeners.size).toBe(0);
+  });
+
+  it('shows what the partner reports and clears it when video resumes', () => {
+    const { f, peer } = setup();
+    f.emit('call.peer_media_state', { callId: CALL, cameraOn: true, micOn: true, videoPaused: true });
+    expect(peer.peerMedia.get().videoPaused).toBe(true);
+    f.emit('call.peer_media_state', { callId: CALL, cameraOn: true, micOn: true });
+    expect(peer.peerMedia.get().videoPaused).toBeUndefined();
   });
 });
 
@@ -707,6 +764,7 @@ describe('real media pipeline (7.5, 7.6)', () => {
     const enhancer = {
       track: new FakeTrack('video'),
       setSource: vi.fn(),
+      releaseSource: vi.fn(),
       setSettings: vi.fn(),
       onTier: vi.fn(),
       onContext: vi.fn(),
@@ -750,8 +808,11 @@ describe('real media pipeline (7.5, 7.6)', () => {
     expect(camera.enabled).toBe(true); // the enhancer's input is restored; nothing raw is being sent
     context(true);
     media.setCameraOn(true);
-    expect(sent()).toBe(camera);
-    expect(camera.enabled).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    const reopened = tracks.at(-1)!;
+    expect(reopened).not.toBe(camera);
+    expect(sent()).toBe(reopened);
+    expect(reopened.enabled).toBe(true);
   });
 
   it('asks for the camera and microphone only when requestPermissions is called', async () => {
@@ -802,6 +863,67 @@ describe('real media pipeline (7.5, 7.6)', () => {
     expect(enhancer.setSource).toHaveBeenCalledTimes(1);
     expect(media.facing.get()).toBe('back');
     expect(media.localStream.get()).toBe(before);
+  });
+
+  describe('camera off releases the camera (owner decision 2026-12-20)', () => {
+    const cameras = (tracks: FakeTrack[]) => tracks.filter((t) => t.kind === 'video');
+
+    it('closes the camera when off and opens a new one into the same outgoing track when on', async () => {
+      const { media, getUserMedia, tracks, enhancer } = make();
+      await media.requestPermissions();
+      const f = fakeRealtime();
+      peerOf(f, media as never).connect(PEER, { callId: CALL, role: 'offerer', ice: ICE });
+      await vi.advanceTimersByTimeAsync(0);
+      const before = media.localStream.get()!.native.getVideoTracks()[0];
+      media.setCameraOn(false);
+      expect(cameras(tracks)[0]!.stopped).toBe(true);
+      expect(enhancer.releaseSource).toHaveBeenCalledTimes(1);
+      expect(tracks.find((t) => t.kind === 'audio')!.stopped).toBe(false);
+      media.setCameraOn(true);
+      expect(media.cameraOn.get()).toBe(false); // not on until the browser has delivered it
+      await vi.advanceTimersByTimeAsync(0);
+      expect(getUserMedia).toHaveBeenCalledTimes(2);
+      expect(media.cameraOn.get()).toBe(true);
+      expect(media.deviceLost.get()).toBe(false);
+      expect(enhancer.setSource).toHaveBeenCalledWith(cameras(tracks)[1]);
+      expect(media.localStream.get()!.native.getVideoTracks()[0]).toBe(before);
+      expect(f.sentOf('signal.offer')).toHaveLength(1); // no renegotiation
+    });
+
+    it('switching the camera while it is off opens nothing, and the chosen side is used later', async () => {
+      const { media, getUserMedia } = make();
+      await media.requestPermissions();
+      media.setCameraOn(false);
+      media.switchCamera();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(getUserMedia).toHaveBeenCalledTimes(1);
+      expect(media.facing.get()).toBe('back');
+      media.setCameraOn(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(getUserMedia.mock.calls[1]![0]).toMatchObject({ video: { facingMode: 'environment' } });
+    });
+
+    it('closes a camera that arrives after it was switched off again', async () => {
+      const { media, tracks } = make();
+      await media.requestPermissions();
+      media.setCameraOn(false);
+      media.setCameraOn(true);
+      media.setCameraOn(false);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(media.cameraOn.get()).toBe(false);
+      expect(cameras(tracks).every((t) => t.stopped)).toBe(true);
+    });
+
+    it('a muted microphone does not make the closed camera look lost', async () => {
+      const { media, tracks } = make();
+      await media.requestPermissions();
+      media.setCameraOn(false);
+      tracks.find((t) => t.kind === 'audio')!.end();
+      media.setMicOn(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(media.deviceLost.get()).toBe(false);
+      expect(media.cameraOn.get()).toBe(false);
+    });
   });
 
   describe('camera and microphone controls (OD-33)', () => {
@@ -892,6 +1014,64 @@ describe('real media pipeline (7.5, 7.6)', () => {
       await media.requestPermissions();
       expect(media.problem.get()).toBe(reason);
       expect(media.localStream.get()).toBeNull();
+    });
+
+    it.each([
+      [['prompt', 'prompt'], 'dismissed'],
+      [['granted', 'prompt'], 'dismissed'],
+      [['denied', 'prompt'], 'denied'],
+      [['granted', 'granted'], 'denied'], // refused by the operating system, not by the person just now
+    ])('tells a prompt closed without an answer from a refusal (%j)', async (states, reason) => {
+      const queue = [...states];
+      const media = createRealMediaPipeline({
+        devices: { getUserMedia: () => Promise.reject(Object.assign(new Error('no'), { name: 'NotAllowedError' })) },
+        permissions: { query: async () => ({ state: queue.shift() }) as PermissionStatus },
+      });
+      expect(await media.requestPermissions()).toBe('denied');
+      expect(media.problem.get()).toBe(reason);
+    });
+
+    /** Like many phones: the second camera cannot be opened while the first is held. */
+    const phone = async (broken: 'back' | 'both' | null = null) => {
+      const h = make();
+      await h.media.requestPermissions();
+      const open = h.getUserMedia.getMockImplementation()!;
+      h.getUserMedia.mockImplementation(async (c: MediaStreamConstraints) => {
+        const side = (c.video as MediaTrackConstraints).facingMode === 'environment' ? 'back' : 'front';
+        const held = h.tracks.some((t) => t.kind === 'video' && !t.stopped);
+        if (held || broken === side || broken === 'both')
+          throw Object.assign(new Error('in use'), { name: 'NotReadableError' });
+        return open(c);
+      });
+      h.media.switchCamera();
+      await vi.advanceTimersByTimeAsync(0);
+      return h;
+    };
+    const held = (tracks: FakeTrack[]) => tracks.filter((t) => t.kind === 'video' && !t.stopped).length;
+
+    it('releases the camera before opening the other one', async () => {
+      const { media, tracks, enhancer } = await phone();
+      expect(media.facing.get()).toBe('back');
+      expect(held(tracks)).toBe(1);
+      expect(enhancer.setSource).toHaveBeenCalledTimes(1);
+      expect(media.cameraOn.get()).toBe(true);
+    });
+
+    it('takes the previous camera again when the other one cannot be opened', async () => {
+      const { media, tracks } = await phone('back');
+      expect(media.facing.get()).toBe('front');
+      expect(held(tracks)).toBe(1);
+      expect(media.cameraOn.get()).toBe(true);
+      expect(media.deviceLost.get()).toBe(false);
+    });
+
+    it('shows the camera as off when neither camera opens', async () => {
+      const { media, tracks } = await phone('both');
+      expect(held(tracks)).toBe(0);
+      expect(media.cameraOn.get()).toBe(false);
+      expect(media.deviceLost.get()).toBe(true);
+      expect(media.problem.get()).toBe('busy');
+      expect(media.micOn.get()).toBe(true);
     });
 
     it('closes a device the browser delivers after the call screen was left', async () => {

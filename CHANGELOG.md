@@ -4,6 +4,24 @@ All notable changes to Jingle Mingle. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+### Owner decisions of 2026-12-20 (not committed)
+
+- A backgrounded participant shows to the partner as "Video paused" until they return.
+- Camera off closes the camera and reopens it when switched on, with no renegotiation. The call-ended screen releases camera and microphone at once.
+- Fixed during testing of the above: with the camera released, a partner who joined received no video frames at all; blank frames are now drawn.
+- Recent Users offers Save only for a registered partner.
+- Outbox: delivered and dead events are deleted after 7 days in bounded sweeps; pending events never (migration 0013).
+- Fixed: on a phone held sideways the call controls were off screen.
+- Launch policy: staging and production require relay-only media and a TURN address with TLS on port 443 on its own host. Added an example TURN configuration and the Caddy routing; nothing is provisioned, and production hosting is not approved.
+
+### Android device testing and outbox retention (2026-12-19 and 20; not committed)
+
+- Delivered outbox events are deleted after `OUTBOX_RETENTION_S` (default 7 days; dead events too, see above).
+- Found on a real Android phone and fixed: switching cameras did nothing (the second camera cannot be opened while the first is held); closing the permission prompt was reported as "blocked in site settings"; prototype wording was shown with the real services; the online counter read "1 people online" (fixed after the phone session, not yet re-checked on it).
+- Phone video went from 7 to about 20 frames per second: the frame tiers bound the longer side, and the camera is asked for 640×360 instead of 1280×720.
+- Added tests: users with different or no keywords are all paired.
+- Phone testing is partial: see `docs/device-test-plan.md`.
+
 ### Closure work (2026-12-18)
 
 - Steps 8 to 10 (pull request 1, not yet on `main`): cleanup of calls and searches now waits for presence to be rebuilt after a Valkey restart; a call is reported connected when media arrives even if the browser's connection state lags (WebKit); added a load and recovery exercise, a starvation simulation, a cross-browser Playwright configuration and a physical-device test plan. Details: closure audit, section 9.

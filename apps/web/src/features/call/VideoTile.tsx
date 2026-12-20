@@ -22,6 +22,7 @@ export function VideoTile({
   muted,
   cameraOff,
   micOff,
+  paused,
 }: {
   video: 'local' | 'remote';
   label: string;
@@ -30,6 +31,7 @@ export function VideoTile({
   muted?: boolean;
   cameraOff?: boolean;
   micOff?: boolean;
+  paused?: boolean;
 }) {
   const ref = useRef<HTMLVideoElement>(null);
   const native = stream?.native ?? null;
@@ -55,7 +57,11 @@ export function VideoTile({
         muted={muted ?? false}
         aria-label={label}
         data-testid={`video-${video}`}
-        className={cn('h-full w-full object-cover', cameraOff && 'invisible', video === 'local' && 'scale-x-[-1]')}
+        className={cn(
+          'h-full w-full object-cover',
+          (cameraOff || paused) && 'invisible',
+          video === 'local' && 'scale-x-[-1]',
+        )}
       />
       <span className="absolute left-2 top-2 rounded-full bg-ink/70 px-2 py-0.5 text-xs font-semibold text-white">
         {label}
@@ -65,7 +71,12 @@ export function VideoTile({
           Muted
         </span>
       ) : null}
-      {placement === 'pip' ? null : cameraOff ? (
+      {paused && !cameraOff ? (
+        <span role="status" className="absolute inset-0 flex items-center justify-center text-center text-white">
+          Video paused
+        </span>
+      ) : null}
+      {placement === 'pip' || (paused && !cameraOff) ? null : cameraOff ? (
         <span className="absolute inset-0 flex items-center justify-center text-white">Camera is off</span>
       ) : stream?.mock && video === 'remote' ? (
         <span className="absolute inset-0 flex items-center justify-center px-4 text-center text-sm text-white/80">
