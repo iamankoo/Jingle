@@ -13,6 +13,7 @@ import { createFileLedger } from '../../src/infra/aril-ledger/file-ledger.js';
 import { OutboxDispatcher } from '../../src/infra/outbox/outbox-dispatcher.js';
 import {
   DEFAULT_STAFF_SESSION,
+  appendAudit,
   purgeExpiredAudit,
   stepAt,
   totpCode,
@@ -1368,6 +1369,7 @@ describe('owner decisions of 2026-12-22 (OD-10, 11, 12, 20, 29, 32)', () => {
       expect(r.body['minimumGroup']).toBe(5);
       const people = (v: unknown) => v === null || v === 0 || (typeof v === 'number' && v >= 5);
       const totals = r.body['totals'] as unknown as Record<string, number | null>;
+      expect(people(r.body['activeSanctions']), 'activeSanctions').toBe(true);
       for (const k of ['registrations', 'reports', 'moderationActions', 'sanctionsIssued'])
         expect(people(totals[k]), k).toBe(true);
       const series = r.body['series'] as unknown as Record<string, number | null>[];
@@ -1483,5 +1485,121 @@ describe('owner decisions of 2026-12-22 (OD-10, 11, 12, 20, 29, 32)', () => {
       // Other profile changes are not held back by it.
       expect((await u.request('PATCH', '/v1/profile', { matchmaking: {} })).status).not.toBe(429);
     });
+  });
+});
+
+describe('permission matrix, route by route (closure review)', () => {
+  type Call = readonly [Method, string, unknown?];
+  const newStaff = { login: 'x.y', displayName: 'X', password: 'a-long-enough-password-1' };
+  const calls: readonly Call[] = [
+    ['GET', '/admin/v1/monitoring'],
+    ['GET', '/admin/v1/analytics'],
+    ['GET', '/admin/v1/reports'],
+    ['GET', '/admin/v1/reports/1'],
+    ['POST', '/admin/v1/reports/1/claim', { version: 1 }],
+    ['POST', '/admin/v1/reports/1/decision', { version: 1, decision: 'dismiss' }],
+    ['POST', '/admin/v1/users/1/sanctions', { type: 'warning', reason: 'x' }],
+    ['GET', '/admin/v1/sanctions'],
+    ['POST', '/admin/v1/sanctions/1/lift', { reason: 'x' }],
+    ['GET', '/admin/v1/users?q=abc'],
+    ['GET', '/admin/v1/users/1'],
+    ['POST', '/admin/v1/users/1/restore', { reason: 'x' }],
+    ['POST', '/admin/v1/users/1/delete', { reason: 'x' }],
+    ['GET', '/admin/v1/config'],
+    ['GET', '/admin/v1/config/features/history'],
+    ['GET', '/admin/v1/audit'],
+    ['GET', '/admin/v1/audit/verify'],
+    ['GET', '/admin/v1/staff'],
+    ['POST', '/admin/v1/staff', newStaff],
+    ['PATCH', '/admin/v1/staff/1', { status: 'active' }],
+    ...(['features', 'safety', 'keywords', 'announcement', 'matching', 'product', 'limits'] as const).map(
+      (key): Call => ['PUT', `/admin/v1/config/${key}`, { expectedVersion: 0, value: {}, reason: 'x' }],
+    ),
+  ];
+
+  it('refuses every operation to staff who hold only the overview permission', async () => {
+    const list = (await boss.request('GET', '/admin/v1/staff')).body['staff'] as unknown as {
+      adminId: number;
+      login: string;
+      permissions: Permission[];
+    }[];
+    const target = list.find((s) => s.login === 'mod.one')!;
+    await boss.stepUp();
+    const patch = (permissions: string[]) =>
+      boss.request('PATCH', `/admin/v1/staff/${target.adminId}`, { permissions });
+    expect((await patch(['overview.view'])).status).toBe(200);
+    try {
+      const limited = await Staff.signedIn('mod.one');
+      expect((await limited.request('GET', '/admin/v1/overview')).status).toBe(200);
+      for (const [method, url, body] of calls) {
+        expect((await limited.request(method, url, body)).status, `${method} ${url}`).toBe(403);
+      }
+    } finally {
+      expect((await patch(target.permissions)).status).toBe(200);
+      mod = await Staff.signedIn('mod.one');
+    }
+  });
+
+  it('keeps the Super Admin operations from an Admin who holds every other permission', async () => {
+    const superOnly: readonly Call[] = [
+      ['POST', '/admin/v1/users/1/delete', { reason: 'x' }],
+      ['GET', '/admin/v1/staff'],
+      ['POST', '/admin/v1/staff', newStaff],
+      ['PATCH', '/admin/v1/staff/1', { status: 'disabled' }],
+      ['PUT', '/admin/v1/config/safety', { expectedVersion: 0, value: {}, reason: 'x' }],
+      ['PUT', '/admin/v1/config/keywords', { expectedVersion: 0, value: {}, reason: 'x' }],
+    ];
+    for (const [method, url, body] of superOnly) {
+      expect((await mod.request(method, url, body)).status, `${method} ${url}`).toBe(403);
+    }
+    const someone = await User.registered();
+    const detail = await mod.request('GET', `/admin/v1/users/${someone.userId}`);
+    expect(detail.status).toBe(200);
+    expect((detail.body['user'] as unknown as { email: string | null }).email).toBeNull();
+  });
+
+  it('shows a deleted audit entry to the chain check even when the table owner switches the trigger off', async () => {
+    for (let i = 0; i < 2; i += 1) {
+      await db.transaction((tx) => appendAudit(tx, { actorAdminId: null, action: 'matrix.test', outcome: 'allowed' }));
+    }
+    const ids = (
+      await owner.query<{ audit_id: string }>(
+        "SELECT audit_id::text FROM administration.admin_audit_logs WHERE action = 'matrix.test' ORDER BY audit_id",
+      )
+    ).rows.map((r) => r.audit_id);
+    expect(ids).toHaveLength(2);
+    const saved = await one<Record<string, unknown>>(
+      'SELECT * FROM administration.admin_audit_logs WHERE audit_id = $1',
+      [ids[0]],
+    );
+    const triggers = (on: boolean) =>
+      owner.query(`ALTER TABLE administration.admin_audit_logs ${on ? 'ENABLE' : 'DISABLE'} TRIGGER USER`);
+    await triggers(false);
+    await owner.query('DELETE FROM administration.admin_audit_logs WHERE audit_id = $1', [ids[0]]);
+    await triggers(true);
+    expect((await verifyChain(db)).brokenAt).toBe(Number(ids[1]));
+    await triggers(false);
+    await owner.query(
+      `INSERT INTO administration.admin_audit_logs (audit_id, occurred_at, actor_admin_id, action, outcome, target_kind,
+                target_id, reason, before_state, after_state, request_id, previous_hash, entry_hash)
+       OVERRIDING SYSTEM VALUE VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+      [
+        saved['audit_id'],
+        saved['occurred_at'],
+        saved['actor_admin_id'],
+        saved['action'],
+        saved['outcome'],
+        saved['target_kind'],
+        saved['target_id'],
+        saved['reason'],
+        saved['before_state'] === null ? null : JSON.stringify(saved['before_state']),
+        saved['after_state'] === null ? null : JSON.stringify(saved['after_state']),
+        saved['request_id'],
+        saved['previous_hash'],
+        saved['entry_hash'],
+      ],
+    );
+    await triggers(true);
+    expect((await verifyChain(db)).brokenAt).toBeNull();
   });
 });

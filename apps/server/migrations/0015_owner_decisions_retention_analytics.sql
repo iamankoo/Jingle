@@ -27,7 +27,9 @@ GRANT SELECT ON administration.metrics_hourly TO jingle_readonly;
 CREATE INDEX ix_connection_requests_resolved ON social.connection_requests (resolved_at) WHERE resolved_at IS NOT NULL;
 
 -- The audit log: an entry can be deleted only once it is two years old (OD-20). Updates and truncation stay refused for
--- everyone. The application role has no DELETE privilege; only the function below deletes, and only expired entries.
+-- every statement that reaches the trigger. The application role has no DELETE privilege; only the function below
+-- deletes, and only expired entries. This protects against the application and against staff. The table owner or a
+-- superuser can still switch the trigger off: the hash chain makes that detectable, it does not prevent it.
 CREATE OR REPLACE FUNCTION administration.refuse_audit_change() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF TG_OP = 'DELETE' THEN

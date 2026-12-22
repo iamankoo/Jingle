@@ -262,7 +262,8 @@ export function createAdminService(deps: AdminDeps) {
           period,
           from: since.toISOString(),
           accounts: { registered: accounts.registered },
-          activeSanctions,
+          // A count of people under sanction: withheld when it is 1 to 4, like the other counts about people.
+          activeSanctions: guard(activeSanctions),
           totals: {
             searches,
             peopleMatched: sum('matching_matched'),

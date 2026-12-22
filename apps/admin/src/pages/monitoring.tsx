@@ -187,7 +187,7 @@ interface AnalyticsRow {
 interface Analytics {
   period: 'day' | 'week' | 'month';
   accounts: { registered: number };
-  activeSanctions: number;
+  activeSanctions: number | null;
   minimumGroup: number;
   totals: Omit<AnalyticsRow, 'bucket' | 'peakOnline'>;
   rates: { searchMatched: number | null; callConnected: number | null };
@@ -221,7 +221,7 @@ export function AnalyticsPage() {
             <Stats
               values={[
                 ['Registered accounts', d.accounts.registered],
-                ['Sanctions in effect', d.activeSanctions],
+                ['Sanctions in effect', figure(d.activeSanctions)],
                 ['Registrations', figure(d.totals.registrations)],
                 ['Searches', d.totals.searches],
                 ['People matched', d.totals.peopleMatched],

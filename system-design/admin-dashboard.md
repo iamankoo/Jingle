@@ -66,9 +66,10 @@ flowchart LR
 | Configuration: safety-critical parameters and emergency controls | Yes | To be decided (OD-18) |
 | Manage staff accounts and role assignments | Yes | No |
 | View audit logs | Yes | Yes (possibly limited, OD-18) |
-| Modify or delete audit logs | **No one** | **No one** |
+| Modify audit logs | **No one** | **No one** |
+| Delete audit logs | **No one**; only the database retention function removes entries older than 2 years | **No one** |
 
-Only the last two rows of the table are fixed now: staff management belongs to the Super Admin alone, and audit logs are immutable for everyone. The rest follows "broad access below Super Admin", with the exact split in OD-18.
+Only the last two rows of the table are fixed now: staff management belongs to the Super Admin alone, and audit logs cannot be edited through the application or the Admin Console by anyone (the table owner or a superuser could still switch the database trigger off; the hash chain makes that detectable, not impossible). The rest follows "broad access below Super Admin", with the exact split in OD-18.
 
 ## 4. Inputs and Outputs
 
@@ -186,4 +187,5 @@ Admin permissions marked "No" are the parts OD-18 leaves open; they are held by 
 | `safety.emergency`, `safety.keywords` | Yes | No |
 | `audit.view` | Yes | Yes |
 | `staff.manage` | Yes | No |
-| Modify or delete audit entries | No one | No one |
+| Modify audit entries | No one | No one |
+| Delete audit entries | No one; only the retention function, after 2 years | No one |
