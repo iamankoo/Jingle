@@ -13,6 +13,7 @@ import { createFileLedger } from '../../src/infra/aril-ledger/file-ledger.js';
 import { OutboxDispatcher } from '../../src/infra/outbox/outbox-dispatcher.js';
 import {
   DEFAULT_STAFF_SESSION,
+  PERMISSIONS,
   appendAudit,
   purgeExpiredAudit,
   stepAt,
@@ -367,11 +368,12 @@ afterAll(async () => {
 
 describe('staff accounts and sign-in (8.5, 8.6)', () => {
   it('bootstraps the first accounts once, with exactly one Super Admin and no readable secret', async () => {
-    const person = (login: string, role: 'super_admin' | 'admin') => ({
+    const person = (login: string, role: 'super_admin' | 'admin', departments?: string[]) => ({
       login,
       displayName: login,
       password: STAFF_PASSWORD,
       role,
+      ...(departments ? { departments } : {}),
     });
     await expect(staffService.bootstrap([person('nobody', 'admin')])).rejects.toMatchObject({ code: 'invalid' });
     await expect(
@@ -380,10 +382,17 @@ describe('staff accounts and sign-in (8.5, 8.6)', () => {
     await expect(
       staffService.bootstrap([{ ...person('weak', 'super_admin'), password: 'password123' }]),
     ).rejects.toMatchObject({ code: 'invalid' });
+    // A department that does not exist refuses the whole bootstrap and leaves nothing behind.
+    await expect(
+      staffService.bootstrap([person('boss', 'super_admin'), person('founder.two', 'admin', ['nowhere'])]),
+    ).rejects.toMatchObject({ code: 'invalid' });
     expect(await count('SELECT 1 FROM administration.admin_users')).toBe(0);
 
-    const made = await staffService.bootstrap([person('mod.one', 'admin'), person('boss', 'super_admin')]);
-    expect(made.map((m) => m.login)).toEqual(['boss', 'mod.one']);
+    const made = await staffService.bootstrap([
+      person('founder.two', 'admin', ['backend', 'system-design']),
+      person('boss', 'super_admin'),
+    ]);
+    expect(made.map((m) => m.login)).toEqual(['boss', 'founder.two']);
     for (const m of made) secrets.set(m.login, secretOf(m.otpauth));
     await expect(staffService.bootstrap([person('late', 'super_admin')])).rejects.toMatchObject({ code: 'conflict' });
 
@@ -400,6 +409,16 @@ describe('staff accounts and sign-in (8.5, 8.6)', () => {
     // No user account or reserved ARIL ID carries a staff right.
     expect(await count("SELECT 1 FROM identity.users WHERE aril_id <= 'ARIL00000010'")).toBe(0);
     boss = await Staff.signedIn('boss');
+    // An ordinary staff member (the role default), created through the console by a founder.
+    await boss.stepUp();
+    const clerk = await boss.request('POST', '/admin/v1/staff', {
+      login: 'mod.one',
+      displayName: 'Moderator One',
+      password: STAFF_PASSWORD,
+      departments: ['support'],
+    });
+    expect(clerk.status).toBe(200);
+    secrets.set('mod.one', secretOf(clerk.body['otpauth'] as unknown as string));
     mod = await Staff.signedIn('mod.one');
   });
 
@@ -767,7 +786,7 @@ describe('review and decisions (8.2, 8.3)', () => {
 });
 
 describe('permissions and audit (8.5, 8.7)', () => {
-  it('keeps Super Admin operations from an Admin and records each refusal', async () => {
+  it('keeps privileged operations from ordinary staff and records each refusal', async () => {
     const user = await User.registered();
     const attempts: [Method, string, unknown, string][] = [
       ['POST', `/admin/v1/users/${user.userId}/delete`, { reason: 'x' }, 'user.force_delete'],
@@ -943,7 +962,7 @@ describe('monitoring and user management (8.9)', () => {
     }
   });
 
-  it('finds users for permitted staff only and shows contact data to the Super Admin only', async () => {
+  it('finds users for permitted staff only and shows contact data only with the contact permission', async () => {
     const user = await User.registered();
     const aril = `ARIL${String(user.userId).padStart(8, '0')}`;
     for (const term of [user.username, aril]) {
@@ -963,7 +982,7 @@ describe('monitoring and user management (8.9)', () => {
     expect((await mod.request('GET', '/admin/v1/users/99999999')).status).toBe(404);
   });
 
-  it('restores a pending deletion and permanently deletes on a Super Admin order', async () => {
+  it('restores a pending deletion and permanently deletes on a founder order', async () => {
     const user = await User.registered();
     expect((await user.request('POST', '/v1/account/delete', { password: PASSWORD })).status).toBe(200);
     expect(
@@ -1510,6 +1529,7 @@ describe('permission matrix, route by route (closure review)', () => {
     ['GET', '/admin/v1/audit'],
     ['GET', '/admin/v1/audit/verify'],
     ['GET', '/admin/v1/staff'],
+    ['POST', '/admin/v1/departments', { code: 'zz-team', name: 'ZZ Team' }],
     ['POST', '/admin/v1/staff', newStaff],
     ['PATCH', '/admin/v1/staff/1', { status: 'active' }],
     ...(['features', 'safety', 'keywords', 'announcement', 'matching', 'product', 'limits'] as const).map(
@@ -1540,7 +1560,7 @@ describe('permission matrix, route by route (closure review)', () => {
     }
   });
 
-  it('keeps the Super Admin operations from an Admin who holds every other permission', async () => {
+  it('keeps privileged operations from ordinary staff who hold every permission that can be granted', async () => {
     const superOnly: readonly Call[] = [
       ['POST', '/admin/v1/users/1/delete', { reason: 'x' }],
       ['GET', '/admin/v1/staff'],
@@ -1601,5 +1621,345 @@ describe('permission matrix, route by route (closure review)', () => {
     );
     await triggers(true);
     expect((await verifyChain(db)).brokenAt).toBeNull();
+  });
+});
+
+describe('owner decisions of 2026-12-22, second set (OD-18 founders and departments, OD-19 purge)', () => {
+  const versionOf = async (who: Staff, key: string) =>
+    (
+      (await who.request('GET', '/admin/v1/config')).body['entries'] as unknown as { key: string; version: number }[]
+    ).find((e) => e.key === key)!.version;
+  const valueOf = async (who: Staff, key: string) =>
+    (
+      (await who.request('GET', '/admin/v1/config')).body['entries'] as unknown as { key: string; value: unknown }[]
+    ).find((e) => e.key === key)!.value;
+  const staffList = async (who: Staff) =>
+    (await who.request('GET', '/admin/v1/staff')).body['staff'] as unknown as {
+      adminId: number;
+      login: string;
+      role: string;
+      permissions: string[];
+      departments: string[];
+    }[];
+
+  describe('OD-18: all three founders are unrestricted, ordinary staff are not', () => {
+    it('gives the Super Admin and both co-founder Admins every permission, and an ordinary member the default', async () => {
+      const list = await staffList(boss);
+      const all = [...PERMISSIONS].sort();
+      expect(list.find((s) => s.login === 'boss')!.permissions.sort()).toEqual(all);
+      expect(list.find((s) => s.login === 'founder.two')!.permissions.sort()).toEqual(all);
+      const ordinary = list.find((s) => s.login === 'mod.one')!;
+      expect(ordinary.permissions).not.toContain('staff.manage');
+      expect(ordinary.permissions).not.toContain('users.delete');
+      expect(ordinary.permissions.length).toBe(14);
+    });
+
+    it('lets a co-founder Admin do everything the Super Admin can, with step-up, and audits it', async () => {
+      const founder = await Staff.signedIn('founder.two');
+      const victim = await User.registered();
+      // sees contact details
+      const seen = await founder.request('GET', `/admin/v1/users/${victim.userId}`);
+      expect((seen.body['user'] as unknown as { email: string | null }).email).toBe(victim.email);
+      // every configuration key, including the safety ones, needs step-up first
+      expect(
+        (
+          await founder.request('PUT', '/admin/v1/config/safety', {
+            expectedVersion: await versionOf(founder, 'safety'),
+            value: await valueOf(founder, 'safety'),
+            reason: 'x',
+          })
+        ).body,
+      ).toMatchObject({ error: 'step_up_required' });
+      await founder.stepUp();
+      for (const key of ['matching', 'features', 'product', 'limits', 'safety', 'keywords', 'announcement']) {
+        const put = await founder.request('PUT', `/admin/v1/config/${key}`, {
+          expectedVersion: await versionOf(founder, key),
+          value: await valueOf(founder, key),
+          reason: 'founder check',
+        });
+        expect(put.status, key).toBe(200);
+      }
+      // staff management, with permissions, and the audit log
+      const made = await founder.request('POST', '/admin/v1/staff', {
+        login: 'hr.lead',
+        displayName: 'HR Lead',
+        password: STAFF_PASSWORD,
+        departments: ['hr'],
+      });
+      expect(made.status).toBe(200);
+      const id = made.body['adminId'] as unknown as number;
+      const before = await auditRows('staff.update', 'allowed');
+      expect(
+        (await founder.request('PATCH', `/admin/v1/staff/${id}`, { permissions: ['overview.view', 'reports.view'] }))
+          .status,
+      ).toBe(200);
+      expect(await auditRows('staff.update', 'allowed')).toBe(before + 1);
+      expect((await founder.request('PATCH', `/admin/v1/staff/${id}`, { status: 'disabled' })).status).toBe(200);
+      expect((await founder.request('GET', '/admin/v1/audit/verify')).status).toBe(200);
+      // permanent deletion
+      expect(
+        (await founder.request('POST', `/admin/v1/users/${victim.userId}/delete`, { reason: 'Founder order' })).status,
+      ).toBe(204);
+      expect(
+        (
+          await one<{ account_status: string }>('SELECT account_status FROM identity.users WHERE user_id = $1', [
+            victim.userId,
+          ])
+        ).account_status,
+      ).toBe('purged');
+      expect(await auditRows('user.force_delete', 'allowed')).toBeGreaterThanOrEqual(1);
+    });
+
+    it('never lets an Admin disable the Super Admin, grant staff.manage, or lose their own staff.manage by editing the rest', async () => {
+      const founder = await Staff.signedIn('founder.two');
+      await founder.stepUp();
+      const list = await staffList(founder);
+      const superId = list.find((s) => s.login === 'boss')!.adminId;
+      const selfId = list.find((s) => s.login === 'founder.two')!.adminId;
+      const ordinaryId = list.find((s) => s.login === 'mod.one')!.adminId;
+      expect((await founder.request('PATCH', `/admin/v1/staff/${superId}`, { status: 'disabled' })).status).toBe(409);
+      expect(
+        (await founder.request('PATCH', `/admin/v1/staff/${ordinaryId}`, { permissions: ['staff.manage'] })).status,
+      ).toBe(400);
+      expect(
+        (await founder.request('PATCH', `/admin/v1/staff/${ordinaryId}`, { permissions: ['no.such'] })).status,
+      ).toBe(400);
+      const rest = PERMISSIONS.filter((p) => p !== 'staff.manage');
+      expect(
+        (await founder.request('PATCH', `/admin/v1/staff/${selfId}`, { permissions: ['overview.view'] })).status,
+      ).toBe(200);
+      // A change of rights ends the person's sessions (existing behaviour): sign in again, as the person would.
+      expect((await founder.request('GET', '/admin/v1/overview')).status).toBe(401);
+      const again = await Staff.signedIn('founder.two');
+      await again.stepUp();
+      const after = (await staffList(again)).find((s) => s.login === 'founder.two')!;
+      expect(after.permissions.sort()).toEqual(['overview.view', 'staff.manage']);
+      expect((await again.request('PATCH', `/admin/v1/staff/${selfId}`, { permissions: [...rest] })).status).toBe(200);
+      const restored = await Staff.signedIn('founder.two');
+      expect((await staffList(restored)).find((s) => s.login === 'founder.two')!.permissions.sort()).toEqual(
+        [...PERMISSIONS].sort(),
+      );
+    });
+
+    it('still refuses ordinary staff and strangers every privileged route', async () => {
+      const privileged: readonly [Method, string, unknown?][] = [
+        ['GET', '/admin/v1/staff'],
+        ['POST', '/admin/v1/departments', { code: 'legal-x', name: 'Legal X' }],
+        ['POST', '/admin/v1/users/1/delete', { reason: 'x' }],
+        ['PUT', '/admin/v1/config/keywords', { expectedVersion: 0, value: {}, reason: 'x' }],
+      ];
+      for (const [method, url, body] of privileged) {
+        expect((await mod.request(method, url, body)).status, url).toBe(403);
+        expect((await new Staff('nobody').request(method, url, body)).status, url).toBe(401);
+      }
+    });
+  });
+
+  describe('OD-18: departments set a default focus and never limit access', () => {
+    it('seeds the ten departments, and tells each person their default focus', async () => {
+      const founder = await Staff.signedIn('founder.two');
+      const names = (
+        (await founder.request('GET', '/admin/v1/departments')).body['departments'] as unknown as { code: string }[]
+      ).map((d) => d.code);
+      for (const code of [
+        'full-stack',
+        'ai',
+        'web-design',
+        'backend',
+        'system-design',
+        'support',
+        'business-development',
+        'hr',
+        'social-media',
+        'planning',
+      ]) {
+        expect(names).toContain(code);
+      }
+      const me = await founder.request('GET', '/admin/v1/session');
+      expect(me.body['departments']).toEqual(['backend', 'system-design']);
+      expect((await boss.request('GET', '/admin/v1/session')).body['departments']).toEqual([]); // platform-wide
+      expect((await mod.request('GET', '/admin/v1/session')).body['departments']).toEqual(['support']);
+    });
+
+    it("is not an access boundary: a backend co-founder acts in every other department's area", async () => {
+      const founder = await Staff.signedIn('founder.two');
+      for (const url of [
+        '/admin/v1/reports',
+        '/admin/v1/monitoring',
+        '/admin/v1/analytics',
+        '/admin/v1/audit',
+        '/admin/v1/config',
+        '/admin/v1/staff',
+        '/admin/v1/sanctions',
+      ]) {
+        expect((await founder.request('GET', url)).status, url).toBe(200);
+      }
+    });
+
+    it('creates and assigns departments with step-up and audit, refusing bad codes, duplicates and unknown ones', async () => {
+      const founder = await Staff.signedIn('founder.two');
+      const body = { code: 'legal', name: 'Legal' };
+      expect((await founder.request('POST', '/admin/v1/departments', body)).body).toMatchObject({
+        error: 'step_up_required',
+      });
+      await founder.stepUp();
+      expect((await founder.request('POST', '/admin/v1/departments', body)).status).toBeLessThan(300);
+      expect((await founder.request('POST', '/admin/v1/departments', body)).status).toBe(409);
+      expect((await founder.request('POST', '/admin/v1/departments', { code: 'Bad Code', name: 'x' })).status).toBe(
+        400,
+      );
+      expect(await auditRows('department.create', 'allowed')).toBe(1);
+      const id = (await staffList(founder)).find((s) => s.login === 'mod.one')!.adminId;
+      expect(
+        (await founder.request('PATCH', `/admin/v1/staff/${id}`, { departments: ['support', 'legal'] })).status,
+      ).toBe(200);
+      expect((await staffList(founder)).find((s) => s.login === 'mod.one')!.departments).toEqual(['support', 'legal']);
+      expect((await founder.request('PATCH', `/admin/v1/staff/${id}`, { departments: ['nope'] })).status).toBe(400);
+      // moving someone between departments never changes what they may do
+      const permissions = (await staffList(founder)).find((s) => s.login === 'mod.one')!.permissions;
+      expect(permissions.length).toBe(14);
+    });
+  });
+
+  describe('OD-19: at the purge, blocks go and reports stay, with the reporter anonymized', () => {
+    const makeDue = (userId: number) =>
+      owner.query(
+        `UPDATE identity.users SET deletion_requested_at = now() - interval '30 days', purge_after = now() WHERE user_id = $1`,
+        [userId],
+      );
+    async function scene() {
+      const [leaver, p1, p2, p3] = [
+        await User.registered(),
+        await User.registered(),
+        await User.registered(),
+        await User.registered(),
+      ];
+      expect((await leaver.report(p1, 'harassment_bullying', 'they were rude')).status).toBe(202); // filed BY the leaver
+      expect((await p2.report(leaver, 'scam')).status).toBe(202); // filed ABOUT the leaver
+      expect((await leaver.request('POST', '/v1/blocked', { ref: await leaver.refTo(p1) })).status).toBeLessThan(300);
+      expect((await p2.request('POST', '/v1/blocked', { ref: await p2.refTo(leaver) })).status).toBeLessThan(300);
+      expect((await p1.request('POST', '/v1/blocked', { ref: await p1.refTo(p3) })).status).toBeLessThan(300);
+      const by = await reportOf(leaver, p1);
+      const about = await reportOf(p2, leaver);
+      expect(
+        (await boss.request('POST', `/admin/v1/reports/${by.report_id}/claim`, { version: by.row_version })).status,
+      ).toBe(204);
+      expect((await leaver.request('POST', '/v1/account/delete', { password: PASSWORD })).status).toBe(200);
+      await makeDue(leaver.userId);
+      expect(await services.identity.purgeDueAccounts(50, services.lifecycleHooks)).toContain(leaver.userId);
+      return { leaver, p1, p2, p3, by: Number(by.report_id), about: Number(about.report_id) };
+    }
+
+    it('deletes blocks in both directions and keeps blocks between other people', async () => {
+      const t = await scene();
+      expect(
+        await count('SELECT 1 FROM social.blocked_users WHERE blocker_user_id = $1 OR blocked_user_id = $1', [
+          t.leaver.userId,
+        ]),
+      ).toBe(0);
+      expect(
+        await count('SELECT 1 FROM social.blocked_users WHERE blocker_user_id = $1 AND blocked_user_id = $2', [
+          t.p1.userId,
+          t.p3.userId,
+        ]),
+      ).toBe(1);
+    });
+
+    it('keeps reports filed by the purged person, without naming them, and keeps them reviewable', async () => {
+      const t = await scene();
+      const row = await one<{
+        reporter_user_id: string | null;
+        reporter_anonymized_at: Date | null;
+        description: string | null;
+        status: string;
+      }>(
+        'SELECT reporter_user_id::text, reporter_anonymized_at, description, status FROM moderation.user_reports WHERE report_id = $1',
+        [t.by],
+      );
+      expect(row.reporter_user_id).toBeNull();
+      expect(row.reporter_anonymized_at).not.toBeNull();
+      expect(row.description).toBe('they were rude'); // the text about someone else's conduct stays
+      expect(row.status).toBe('in_review');
+      const detail = await boss.request('GET', `/admin/v1/reports/${t.by}`);
+      expect(detail.status).toBe(200);
+      const report = detail.body['report'] as unknown as { reporter: unknown; reported: { userId: number } };
+      expect(report.reporter).toBeNull();
+      expect(report.reported.userId).toBe(t.p1.userId);
+      expect(detail.body['reportsFiledByReporter']).toBe(0);
+      const version = (
+        await one<{ row_version: number }>('SELECT row_version FROM moderation.user_reports WHERE report_id = $1', [
+          t.by,
+        ])
+      ).row_version;
+      expect(
+        (await boss.request('POST', `/admin/v1/reports/${t.by}/decision`, { version, decision: 'dismiss' })).status,
+      ).toBe(200);
+      expect(JSON.stringify(detail.body)).not.toContain(t.leaver.email);
+    });
+
+    it('keeps reports about the purged person on the retired identity, with no name or e-mail anywhere', async () => {
+      const t = await scene();
+      const row = await one<{ reporter_user_id: string; reported_user_id: string }>(
+        'SELECT reporter_user_id::text, reported_user_id::text FROM moderation.user_reports WHERE report_id = $1',
+        [t.about],
+      );
+      expect(Number(row.reported_user_id)).toBe(t.leaver.userId);
+      expect(Number(row.reporter_user_id)).toBe(t.p2.userId); // an active reporter is untouched
+      const detail = await boss.request('GET', `/admin/v1/reports/${t.about}`);
+      expect(detail.status).toBe(200);
+      const text = JSON.stringify(detail.body);
+      expect(text).not.toContain(t.leaver.email);
+      expect(text).not.toContain(t.leaver.username);
+      expect(await count('SELECT 1 FROM identity.credentials WHERE user_id = $1', [t.leaver.userId])).toBe(0);
+      expect(await count('SELECT 1 FROM profiles.user_profiles WHERE user_id = $1', [t.leaver.userId])).toBe(0);
+      expect(
+        (
+          await one<{ account_status: string }>('SELECT account_status FROM identity.users WHERE user_id = $1', [
+            t.leaver.userId,
+          ])
+        ).account_status,
+      ).toBe('purged');
+    });
+
+    it('keeps every foreign key intact, and the OD-20 schedule still removes the retained reports a year after they close', async () => {
+      const t = await scene();
+      const orphans = await count(
+        `SELECT 1 FROM moderation.user_reports r
+          WHERE NOT EXISTS (SELECT 1 FROM identity.users u WHERE u.user_id = r.reported_user_id)
+             OR (r.reporter_user_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM identity.users u WHERE u.user_id = r.reporter_user_id))`,
+      );
+      expect(orphans).toBe(0);
+      for (const id of [t.by, t.about]) {
+        const v = (
+          await one<{ row_version: number }>('SELECT row_version FROM moderation.user_reports WHERE report_id = $1', [
+            id,
+          ])
+        ).row_version;
+        expect(
+          (await boss.request('POST', `/admin/v1/reports/${id}/decision`, { version: v, decision: 'dismiss' })).status,
+        ).toBe(200);
+        await owner.query(
+          `UPDATE moderation.user_reports SET created_at = now() - interval '14 months', closed_at = now() - interval '13 months' WHERE report_id = $1`,
+          [id],
+        );
+      }
+      for (let i = 0; i < 20 && (await services.moderation.purgeExpired(100)) > 0; i += 1);
+      expect(
+        await count('SELECT 1 FROM moderation.user_reports WHERE report_id = ANY ($1::bigint[])', [[t.by, t.about]]),
+      ).toBe(0);
+    });
+
+    it('does nothing to a report whose reporter is still active, and a repeat purge changes nothing', async () => {
+      const t = await scene();
+      expect(
+        await count('SELECT 1 FROM moderation.user_reports WHERE report_id = $1 AND reporter_user_id IS NOT NULL', [
+          t.about,
+        ]),
+      ).toBe(1);
+      expect(await services.identity.purgeDueAccounts(50, services.lifecycleHooks)).not.toContain(t.leaver.userId);
+      expect(
+        await count('SELECT 1 FROM moderation.user_reports WHERE report_id = $1 AND reporter_user_id IS NULL', [t.by]),
+      ).toBe(1);
+    });
   });
 });

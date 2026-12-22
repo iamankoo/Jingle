@@ -37,7 +37,8 @@ interface ReportRow {
   reported: Person;
 }
 interface ReportDetail {
-  report: ReportRow & { reporter: Person; description: string | null };
+  /** `reporter` is null once the reporter's account was purged (OD-19). */
+  report: ReportRow & { reporter: Person | null; description: string | null };
   reportsAgainstReported: number;
   reportsFiledByReporter: number;
   reviews: { outcome: string; notes: string | null; underageFinding: string | null; at: string }[];
@@ -146,7 +147,13 @@ function ReportView({ id, onChange, onClose }: { id: number; onChange: () => voi
                 <div>
                   <dt className="inline font-semibold">Reporter: </dt>
                   <dd className="inline">
-                    <bdi>{d.report.reporter.name}</bdi> ({d.reportsFiledByReporter} reports filed)
+                    {d.report.reporter ? (
+                      <>
+                        <bdi>{d.report.reporter.name}</bdi> ({d.reportsFiledByReporter} reports filed)
+                      </>
+                    ) : (
+                      'Not shown: the reporter deleted their account'
+                    )}
                   </dd>
                 </div>
               </dl>

@@ -59,6 +59,13 @@ const EMPTY: Record<string, unknown> = {
   },
   '/audit': { entries: [] },
   '/staff': { staff: [] },
+  '/departments': {
+    departments: [
+      { code: 'backend', name: 'Backend Engineering', members: 1 },
+      { code: 'ai', name: 'AI', members: 0 },
+      { code: 'support', name: 'Support', members: 2 },
+    ],
+  },
 };
 
 interface Call {
@@ -73,6 +80,7 @@ function server(
   options: {
     permissions?: readonly string[];
     signedIn?: boolean;
+    departments?: readonly string[];
     answer?: (c: Call) => [number, unknown] | undefined;
   } = {},
 ) {
@@ -83,6 +91,7 @@ function server(
     displayName: 'Boss',
     role: 'admin',
     permissions: options.permissions ?? ALL,
+    departments: options.departments ?? [],
     csrfToken: 'token-1',
   };
   const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -133,6 +142,84 @@ describe('Admin Console', () => {
     }
     expect(api.calls.every((c) => c.method === 'GET')).toBe(true);
   }, 20_000);
+
+  it('starts a co-founder on their default departments, lets them switch to any other, and hides nothing', async () => {
+    const u = userEvent.setup();
+    const api = server({ departments: ['backend'] });
+    show(api.fetchImpl);
+    const nav = within(await screen.findByRole('navigation', { name: 'Administration' }));
+    expect(await nav.findByText(/Focus:/)).toHaveTextContent('Focus: Backend Engineering');
+    const select = nav.getByLabelText('Department focus');
+    await u.selectOptions(select, 'support');
+    expect(nav.getByText(/Focus:/)).toHaveTextContent('Focus: Support');
+    await u.selectOptions(select, 'all');
+    expect(nav.getByText(/Focus:/)).toHaveTextContent('Focus: Whole platform');
+    // a switch changes no module: all 11 stay available
+    expect(nav.getAllByRole('link')).toHaveLength(11);
+  });
+
+  it('opens a report whose reporter deleted their account, without naming or crashing (OD-19)', async () => {
+    const u = userEvent.setup();
+    const reported = { userId: 7, name: 'Someone' };
+    const api = server({
+      answer: (c) => {
+        if (c.method !== 'GET') return undefined;
+        if (c.path === '/reports') {
+          return [
+            200,
+            {
+              backlog: { open: 1, underage: 0 },
+              reports: [
+                {
+                  reportId: 5,
+                  category: 'scam',
+                  status: 'open',
+                  priority: 1,
+                  createdAt: '2026-12-22T10:00:00Z',
+                  version: 1,
+                  reported,
+                },
+              ],
+            },
+          ];
+        }
+        if (c.path === '/reports/5') {
+          return [
+            200,
+            {
+              report: {
+                reportId: 5,
+                category: 'scam',
+                status: 'open',
+                priority: 1,
+                createdAt: '2026-12-22T10:00:00Z',
+                version: 1,
+                reported,
+                reporter: null,
+                description: 'they asked for money',
+              },
+              reportsAgainstReported: 1,
+              reportsFiledByReporter: 0,
+              reviews: [],
+              timeline: [],
+              sanctions: [],
+            },
+          ];
+        }
+        return undefined;
+      },
+    });
+    show(api.fetchImpl, '/reports');
+    await u.click(await screen.findByRole('button', { name: 'Open report 5' }));
+    expect(await screen.findByText(/the reporter deleted their account/)).toBeInTheDocument();
+    expect(screen.getByText('they asked for money')).toBeInTheDocument();
+  });
+
+  it('starts the Super Admin on the whole platform', async () => {
+    show(server().fetchImpl);
+    const nav = within(await screen.findByRole('navigation', { name: 'Administration' }));
+    expect(await nav.findByText(/Focus:/)).toHaveTextContent('Focus: Whole platform');
+  });
 
   it('asks for the password and a code first, and sends no data request before that', async () => {
     const u = userEvent.setup();

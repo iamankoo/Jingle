@@ -13,7 +13,7 @@
 import type { Tunables } from './tunables.js';
 import { createRuntimeConfig } from './runtime-config.js';
 import { createMetrics, createStats } from '../modules/admin/index.js';
-import { createModeration, DEFAULT_MODERATION_LIMITS } from '../modules/moderation/index.js';
+import { anonymizeReporter, createModeration, DEFAULT_MODERATION_LIMITS } from '../modules/moderation/index.js';
 import { createHash } from 'node:crypto';
 import type { EventBus } from '../infra/bus/event-bus.js';
 import type { DurableStore } from '../infra/durable/durable-store.js';
@@ -131,6 +131,12 @@ export function composeServices(deps: ComposeDeps) {
   /** Users whose cached block set changed in a purge; refreshed after commit (best effort, the events repair the rest). */
   const lifecycleHooks: MergedHooks = mergeParticipants([
     { name: 'profile-preferences', onPurged: (tx, userId) => purgeProfile(tx, userId) },
+    {
+      name: 'moderation',
+      onPurged: async (tx, userId) => {
+        await anonymizeReporter(tx, userId);
+      },
+    },
     {
       name: 'matching',
       onPurged: async (tx, userId) => {

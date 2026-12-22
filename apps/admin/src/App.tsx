@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type FormEvent } from 'react';
 import { NavLink, Navigate, Route, Routes } from 'react-router';
 import { ApiError, createApi, type Me } from './api';
-import { can, messageOf, SessionContext, type Session } from './context';
+import { can, messageOf, SessionContext, useLoad, useSession, type Session } from './context';
 import { MODULES } from './modules';
 import { AnalyticsPage, CallsPage, LivePage, MatchmakingPage, OverviewPage } from './pages/monitoring';
 import { ReportsPage, UsersPage } from './pages/moderation';
@@ -100,8 +100,48 @@ function Credentials({
   );
 }
 
+/**
+ * The department switcher (OD-18, 2026-12-22). Everyone starts on their own default focus (the Super Admin on the
+ * whole platform) and can switch to any department. It is a focus, not a permission: nothing here, or on the server,
+ * is limited by it.
+ */
+function DepartmentFocus({ me }: { me: Me }) {
+  const { state } = useLoad<{ departments: { code: string; name: string }[] }>('/departments');
+  const [choice, setChoice] = useState('default');
+  const departments = state.status === 'ready' ? (state.data.departments ?? []) : [];
+  const nameOf = (code: string) => departments.find((d) => d.code === code)?.name ?? code;
+  const mine = me.departments ?? [];
+  const defaultLabel = mine.length > 0 ? mine.map(nameOf).join(', ') : 'Whole platform';
+  const focus = choice === 'default' ? defaultLabel : choice === 'all' ? 'Whole platform' : nameOf(choice);
+  return (
+    <div className="border-t border-line px-4 py-3 text-sm">
+      <label htmlFor="department-focus" className="block font-semibold text-ink">
+        Department focus
+      </label>
+      <select
+        id="department-focus"
+        value={choice}
+        onChange={(e) => setChoice(e.target.value)}
+        className="mt-1 w-full rounded-xl border border-line bg-white px-2 py-2"
+      >
+        <option value="default">My default: {defaultLabel}</option>
+        <option value="all">Whole platform</option>
+        {departments.map((d) => (
+          <option key={d.code} value={d.code}>
+            {d.name}
+          </option>
+        ))}
+      </select>
+      <p role="status" className="mt-1 text-ink-soft">
+        Focus: <bdi>{focus}</bdi>. This sets what you see first; it never limits what you may open.
+      </p>
+    </div>
+  );
+}
+
 function Console({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   const allowed = MODULES.filter((m) => can(me, m.permission));
+  const { me: signedIn } = useSession();
   return (
     <div className="flex min-h-dvh flex-col md:flex-row">
       <nav
@@ -126,6 +166,7 @@ function Console({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
             </li>
           ))}
         </ul>
+        {can(signedIn, 'overview.view') ? <DepartmentFocus me={signedIn} /> : null}
         <div className="flex items-center justify-between gap-2 border-t border-line px-4 py-3 text-sm">
           <span className="text-ink-soft">
             <bdi className="font-semibold text-ink">{me.displayName}</bdi> (

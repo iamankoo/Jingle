@@ -91,10 +91,18 @@ const auditQuery = z.strictObject({
   outcome: z.enum(['allowed', 'denied', 'failed']).optional(),
   before: id.optional(),
 });
-const createStaffBody = z.strictObject({ login: z.string().max(64), displayName: z.string().max(80), password });
+const departmentCodes = z.array(z.string().max(40)).max(10);
+const createStaffBody = z.strictObject({
+  login: z.string().max(64),
+  displayName: z.string().max(80),
+  password,
+  departments: departmentCodes.optional(),
+});
+const createDepartmentBody = z.strictObject({ code: z.string().max(40), name: z.string().max(60) });
 const updateStaffBody = z.strictObject({
   status: z.enum(['active', 'disabled']).optional(),
   permissions: z.array(z.string().max(64)).max(64).optional(),
+  departments: departmentCodes.optional(),
   password: password.optional(),
 });
 
@@ -184,6 +192,7 @@ export async function buildAdminApi(deps: AdminApiDeps) {
     displayName: who.displayName,
     role: who.role,
     permissions: [...who.permissions],
+    departments: [...who.departments],
     steppedUp: who.steppedUp,
     csrfToken: who.csrfToken,
   });
@@ -296,6 +305,10 @@ export async function buildAdminApi(deps: AdminApiDeps) {
     });
   });
   app.get('/admin/v1/audit/verify', (request) => admin.verifyAudit(actor(request)));
+  app.get('/admin/v1/departments', (request) => admin.listDepartments(actor(request)));
+  app.post('/admin/v1/departments', (request) =>
+    admin.createDepartment(actor(request), parse(createDepartmentBody, request.body)),
+  );
   app.get('/admin/v1/staff', (request) => admin.listStaff(actor(request)));
   app.post('/admin/v1/staff', (request) => admin.createStaff(actor(request), parse(createStaffBody, request.body)));
   app.patch('/admin/v1/staff/:id', (request) =>

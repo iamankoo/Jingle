@@ -4,6 +4,19 @@ All notable changes to Jingle Mingle. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+### Owner decisions OD-09, 12, 18, 19, 26, 42 applied to Phase 8 (2026-12-22; built, Phase 8 still not closed)
+
+- **Founders (OD-18):** the Super Admin and both co-founder Admins hold every permission; ordinary staff keep the least-privilege default. The bootstrap grants all 20 permissions to each person it creates and accepts an optional list of departments. `staff.manage` is recorded only by the bootstrap and survives edits to a founder's other permissions. No Moderator role.
+- **Departments (OD-18):** `administration.departments` (ten seeded) and `staff_departments`: team and default dashboard focus only, never read by an authorization check. `GET/POST /admin/v1/departments`; staff creation and update accept `departments`; the console has a department switcher.
+- **Purge (OD-19):** a report filed by a purged account keeps its content and timeline but no longer names the reporter; blocks are deleted in both directions (already built); reports follow the OD-20 schedule.
+- **Chat (OD-09):** the send limit is a sliding window (a fixed window let twice the limit through at a window boundary).
+- **Policy only, nothing deployed:** backups (OD-42, [docs/backup-and-restore-policy.md](docs/backup-and-restore-policy.md)), jurisdiction and legal review (OD-26) and age assurance (OD-12) are recorded as pre-launch gates ([docs/pre-launch-gates.md](docs/pre-launch-gates.md)).
+- **Database:** migration 0016 (additive; upgrade path from 0015 tested).
+- **Tooling:** the responsive Playwright suite no longer overwrites `docs/screenshots/phase-2` (output goes to `apps/web/test-results/screenshots`; `JINGLE_SHOTS_DIR` regenerates the reference set on purpose).
+- **Docs:** permission matrix rewritten; Linux commands; closure assessment; manual checklist classified.
+- **Tests (local Docker, PostgreSQL 16, Valkey 8, no EdgeFlow):** unit and web 586 passed, 1 skipped; integration 363 passed, 2 failed, 9 skipped (the two failures also fail on the commit before this work); mock UI 24 passed; dependency audit 0 vulnerabilities.
+- **Not done:** the real founder accounts, owner sign-off of the matrix, real-backend browsers on the final code, manual device checks, any deployment.
+
 ### Owner decisions OD-10, 11, 12, 20, 29, 32 applied to Phase 8 (2026-12-22; built, tested in CI, Phase 8 still not closed)
 
 - **Keywords (OD-32):** compared by NFC and case only (the compatibility folding of "ﬁ" is gone), control and invisible format characters refused, length counted in characters, the web client mirrors the server, and profile keyword updates are rate-limited (429 `rate_limited`; 20 per 10 minutes is provisional).

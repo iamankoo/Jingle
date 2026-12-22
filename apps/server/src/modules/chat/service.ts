@@ -9,7 +9,8 @@
  * Delivery through a short disconnect (D6): the SENDER's page keeps an unconfirmed message in memory and sends it again
  * until the recipient's page confirms it (`chat.delivered`). A repeat is relayed again unless it was confirmed.
  *
- * The limits are PROVISIONAL (OD-09 leaves length and rate open): 1000 characters, 10 messages per 10 seconds.
+ * The limits are the launch values the owner approved on 2026-12-22 (OD-09): 1000 characters, 10 messages per 10 seconds per
+ * user, as a burst up to 10 with the sustained rate held by a sliding window. Chat has no HTTP route: this is the only path.
  */
 import type { EventBus } from '../../infra/bus/event-bus.js';
 import { CHANNELS } from '../../infra/bus/event-bus.js';
@@ -110,8 +111,14 @@ export function createChat(deps: ChatDeps) {
       const dedupKey = markerKey('dedup', callId, userId, clientMsgId);
       // A repeat of a message already accepted is not charged again: the sender is waiting for its confirmation.
       if ((await ephemeral.get(dedupKey)) === null) {
-        const window = Math.floor(now() / limits.windowMs);
-        const used = await ephemeral.incr(`chat:rate:${userId}:${window}`, limits.windowMs * 2);
+        // Sliding window (OD-09, 2026-12-22): a burst of up to the limit is allowed, but the SUSTAINED rate is held to
+        // the limit in any window. A plain per-window counter would let 2 x the limit through at a window boundary.
+        const at = now();
+        const window = Math.floor(at / limits.windowMs);
+        const current = await ephemeral.incr(`chat:rate:${userId}:${window}`, limits.windowMs * 2);
+        const previous = Number((await ephemeral.get(`chat:rate:${userId}:${window - 1}`)) ?? 0);
+        const elapsed = (at % limits.windowMs) / limits.windowMs;
+        const used = current + Math.floor(previous * (1 - elapsed));
         if (used > limits.messagesPerWindow) {
           seen('rate_limited');
           return { status: 'rejected', reason: 'rate_limited' };

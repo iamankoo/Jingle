@@ -9,7 +9,9 @@ import {
   VIEWPORTS,
 } from './helpers';
 
-const SHOTS = '../../docs/screenshots/phase-2';
+// The 13 Phase 2 reference images in docs/screenshots/phase-2 are protected: a normal run writes to test-results (git-ignored).
+// To regenerate the reference set on purpose: JINGLE_SHOTS_DIR=../../docs/screenshots/phase-2 npm run test:e2e
+const SHOTS = process.env['JINGLE_SHOTS_DIR'] ?? 'test-results/screenshots';
 
 for (const vp of VIEWPORTS) {
   test.describe(`${vp.name} ${vp.width}x${vp.height}`, () => {

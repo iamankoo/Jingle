@@ -71,6 +71,8 @@
         "administration.admin_audit_logs",
         "administration.configuration_versions",
         "administration.metrics_hourly",
+        "administration.departments",
+        "administration.staff_departments",
         "administration.purge_expired_audit"
       ]
     }

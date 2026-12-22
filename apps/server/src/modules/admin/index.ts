@@ -19,7 +19,14 @@ export {
   type ConfigValue,
   type ConfigValues,
 } from './config-store.js';
-export { PERMISSIONS, ROLE_PERMISSIONS, ROLES, type Permission, type Role } from './permissions.js';
+export {
+  FOUNDER_PERMISSIONS,
+  PERMISSIONS,
+  ROLE_PERMISSIONS,
+  ROLES,
+  type Permission,
+  type Role,
+} from './permissions.js';
 export { createAdminService, type Actor, type AdminDeps, type AdminService } from './service.js';
 export {
   AdminError,
