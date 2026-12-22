@@ -108,7 +108,7 @@ Additional standing rules inherited from the architecture:
 | 9 | Integration, Data Lifecycle, Security and Comprehensive Testing | Not Started | 1–8 | 0% | Not Verified |
 | 10 | Production Deployment and Launch | Not Started | 9 | 0% | Not Verified |
 
-**Phases 1 to 7 were formally closed by the owner on 2026-12-20**, when pull request 1 was merged into `main` (merge commit `4938a66`). For Phases 5 to 7 this is an owner-approved exception to section 4.3, rule 6: unticked tasks and criteria stay unticked, and nothing untested is recorded as verified. Open items: [closure audit](docs/closure-audit-phases-5-7.md), section 12. Phase 8 is not started.
+**Phases 1 to 7 were formally closed by the owner on 2026-12-20**, when pull request 1 was merged into `main` (merge commit `4938a66`). For Phases 5 to 7 this is an owner-approved exception to section 4.3, rule 6: unticked tasks and criteria stay unticked, and nothing untested is recorded as verified. Open items: [closure audit](docs/closure-audit-phases-5-7.md), section 12. **Phase 8 was formally closed by the owner on 2026-12-23** (pull request 4 merged as `042faaa`; the closure instruction was "Everything is good we can close phase 8 now and mark it as finished"). Like Phases 5 to 7 this is an owner-approved exception to section 4.3, rule 6: nothing untested is recorded as verified, and the exceptions are listed under Phase 8, section I.
 
 Phase order and dependencies:
 
@@ -1362,6 +1362,12 @@ Moderation module (intake, queues, decisions); sanction enforcement verification
 - [x] AC: complete immutable audit
 - [x] AC: server-side RBAC
 - [x] AC: 11 modules, metadata-only monitoring
+
+### H2. Formal closure (2026-12-23)
+
+**Closed by the owner on 2026-12-23.** All five acceptance criteria are implemented and pass the automated tests (CI on `main`); the owner's instruction is recorded as acceptance of the permission matrix and of the exceptions below. The matrix document carries no handwritten signature.
+
+**Owner-accepted exceptions (carried forward, not verified):** (1) the founder bootstrap has not been run and no real staff account exists; it is an owner action before any real use; (2) real-backend Chromium, Firefox, WebKit and forced-relay runs on the final code, and the two integration tests that fail only on the Windows host, are verified on Linux or CI later ([docs/linux-verification.md](docs/linux-verification.md)); (3) the 16 manual device checks are not run ([docs/manual-test-checklist.md](docs/manual-test-checklist.md)); (4) pre-launch gates stay open ([docs/pre-launch-gates.md](docs/pre-launch-gates.md)): legal review, jurisdiction and region, age assurance, backup restore test, RPO and RTO.
 
 ### I. Implementation result (2026-12-21)
 

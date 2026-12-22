@@ -4,6 +4,10 @@ All notable changes to Jingle Mingle. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+### Phase 8 formally closed by the owner (2026-12-23)
+
+- Closed on the owner's instruction after pull request 4 (`042faaa`). Exceptions carried forward and not verified: the founder bootstrap, real-backend Firefox, WebKit and relay runs on the final code, the 16 manual device checks and the pre-launch gates. No code changed.
+
 ### Owner decisions OD-09, 12, 18, 19, 26, 42 applied to Phase 8 (2026-12-22; built, Phase 8 still not closed)
 
 - **Founders (OD-18):** the Super Admin and both co-founder Admins hold every permission; ordinary staff keep the least-privilege default. The bootstrap grants all 20 permissions to each person it creates and accepts an optional list of departments. `staff.manage` is recorded only by the bootstrap and survives edits to a founder's other permissions. No Moderator role.
