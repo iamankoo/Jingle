@@ -350,4 +350,5 @@ Codespace `jingle-phase4` is shut down. Local branch `phase5-7-closure-audit`. N
 - CI on `ab1c454` (run 51080277068): unit and web 576 passed, 1 skipped; integration 362 of 362; real-backend Chromium 38 passed, 3 skipped; mock UI 24 passed; secret scan passed. Not a Codespace run.
 - The Codespace still returns HTTP 402 (billing); it was not bypassed. No WebKit, Firefox or relay runs and no manual device checks happened on this code.
 - Founder accounts do not exist. Instructions for the owner: [docs/founder-bootstrap.md](docs/founder-bootstrap.md).
+- **Merged:** pull request 2 into `main` as merge commit `b503b80` (2026-12-22), after all four CI jobs passed on `0c77a8f` (the merge commit's author line shows the GitHub profile name, with the same e-mail). Pull request 2's own commits are all `iamankoo`.
 - **Phase 8 remains implemented, not formally closed.** Owner actions: create the founder accounts; sign off the permission matrix (OD-18); decide OD-09, OD-19, OD-26, OD-42; restore Codespace billing and run the full WebKit, Firefox and forced-relay suites plus manual device checks; the third-party age-assurance review.
