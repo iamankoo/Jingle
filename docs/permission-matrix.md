@@ -5,7 +5,7 @@
 ## The policy
 
 - **Super Admin: Aniket Raj (Founder).** Full authority over the whole platform.
-- **Admin: Lakshya Singh (Co-founder)**, default responsibilities Full-stack, AI, Web Design and their teams. **Admin: Rishi Raj (Co-founder)**, default responsibilities Backend Engineering, System Design and their teams. (The owner's message spells the first name "Lakshaya"; this repository has always said "Lakshya". The names are data entered at bootstrap; confirm the spelling then.)
+- **Admin: Lakshya Singh (Co-founder)**, default responsibilities Full-stack, AI, Web Design and their teams. **Admin: Rishi Raj (Co-founder)**, default responsibilities Backend Engineering, System Design and their teams. (The spelling "Lakshya Singh" was confirmed by the owner on 2026-12-23.)
 - **All three founders hold every one of the 20 permissions** and are not limited by department. Departments (Full-stack, AI, Web Design, Backend Engineering, System Design, Support, Business Development, HR, Social Media, Planning) are **organisation labels**: they set a person's team and **default dashboard focus**, and nothing in any authorization check reads them. A founder can switch to and manage every department.
 - **Ordinary staff** (anyone a founder creates later) start with a least-privilege default of 14 permissions, and a founder can change them. No Moderator role exists; none was approved.
 - **Security is unchanged for everyone:** every route is authorized on the server; sensitive actions need a fresh password and authenticator code within the 5-minute step-up window; every action, denial and permission change is written to the hash-chained audit log, which nobody can edit or delete (only the database retention function removes entries older than 2 years).
@@ -63,8 +63,10 @@ Verification tests are in `apps/server/test/integration/phase8.test.ts`: **FND**
 ## Open questions for sign-off
 
 1. **Q1:** should `PUT /config/keywords` need step-up like the other safety keys? It does not today. Recommendation: yes, add it (a one-line change and test).
-2. **Q2:** the owner's message names "Lakshaya Singh"; the repository says "Lakshya Singh". Confirm the spelling before bootstrap.
+2. **Q2:** resolved 2026-12-23: the name is "Lakshya Singh".
 3. **Q3:** a founder Admin can reset the other founder's password (which issues a new authenticator link). This is part of "manage staff accounts" and is audited. Accept?
 4. **Q4:** there is no Staff or Departments page in the Admin Console; these operations are API-only (the department switcher exists in the console). Is a page needed before launch?
+
+Owner acceptance: on 2026-12-23 the owner said "Everything is good we can close phase 8 now"; recorded as acceptance of this matrix. The four questions above remain as recommendations (Q1, keyword step-up, is not yet built). No handwritten signature.
 
 Owner sign-off: ______________________ date: ____________

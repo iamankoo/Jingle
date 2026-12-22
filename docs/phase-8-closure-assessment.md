@@ -1,6 +1,8 @@
-# Phase 8 closure assessment (2026-12-22)
+# Phase 8 closure assessment (2026-12-22; closed by the owner 2026-12-23)
 
-**Verdict: Phase 8 is NOT formally closed.** The build is complete and verified in automation; closure is blocked by items only the owner (or a real device, or a Linux host) can supply. Nothing below is waived silently.
+**Update 2026-12-23: the owner closed Phase 8** ("Everything is good we can close phase 8 now and mark it as finished"). That instruction is recorded as acceptance of the permission matrix and as an explicit, documented exception for items B2 to B6 below, which stay **unverified and carried forward**. Nothing below was run or verified after this assessment. Items B2 to B6 and section C remain open work, not completed work.
+
+**Verdict at the time of writing (2026-12-22): Phase 8 was NOT formally closed.** The build is complete and verified in automation; closure is blocked by items only the owner (or a real device, or a Linux host) can supply. Nothing below is waived silently.
 
 Legend: **Approved** = the owner decided it; **Implemented** = it is in the code; **Tested** = an automated test proves it (environment named); **Deployed** = running in a real environment (nothing is).
 
