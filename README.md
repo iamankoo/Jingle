@@ -67,6 +67,8 @@ npm run dev --workspace @jingle/admin   # http://127.0.0.1:5174, proxies /admin/
 
 The HTTP API role serves the staff API only when `ADMIN_SECRET_KEY` and `ADMIN_ORIGINS` are set. It is not routed through EdgeFlow.
 
+**Owner decisions applied (2026-12-22):** reports carry a category and a description only (no evidence upload); guests are sanctioned on their own identity with no address or device linkage; the 18+ gate is a self-attestation and a suspension or ban for a suspected-underage report needs a recorded credible finding; the Analytics module shows aggregate counts only, and counts of people below 5 are withheld; keywords are at most 10 of 30 characters and match by normalized equality; the workers delete data on the retention schedule in [data-lifecycle.md](system-design/data-lifecycle.md) (sessions 30 days, resolved requests 90 days, reports 1 year after resolution, audit 2 years, metrics 12 months). Log and backup retention are policy only. See [open-decisions.md](system-design/open-decisions.md).
+
 ### Local endpoints
 
 | Port (loopback) | Service |
