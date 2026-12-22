@@ -3,6 +3,7 @@ import { toPublicProfile } from './public-profile.js';
 import {
   enhancementsFromStored,
   isVisibilityMode,
+  keywordKey,
   validateEnhancements,
   validateKeywords,
   validateMatchmaking,
@@ -29,7 +30,7 @@ describe('visibility values (task 4.1)', () => {
   });
 });
 
-describe('keywords (OD-32, provisional limits)', () => {
+describe('keywords (OD-32, approved 2026-12-22)', () => {
   it('trims, collapses whitespace, keeps case for display and returns a case-folded key', () => {
     expect(validateKeywords(['  Jazz   Music ', 'Ünï'])).toEqual([
       { display: 'Jazz Music', key: 'jazz music' },
@@ -37,9 +38,23 @@ describe('keywords (OD-32, provisional limits)', () => {
     ]);
   });
 
-  it('refuses duplicates that differ only in case or compatibility form', () => {
+  it('refuses duplicates that differ only in case, spacing or Unicode composition (NFC)', () => {
     expect(problem(() => validateKeywords(['Chess', 'chess']))).toEqual({ keywords: 'duplicate' });
-    expect(problem(() => validateKeywords(['ﬁsh', 'fish']))).toEqual({ keywords: 'duplicate' }); // NFKC folds the ligature
+    expect(problem(() => validateKeywords(['Jazz  Music', ' jazz music']))).toEqual({ keywords: 'duplicate' });
+    // "é" as one code point and as "e" plus a combining accent are the same keyword after NFC.
+    expect(problem(() => validateKeywords(['caf\u00e9', 'CAFE\u0301']))).toEqual({ keywords: 'duplicate' });
+  });
+
+  it('compares by normalized equality only: no compatibility folding, translation or semantic matching', () => {
+    const [ligature, plain] = validateKeywords(['ﬁsh', 'fish']);
+    expect(ligature?.key).not.toBe(plain?.key);
+    expect(validateKeywords(['Hund', 'dog']).map((k) => k.key)).toEqual(['hund', 'dog']);
+    expect(validateKeywords(['run', 'running']).map((k) => k.key)).toEqual(['run', 'running']);
+  });
+
+  it('gives the same key whatever the composition or case of the same text', () => {
+    expect(keywordKey('CAF\u00c9')).toBe(keywordKey('cafe\u0301'));
+    expect(keywordKey('STRASSE')).toBe('strasse');
   });
 
   it('enforces the count and the length in characters, not UTF-16 units', () => {
@@ -57,6 +72,12 @@ describe('keywords (OD-32, provisional limits)', () => {
     expect(problem(() => validateKeywords(['']))).toEqual({ keywords: 'required' });
     expect(problem(() => validateKeywords(['a\u0000b']))).toEqual({ keywords: 'invalid' });
     expect(problem(() => validateKeywords(['a\u200Bb']))).toEqual({ keywords: 'invalid' });
+    expect(problem(() => validateKeywords(['a\tb']))).toEqual({ keywords: 'invalid' });
+    expect(problem(() => validateKeywords(['jazz\n']))).toEqual({ keywords: 'invalid' });
+    expect(problem(() => validateKeywords(['a\u202Eb']))).toEqual({ keywords: 'invalid' });
+    expect(problem(() => validateKeywords(['   ']))).toEqual({ keywords: 'required' });
+    // The joiners that writing systems and emoji sequences need are not control characters here.
+    expect(validateKeywords(['\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645'])).toHaveLength(1);
     expect(problem(() => validateKeywords([1]))).toEqual({ keywords: 'invalid' });
     expect(problem(() => validateKeywords('a'))).toEqual({ keywords: 'invalid' });
   });

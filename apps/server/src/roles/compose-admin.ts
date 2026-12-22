@@ -38,6 +38,7 @@ export function composeAdmin(deps: {
     moderation: services.moderation,
     safety: services.safety,
     stats: services.stats,
+    metrics: services.aggregateMetrics,
     presence: services.presence,
     lifecycleHooks: services.lifecycleHooks,
     configDefaults: services.runtime.defaults,

@@ -1,8 +1,8 @@
 # Data Lifecycle: Storage Boundaries, Retention and Deletion
 
-> **Implementation status: Account deletion, 30-day recovery and purge implemented in Phase 4 (2026-12-16), verified in a Codespace (GitHub Actions passed later, on pull request 1).** Retention sweeps for other data and the end-to-end deletion audit remain Phase 9 (DBD-76).
+> **Implementation status: Account deletion, 30-day recovery and purge implemented in Phase 4 (2026-12-16), verified in a Codespace (GitHub Actions passed later, on pull request 1).** The retention schedule (OD-20, owner decision 2026-12-22) is implemented in Phase 8 for the data classes of section 3.3 and tested in CI; it is not yet verified in a Codespace. The end-to-end deletion audit remains Phase 9 (DBD-76).
 >
-> **Revised 2026-12-11 for G3. G3 was approved by the owner on 2026-12-11, with the mandatory review corrections incorporated** ([../database-decisions.md §4.1](../database-decisions.md#41-mandatory-g3-review-corrections)). This document now maps every data item to the concrete PostgreSQL tables and Valkey keys of the G3 design: [../database-design.md](../database-design.md), [../postgresql-schema.md](../postgresql-schema.md), [../valkey-design.md](../valkey-design.md) and [../database-decisions.md](../database-decisions.md). Retention **periods** remain open (OD-20). Only the owner's decisions recorded in [../database-decisions.md](../database-decisions.md) close open decisions.
+> **Revised 2026-12-11 for G3. G3 was approved by the owner on 2026-12-11, with the mandatory review corrections incorporated** ([../database-decisions.md §4.1](../database-decisions.md#41-mandatory-g3-review-corrections)). This document now maps every data item to the concrete PostgreSQL tables and Valkey keys of the G3 design: [../database-design.md](../database-design.md), [../postgresql-schema.md](../postgresql-schema.md), [../valkey-design.md](../valkey-design.md) and [../database-decisions.md](../database-decisions.md). Retention **periods** were decided by the owner on 2026-12-22 (OD-20, section 3.3); reports of deleted accounts (OD-19) and backups (OD-42) stay open. Only the owner's decisions recorded in [../database-decisions.md](../database-decisions.md) close open decisions.
 
 ## 1. Overview and Purpose
 
@@ -13,7 +13,7 @@ This document defines **where each kind of data lives** (PostgreSQL, Valkey or c
 - Assign every data item to exactly one owner module and one storage tier.
 - Define the consistency rules between PostgreSQL and Valkey.
 - Define creation, promotion, deletion, restoration, purge and retirement for every identity.
-- Define retention and deletion triggers. Durations are open (OD-20).
+- Define retention and deletion triggers. Durations are the owner's decision of 2026-12-22 (OD-20, section 3.3).
 - Guarantee that no permanent call, chat, signaling, recording or call-quality record exists (owner decision, G3).
 - Keep legally required records separately, once OD-19 and OD-26 define them.
 
@@ -77,13 +77,17 @@ This document defines **where each kind of data lives** (PostgreSQL, Valkey or c
 | Undelivered chat messages | Disconnect grace period at most | **Yes** (follows from the owner decision); grace length is a parameter |
 | Identity tombstones (`identity.users`) | Permanent | **Yes** (ARIL IDs are never reused) |
 | Credentials, profile, preferences, keywords, attributes, saved users, the user's blocks and requests | Until purge (30 days after a deletion request) | Yes for the trigger; OD-19 decides what is kept about blocks and reports |
-| Registered sessions after revocation or expiry | Short, then deleted [provisional] | No: OD-20 |
-| Resolved connection requests and events | A short period [provisional] | No: OD-20 |
-| Reports, reviews, moderation events, sanctions | Not set | No: OD-20, OD-26, OD-19 |
-| Audit log | Not set | No: OD-20 |
+| Registered sessions after revocation or expiry | **30 days**, then deleted (`SESSION_RETENTION_S`, default 2592000) | **Yes: owner, 2026-12-22 (OD-20)**. Enforced by the session sweep |
+| Resolved connection requests and their events | **90 days after resolution**; pending requests never | **Yes: owner, 2026-12-22 (OD-20)**. Enforced by the retention job (`purgeResolved`) |
+| Reports, reviews and their timeline | **1 year after resolution**; open reports never | **Yes: owner, 2026-12-22 (OD-20)**. Enforced by `moderation.purge_expired_moderation`. Reports of deleted accounts: OD-19 (open), nothing special is done |
+| Sanction history | **1 year after the sanction ended** (lifted, expired, or a warning confirmed); a sanction in effect never; a permanent ban never until lifted | **Yes: owner, 2026-12-22 (OD-20)**. Same function |
+| Audit log | **2 years**; deleted only through `administration.purge_expired_audit`, which the trigger allows only for entries older than 2 years | **Yes: owner, 2026-12-22 (OD-20)** |
 | Outbox events | Delivered: 7 days after dispatch. Dead: 7 days after death. Then deleted in bounded batches; pending never (`OUTBOX_RETENTION_S`) | **Yes: owner, 2026-12-20 (OD-20)** |
-| Backups | Not set | No: OD-42, OD-20, OD-26 |
-| Operational logs and metrics | Not set | No: OD-20 |
+| Aggregated non-identifying metrics (`administration.metrics_hourly`) | **12 months** | **Yes: owner, 2026-12-22 (OD-20, OD-29)**. Enforced by the retention job |
+| Operational logs | **30 days** | **Yes: owner, 2026-12-22 (OD-20). Policy only**: log shipping and storage are not built, so nothing deletes them yet |
+| Backups | **30 days**, subject to OD-42 and legal requirements | **Policy only**: no backup system is built; the method is open (OD-42). Nothing here claims a backup is deleted |
+
+**Rules that apply to every row.** Legal preservation overrides the period (OD-26). Audit logs cannot be deleted by staff or by ordinary application code. Historical data is deleted only by the schedule: building this deleted nothing by hand. Backups must expire on a documented schedule once a backup method is chosen (OD-42).
 
 ## 4. Inputs and Outputs
 
@@ -177,8 +181,8 @@ Every removal has a backstop: a TTL in Valkey, a deadline column swept by Backgr
 - **Stored:** reports (reporter, reported user, category, optional description, status, times), staff reviews, sanctions with their history, the moderation event timeline, and the staff audit log.
 - **Never stored:** chat text, video frames, recordings, call IDs, call history or quality data. No evidence is attached automatically (owner decision). Whether a reporter may ever attach evidence is OD-10. Chat limits and any reporter-supplied excerpt are OD-09.
 - **Access:** report details are visible only in report review, to staff with the permission (OD-18). Every view is written to the audit log.
-- **Retention periods:** not decided (OD-20). Reports by or about a purged user: kept, anonymized or deleted per OD-19. Legal obligations to keep or report illegal content: OD-26.
-- **Deletion mechanism:** a dedicated retention role deletes expired moderation and audit rows. The application role cannot delete audit rows ([../database-design.md §14](../database-design.md#14-database-access-control)).
+- **Retention periods (owner, 2026-12-22, OD-20):** reports and reviews 1 year after resolution; sanction history 1 year after the sanction ended; audit log 2 years (section 3.3). Reports by or about a purged user: kept, anonymized or deleted per OD-19, **still open**. Legal obligations to keep or report illegal content: OD-26.
+- **Deletion mechanism (as built, migration 0015):** the application role has no `DELETE` on these tables. The worker runs two `SECURITY DEFINER` database functions hourly, in bounded batches (500 rows, at most 20 batches per run): `moderation.purge_expired_moderation(batch)` and `administration.purge_expired_audit(batch)`. The schedule is inside each function, so the application can run it but cannot choose what to delete. The audit trigger refuses every update and truncation, and refuses a delete of an entry under two years old, **for every role including the owner**. A sanction in effect, an unconfirmed warning, an unlifted permanent ban, an open report and a report whose sanction is still referenced are never selected. The hash chain verification accepts a log whose oldest entries were deleted. The dedicated NOLOGIN retention role of the original design exists but is not used by this build.
 
 ### 6.7 Backup and restoration
 
@@ -266,7 +270,7 @@ AD-03, AD-16, AD-21, AD-25. In addition (G3, approved with the mandatory correct
 
 ## 13. Open Questions
 
-OD-03 (username carry-over), OD-04, OD-05, OD-06, OD-09, OD-10, OD-11, OD-19, OD-20, OD-26, OD-27, OD-29, OD-34, OD-42.
+OD-03 (username carry-over), OD-04, OD-05, OD-06, OD-09, OD-19, OD-26, OD-27, OD-34, OD-42. (OD-10, OD-11, OD-20 and OD-29 were decided on 2026-12-22.)
 
 ## 14. Implementation Status
 

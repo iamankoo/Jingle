@@ -13,6 +13,7 @@ import { createFileLedger } from '../../src/infra/aril-ledger/file-ledger.js';
 import { OutboxDispatcher } from '../../src/infra/outbox/outbox-dispatcher.js';
 import {
   DEFAULT_STAFF_SESSION,
+  purgeExpiredAudit,
   stepAt,
   totpCode,
   verifyChain,
@@ -996,5 +997,491 @@ describe('monitoring and user management (8.9)', () => {
     expect(logs).not.toContain(STAFF_PASSWORD);
     expect(logs).not.toContain(PASSWORD);
     expect(logs).not.toContain(mod.jar.get('jm_admin')!);
+  });
+});
+
+describe('owner decisions of 2026-12-22 (OD-10, 11, 12, 20, 29, 32)', () => {
+  const decide = (staff: Staff, r: { reportId: number; version: number }, body: Record<string, unknown>) =>
+    staff.request('POST', `/admin/v1/reports/${r.reportId}/decision`, { version: r.version, ...body });
+  const age = (reportId: number, closedMonthsAgo: number) =>
+    owner.query(
+      `UPDATE moderation.user_reports SET created_at = now() - make_interval(months => $2 + 1),
+              closed_at = now() - make_interval(months => $2) WHERE report_id = $1`,
+      [reportId, closedMonthsAgo],
+    );
+  const drain = async (step: () => Promise<number>) => {
+    for (let i = 0; i < 50; i += 1) if ((await step()) === 0) return;
+  };
+
+  describe('OD-10: a category and a written description, nothing attached', () => {
+    it('refuses every evidence field, and has nowhere to store one', async () => {
+      const [a, b] = [await User.guest(), await User.registered()];
+      const ref = await a.refTo(b);
+      for (const field of ['evidence', 'attachment', 'screenshot', 'recording', 'chatLog', 'transcript', 'media']) {
+        const r = await a.request('POST', '/v1/reports', { ref, category: 'scam', [field]: 'x' });
+        expect(r.status, field).toBe(400);
+      }
+      expect(await count('SELECT 1 FROM moderation.user_reports WHERE reporter_user_id = $1', [a.userId])).toBe(0);
+      const columns = await owner.query<{ column_name: string }>(
+        `SELECT column_name FROM information_schema.columns WHERE table_schema = 'moderation'
+            AND column_name ~* '(evidence|attach|screenshot|recording|transcript|media|audio|video|snapshot|chat)'`,
+      );
+      expect(columns.rows).toEqual([]);
+    });
+  });
+
+  describe('OD-11: guests', () => {
+    it('keeps no address in a guest identity, a session or an account row', async () => {
+      const guest = await User.guest();
+      for (const table of ['identity.guest_sessions', 'identity.sessions', 'identity.users']) {
+        expect(await count(`SELECT 1 FROM ${table} t WHERE t::text LIKE $1`, [`%${guest.ip}%`]), table).toBe(0);
+      }
+      const columns = await owner.query<{ column_name: string }>(
+        `SELECT column_name FROM information_schema.columns WHERE table_schema = 'identity'
+            AND table_name IN ('guest_sessions', 'sessions', 'users')
+            AND column_name ~* '(^ip|_ip|address|agent|device|fingerprint)'`,
+      );
+      expect(columns.rows).toEqual([]);
+    });
+
+    it('applies a sanction to the guest identity that was reported, and to nothing else', async () => {
+      const [reporter, guest, other] = [await User.registered(), await User.guest(), await User.guest()];
+      await reporter.report(guest, 'harassment_bullying');
+      const row = await reportOf(reporter, guest);
+      await boss.stepUp();
+      expect(
+        (
+          await decide(
+            boss,
+            { reportId: Number(row.report_id), version: row.row_version },
+            { decision: 'permanent_ban', notes: 'Abuse.' },
+          )
+        ).status,
+      ).toBe(200);
+      expect(await services.safety.isMatchmakingRestricted(other.userId)).toBe(false);
+      // A new guest from the same address is a new identity: nothing links it to the sanctioned one (accepted limit).
+      const again = await User.guest();
+      expect(again.userId).not.toBe(guest.userId);
+      expect((await again.request('POST', '/v1/reports', { ref: 'x', category: 'scam' })).status).toBe(409);
+    });
+  });
+
+  describe('OD-12: self-attestation, and an accusation is not a finding', () => {
+    it('refuses a suspension or a ban on a suspected-underage report without a credible finding', async () => {
+      const r = await filed('suspected_underage');
+      await boss.stepUp();
+      for (const body of [
+        { decision: 'permanent_ban', notes: 'Looks young.' },
+        { decision: 'temporary_suspension', durationHours: 24, notes: 'Looks young.' },
+        { decision: 'permanent_ban', notes: 'Looks young.', underageFinding: 'not_established' },
+      ]) {
+        expect((await decide(boss, r, body)).status, JSON.stringify(body)).toBe(400);
+      }
+      expect(await count('SELECT 1 FROM moderation.user_sanctions WHERE user_id = $1', [r.reported.userId])).toBe(0);
+      expect((await reportOf(r.reporter, r.reported)).status).toBe('open');
+    });
+
+    it('needs the reasons in writing for a credible finding, and records the finding with the decision', async () => {
+      const r = await filed('suspected_underage');
+      await boss.stepUp();
+      expect(
+        (await decide(boss, r, { decision: 'permanent_ban', underageFinding: 'credible' })).status,
+      ).toBeGreaterThanOrEqual(400);
+      expect(await count('SELECT 1 FROM moderation.user_sanctions WHERE user_id = $1', [r.reported.userId])).toBe(0);
+      const done = await decide(boss, r, {
+        decision: 'temporary_suspension',
+        durationHours: 72,
+        underageFinding: 'credible',
+        notes: 'The person said they are 15 in the call.',
+      });
+      expect(done.status).toBe(200);
+      const review = await one<{ underage_finding: string }>(
+        'SELECT underage_finding FROM moderation.report_reviews WHERE report_id = $1',
+        [r.reportId],
+      );
+      expect(review.underage_finding).toBe('credible');
+      const detail = await boss.request('GET', `/admin/v1/reports/${r.reportId}`);
+      expect((detail.body['reviews'] as unknown as { underageFinding: string }[])[0]?.underageFinding).toBe('credible');
+    });
+
+    it('lets an unverified accusation be dismissed, escalated or warned about, and refuses a finding elsewhere', async () => {
+      const dismissed = await filed('suspected_underage');
+      expect((await decide(boss, dismissed, { decision: 'dismiss', underageFinding: 'not_established' })).status).toBe(
+        200,
+      );
+      const escalated = await filed('suspected_underage');
+      expect((await decide(boss, escalated, { decision: 'escalate' })).status).toBe(200);
+      const warned = await filed('suspected_underage');
+      expect((await decide(boss, warned, { decision: 'warning', notes: 'Please read the rules.' })).status).toBe(200);
+      expect(
+        await count("SELECT 1 FROM moderation.user_sanctions WHERE user_id = $1 AND sanction_type <> 'warning'", [
+          dismissed.reported.userId,
+        ]),
+      ).toBe(0);
+      const other = await filed('scam');
+      expect((await decide(boss, other, { decision: 'dismiss', underageFinding: 'credible' })).status).toBe(400);
+      expect((await decide(boss, other, { decision: 'dismiss', underageFinding: 'maybe' })).status).toBe(400);
+    });
+  });
+
+  describe('OD-20: retention', () => {
+    it('deletes a resolved report with its reviews and timeline a year after resolution, never an open or younger one', async () => {
+      await drain(() => services.moderation.purgeExpired(100));
+      const [old, young, open] = [await filed(), await filed(), await filed()];
+      expect((await decide(boss, old, { decision: 'dismiss' })).status).toBe(200);
+      expect((await decide(boss, young, { decision: 'dismiss' })).status).toBe(200);
+      await age(old.reportId, 13);
+      await age(young.reportId, 11);
+      await owner.query(
+        "UPDATE moderation.user_reports SET created_at = now() - interval '14 months' WHERE report_id = $1",
+        [open.reportId],
+      );
+      expect(await services.moderation.purgeExpired(100)).toBeGreaterThanOrEqual(1);
+      const has = (id: number) => count('SELECT 1 FROM moderation.user_reports WHERE report_id = $1', [id]);
+      expect([await has(old.reportId), await has(young.reportId), await has(open.reportId)]).toEqual([0, 1, 1]);
+      for (const table of ['report_reviews', 'moderation_events']) {
+        expect(await count(`SELECT 1 FROM moderation.${table} WHERE report_id = $1`, [old.reportId]), table).toBe(0);
+        expect(
+          await count(`SELECT 1 FROM moderation.${table} WHERE report_id = $1`, [young.reportId]),
+          table,
+        ).toBeGreaterThan(0);
+      }
+    });
+
+    it('works in bounded batches', async () => {
+      await drain(() => services.moderation.purgeExpired(100));
+      const made = [await filed(), await filed(), await filed()];
+      for (const r of made) {
+        expect((await decide(boss, r, { decision: 'dismiss' })).status).toBe(200);
+        await age(r.reportId, 14);
+      }
+      expect(await services.moderation.purgeExpired(2)).toBe(2);
+      expect(await services.moderation.purgeExpired(2)).toBe(1);
+      expect(await services.moderation.purgeExpired(2)).toBe(0);
+      await expect(db.query('SELECT moderation.purge_expired_moderation(0)')).rejects.toThrow();
+      await expect(db.query('SELECT administration.purge_expired_audit(100000)')).rejects.toThrow();
+    });
+
+    it('keeps a sanction in effect, and deletes sanction history a year after it ended or was lifted', async () => {
+      await drain(() => services.moderation.purgeExpired(100));
+      const adminId = (
+        await one<{ admin_id: string }>(
+          'SELECT admin_id::text FROM administration.admin_users ORDER BY admin_id LIMIT 1',
+        )
+      ).admin_id;
+      await boss.stepUp();
+      const ban = await filed();
+      expect((await decide(boss, ban, { decision: 'permanent_ban', notes: 'Abuse.' })).status).toBe(200);
+      const ended = await filed();
+      expect(
+        (await decide(boss, ended, { decision: 'matchmaking_restriction', durationHours: 1, notes: 'Spam.' })).status,
+      ).toBe(200);
+      const recent = await filed();
+      expect(
+        (await decide(boss, recent, { decision: 'matchmaking_restriction', durationHours: 1, notes: 'Spam.' })).status,
+      ).toBe(200);
+      const lifted = await filed();
+      expect((await decide(boss, lifted, { decision: 'permanent_ban', notes: 'Abuse.' })).status).toBe(200);
+      for (const r of [ban, ended, recent, lifted]) await age(r.reportId, 13);
+      await owner.query(
+        `UPDATE moderation.user_sanctions SET created_at = now() - interval '14 months', starts_at = now() - interval '14 months',
+                ends_at = now() - interval '13 months' WHERE user_id = $1`,
+        [ended.reported.userId],
+      );
+      await owner.query(
+        `UPDATE moderation.user_sanctions SET created_at = now() - interval '14 months', starts_at = now() - interval '14 months',
+                ends_at = now() - interval '11 months' WHERE user_id = $1`,
+        [recent.reported.userId],
+      );
+      await owner.query(
+        `UPDATE moderation.user_sanctions SET lifted_at = now() - interval '13 months', lifted_by_admin_id = $2, lift_reason = 'Appeal.'
+          WHERE user_id = $1`,
+        [lifted.reported.userId, adminId],
+      );
+      await drain(() => services.moderation.purgeExpired(100));
+      const sanctionsOf = (u: User) => count('SELECT 1 FROM moderation.user_sanctions WHERE user_id = $1', [u.userId]);
+      expect(await sanctionsOf(ban.reported)).toBe(1); // in effect: never deleted
+      expect(await sanctionsOf(ended.reported)).toBe(0);
+      expect(await sanctionsOf(recent.reported)).toBe(1); // ended 11 months ago
+      expect(await sanctionsOf(lifted.reported)).toBe(0);
+      expect(
+        await count('SELECT 1 FROM moderation.user_sanctions WHERE user_id = $1 AND report_id IS NULL', [
+          ban.reported.userId,
+        ]),
+      ).toBe(1);
+      expect(await services.safety.activeCount()).toBeGreaterThanOrEqual(1);
+    });
+
+    it('deletes resolved connection requests and their events after 90 days, never a pending or younger one', async () => {
+      const [a, b, c, d, e, f] = [
+        await User.registered(),
+        await User.registered(),
+        await User.registered(),
+        await User.registered(),
+        await User.registered(),
+        await User.registered(),
+      ];
+      const insert = async (x: User, y: User, status: string, resolvedDaysAgo: number | null) => {
+        const id = (
+          await one<{ request_id: string }>(
+            `INSERT INTO social.connection_requests (requester_user_id, recipient_user_id, status, created_at, expires_at, resolved_at)
+             VALUES ($1, $2, $3, now() - interval '200 days', now() - interval '199 days',
+                     CASE WHEN $4::int IS NULL THEN NULL ELSE now() - make_interval(days => $4::int) END)
+             RETURNING request_id::text`,
+            [x.userId, y.userId, status, resolvedDaysAgo],
+          )
+        ).request_id;
+        await owner.query(
+          "INSERT INTO social.connection_request_events (request_id, event_type, actor_user_id) VALUES ($1, 'created', $2)",
+          [id, x.userId],
+        );
+        return id;
+      };
+      const [old, young, pending] = [
+        await insert(a, b, 'declined', 91),
+        await insert(c, d, 'accepted', 89),
+        await insert(e, f, 'pending', null),
+      ];
+      expect(await services.requests.purgeResolved(90, 100)).toBeGreaterThanOrEqual(1);
+      const has = (id: string) => count('SELECT 1 FROM social.connection_requests WHERE request_id = $1', [id]);
+      expect([await has(old), await has(young), await has(pending)]).toEqual([0, 1, 1]);
+      expect(await count('SELECT 1 FROM social.connection_request_events WHERE request_id = $1', [old])).toBe(0);
+      expect(await count('SELECT 1 FROM social.connection_request_events WHERE request_id = $1', [young])).toBe(1);
+    });
+
+    it('deletes audit entries only after two years, only through the function, and keeps the chain intact', async () => {
+      const staffRow = (
+        await one<{ admin_id: string }>(
+          'SELECT admin_id::text FROM administration.admin_users ORDER BY admin_id LIMIT 1',
+        )
+      ).admin_id;
+      await expect(db.query('DELETE FROM administration.admin_audit_logs WHERE occurred_at < now()')).rejects.toThrow();
+      const seed = (when: string) =>
+        owner.query(
+          `INSERT INTO administration.admin_audit_logs (occurred_at, actor_admin_id, action, outcome, entry_hash)
+           VALUES (now() - $1::interval, $2, 'retention.test', 'allowed', '\\x00') RETURNING audit_id::text`,
+          [when, staffRow],
+        );
+      const [expired, young] = [(await seed('3 years')).rows[0], (await seed('23 months')).rows[0]] as {
+        audit_id: string;
+      }[];
+      // Nobody can edit an entry, and an entry under two years old cannot be deleted by anyone, the owner included.
+      await expect(
+        owner.query("UPDATE administration.admin_audit_logs SET action = 'x' WHERE audit_id = $1", [expired!.audit_id]),
+      ).rejects.toThrow();
+      await expect(
+        owner.query('DELETE FROM administration.admin_audit_logs WHERE audit_id = $1', [young!.audit_id]),
+      ).rejects.toThrow();
+      await expect(owner.query('TRUNCATE administration.admin_audit_logs CASCADE')).rejects.toThrow();
+      expect(await purgeExpiredAudit(db, 100)).toBe(1);
+      expect(
+        await count('SELECT 1 FROM administration.admin_audit_logs WHERE audit_id = $1', [expired!.audit_id]),
+      ).toBe(0);
+      expect(await count('SELECT 1 FROM administration.admin_audit_logs WHERE audit_id = $1', [young!.audit_id])).toBe(
+        1,
+      );
+      expect(await purgeExpiredAudit(db, 100)).toBe(0);
+      // Remove the seeded rows so the chain of real entries is as it was (the trigger lets the owner delete none of them
+      // while they are young, so age the seed first through the trigger switch used by the tamper test).
+      await owner.query('ALTER TABLE administration.admin_audit_logs DISABLE TRIGGER USER');
+      await owner.query('DELETE FROM administration.admin_audit_logs WHERE audit_id = $1', [young!.audit_id]);
+      await owner.query('ALTER TABLE administration.admin_audit_logs ENABLE TRIGGER USER');
+      expect((await verifyChain(db)).brokenAt).toBeNull();
+    });
+
+    it('deletes metric hours older than 12 months, bounded, and nothing newer', async () => {
+      const hour = (months: number) =>
+        `(date_trunc('hour', (now() - interval '${months} months') AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')`;
+      await owner.query(
+        `INSERT INTO administration.metrics_hourly (hour, metric, value) VALUES
+           (${hour(13)}, 'calls_started', 1), (${hour(14)}, 'calls_started', 1), (${hour(11)}, 'calls_started', 1)`,
+      );
+      expect(await services.aggregateMetrics.purgeExpired(1)).toBe(1);
+      expect(await services.aggregateMetrics.purgeExpired(10)).toBe(1);
+      expect(await services.aggregateMetrics.purgeExpired(10)).toBe(0);
+      expect(await count(`SELECT 1 FROM administration.metrics_hourly WHERE hour = ${hour(11)}`)).toBe(1);
+      await owner.query(`DELETE FROM administration.metrics_hourly WHERE hour = ${hour(11)}`);
+    });
+  });
+
+  describe('OD-29: aggregate analytics', () => {
+    const analytics = async (staff: Staff, period = 'day') =>
+      staff.request('GET', `/admin/v1/analytics?period=${period}`);
+    const total = async (metric: string) =>
+      Number(
+        (
+          await one<{ n: string }>(
+            'SELECT COALESCE(sum(value), 0)::text AS n FROM administration.metrics_hourly WHERE metric = $1',
+            [metric],
+          )
+        ).n,
+      );
+
+    it('counts calls from the live counters into durable hours, and reports the right totals and average', async () => {
+      const before = {
+        started: await total('calls_started'),
+        done: await total('calls_completed'),
+        secs: await total('call_seconds'),
+      };
+      services.stats.count('calls_started');
+      services.stats.count('calls_started');
+      services.stats.count('calls_started');
+      services.stats.count('calls_completed');
+      services.stats.count('calls_completed');
+      services.stats.add('call_seconds', 100);
+      services.stats.add('call_seconds', 50);
+      services.stats.count('calls_failed');
+      await eventually(
+        async () => {
+          await services.aggregateMetrics.rollup();
+          return (await total('calls_started')) - before.started;
+        },
+        (n) => n >= 3,
+      );
+      expect((await total('calls_completed')) - before.done).toBe(2);
+      expect((await total('call_seconds')) - before.secs).toBe(150);
+      await services.aggregateMetrics.samplePeak(7);
+      const r = await analytics(boss);
+      expect(r.status).toBe(200);
+      const totals = r.body['totals'] as unknown as Record<string, number | null>;
+      expect(totals['callsStarted']).toBe(await total('calls_started'));
+      expect(totals['callsCompleted']).toBe(await total('calls_completed'));
+      expect(totals['averageCallSeconds']).toBe(
+        Math.round((await total('call_seconds')) / (await total('calls_completed'))),
+      );
+      const series = r.body['series'] as unknown as { peakOnline: number | null }[];
+      expect(series.some((s) => s.peakOnline !== null && s.peakOnline >= 7)).toBe(true);
+    });
+
+    it('serves day, week and month series, and refuses anything else', async () => {
+      for (const p of ['day', 'week', 'month']) {
+        const r = await analytics(boss, p);
+        expect(r.status, p).toBe(200);
+        expect(r.body['period']).toBe(p);
+        expect(Array.isArray(r.body['series'])).toBe(true);
+      }
+      expect((await analytics(boss, 'hour')).status).toBe(400);
+    });
+
+    it('withholds counts of people from one to four, and shows no figure about one person', async () => {
+      const r = await analytics(boss, 'month');
+      expect(r.body['minimumGroup']).toBe(5);
+      const people = (v: unknown) => v === null || v === 0 || (typeof v === 'number' && v >= 5);
+      const totals = r.body['totals'] as unknown as Record<string, number | null>;
+      for (const k of ['registrations', 'reports', 'moderationActions', 'sanctionsIssued'])
+        expect(people(totals[k]), k).toBe(true);
+      const series = r.body['series'] as unknown as Record<string, number | null>[];
+      for (const s of series)
+        for (const k of ['registrations', 'reports', 'moderationActions', 'sanctionsIssued'])
+          expect(people(s[k]), k).toBe(true);
+      for (const v of Object.values(r.body['reportsByCategory'] as unknown as Record<string, unknown>))
+        expect(people(v)).toBe(true);
+    });
+
+    it('contains no user, session, call, address, name or content: only counts, dates and rates', async () => {
+      const r = await analytics(boss, 'month');
+      expect(Object.keys(r.body).sort()).toEqual(
+        [
+          'accounts',
+          'activeSanctions',
+          'from',
+          'minimumGroup',
+          'period',
+          'rates',
+          'reportsByCategory',
+          'series',
+          'totals',
+        ].sort(),
+      );
+      const text = JSON.stringify(r.body);
+      expect(text).not.toMatch(/ARIL|@|userId|username|matchId|callId|sessionId|email|description|notes|ip"/i);
+      for (const s of r.body['series'] as unknown as Record<string, unknown>[]) {
+        expect(Object.keys(s).sort()).toEqual(
+          [
+            'averageCallSeconds',
+            'bucket',
+            'callsCompleted',
+            'callsEndedBeforeConnecting',
+            'callsStarted',
+            'moderationActions',
+            'peakOnline',
+            'peopleMatched',
+            'registrations',
+            'reports',
+            'sanctionsIssued',
+            'searches',
+          ].sort(),
+        );
+      }
+      const columns = await owner.query<{ column_name: string }>(
+        "SELECT column_name FROM information_schema.columns WHERE table_schema = 'administration' AND table_name = 'metrics_hourly'",
+      );
+      expect(columns.rows.map((c) => c.column_name).sort()).toEqual(['hour', 'metric', 'value']);
+    });
+
+    it('is shown only to staff with the analytics permission, and the view is audited', async () => {
+      const me = await boss.request('GET', '/admin/v1/staff');
+      const list = me.body['staff'] as unknown as { adminId: number; login: string; permissions: Permission[] }[];
+      const target = list.find((s) => s.login === 'mod.one')!;
+      await boss.stepUp();
+      const patch = (permissions: string[]) =>
+        boss.request('PATCH', `/admin/v1/staff/${target.adminId}`, { permissions });
+      expect((await patch(['overview.view'])).status).toBe(200);
+      const limited = await Staff.signedIn('mod.one');
+      expect((await analytics(limited)).status).toBe(403);
+      expect((await patch(target.permissions)).status).toBe(200);
+      mod = await Staff.signedIn('mod.one');
+      expect((await analytics(mod)).status).toBe(200);
+      expect(await auditRows('analytics.view', 'denied')).toBeGreaterThanOrEqual(1);
+      expect(await auditRows('analytics.view', 'allowed')).toBeGreaterThanOrEqual(1);
+      expect((await new Staff('nobody').request('GET', '/admin/v1/analytics')).status).toBe(401);
+    });
+  });
+
+  describe('OD-32: keywords', () => {
+    it('refuses control characters and bad lists on the server, with the same field error as the client', async () => {
+      const u = await User.registered();
+      const patch = (keywords: unknown) => u.request('PATCH', '/v1/profile', { keywords });
+      for (const bad of [
+        ['a\tb'],
+        ['jazz\n'],
+        ['a\u200Bb'],
+        [''],
+        ['x'.repeat(31)],
+        Array.from({ length: 11 }, (_, i) => `k${i}`),
+        ['Chess', 'chess'],
+        ['caf\u00e9', 'CAFE\u0301'],
+      ]) {
+        const r = await patch(bad);
+        expect(r.status, JSON.stringify(bad)).toBe(400);
+        expect(Object.keys((r.body['fields'] ?? {}) as object)).toEqual(['keywords']);
+      }
+    });
+
+    it('stores trimmed, space-collapsed, NFC keywords that keep their case for display', async () => {
+      const u = await User.registered();
+      const r = await u.request('PATCH', '/v1/profile', {
+        keywords: ['  Jazz   Music ', 'cafe\u0301', '\u{1F600}'.repeat(30)],
+      });
+      expect(r.status).toBe(200);
+      const rows = await owner.query<{ keyword_display: string; keyword_normalized: string }>(
+        'SELECT keyword_display, keyword_normalized FROM profiles.user_keywords WHERE user_id = $1 ORDER BY keyword_display',
+        [u.userId],
+      );
+      expect(rows.rows.map((k) => k.keyword_display)).toContain('Jazz Music');
+      expect(rows.rows.map((k) => k.keyword_display)).toContain('caf\u00e9');
+      expect(rows.rows.map((k) => k.keyword_normalized)).toContain('jazz music');
+    });
+
+    it('limits how often the list can be changed', async () => {
+      const u = await User.registered();
+      const statuses: number[] = [];
+      for (let i = 0; i < 22; i += 1)
+        statuses.push((await u.request('PATCH', '/v1/profile', { keywords: [`k${i}`] })).status);
+      expect(statuses.slice(0, 20).every((s) => s === 200)).toBe(true);
+      expect(statuses.slice(20)).toEqual([429, 429]);
+      // Other profile changes are not held back by it.
+      expect((await u.request('PATCH', '/v1/profile', { matchmaking: {} })).status).not.toBe(429);
+    });
   });
 });

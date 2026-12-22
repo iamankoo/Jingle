@@ -7,6 +7,7 @@
  * (`profile.updated` or `visibility.changed`). Nothing else ever writes these tables.
  */
 import type { DurableStore, Queryable } from '../../infra/durable/durable-store.js';
+import type { EphemeralStore } from '../../infra/ephemeral/ephemeral-store.js';
 import { writeOutboxEvent } from '../../infra/outbox/outbox-writer.js';
 import {
   DEFAULT_MATCHMAKING_PREFERENCES,
@@ -97,8 +98,22 @@ export async function readOwnProfile(
   };
 }
 
+/** Too many keyword updates in a short time (OD-32). The caller answers 429. */
+export class KeywordRateLimitedError extends Error {
+  override readonly name = 'KeywordRateLimitedError';
+  constructor() {
+    super('too many keyword updates');
+  }
+}
+
+/** [provisional] The owner approved a rate limit on keyword updates (OD-32) without a number. */
+export const KEYWORD_UPDATES_PER_10_MIN = 20;
+
 export function createProfileService(deps: {
   readonly durable: DurableStore;
+  /** For the keyword-update rate limit. Without it no limit is applied (unit tests only). */
+  readonly ephemeral?: Pick<EphemeralStore, 'incr'>;
+  readonly keywordUpdatesPer10Min?: number;
   readonly wakeOutbox?: () => Promise<void>;
   /** Configured provisional default (OD-23) for a profile with no stored preference. */
   readonly defaultIntensity?: number;
@@ -131,6 +146,11 @@ export function createProfileService(deps: {
      */
     async updateProfile(userId: number, patch: ProfilePatch): Promise<OwnProfile> {
       const fields: ProfileField[] = [];
+      if (patch.keywords !== undefined && deps.ephemeral) {
+        // Counted per attempt, before validation, so a flood of invalid lists is limited too.
+        const used = await deps.ephemeral.incr(`rate_limit:keywords:10m:${userId}`, 10 * 60_000);
+        if (used > (deps.keywordUpdatesPer10Min ?? KEYWORD_UPDATES_PER_10_MIN)) throw new KeywordRateLimitedError();
+      }
       const enhancements = patch.enhancements === undefined ? undefined : validateEnhancements(patch.enhancements);
       const matchmaking = patch.matchmaking === undefined ? undefined : validateMatchmaking(patch.matchmaking);
       const keywords = patch.keywords === undefined ? undefined : validateKeywords(patch.keywords);

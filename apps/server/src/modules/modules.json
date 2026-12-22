@@ -54,7 +54,12 @@
       "name": "moderation",
       "title": "Moderation",
       "layer": 4,
-      "tables": ["moderation.user_reports", "moderation.report_reviews", "moderation.moderation_events"]
+      "tables": [
+        "moderation.user_reports",
+        "moderation.report_reviews",
+        "moderation.moderation_events",
+        "moderation.purge_expired_moderation"
+      ]
     },
     {
       "name": "admin",
@@ -64,7 +69,9 @@
         "administration.admin_users",
         "administration.admin_permissions",
         "administration.admin_audit_logs",
-        "administration.configuration_versions"
+        "administration.configuration_versions",
+        "administration.metrics_hourly",
+        "administration.purge_expired_audit"
       ]
     }
   ],

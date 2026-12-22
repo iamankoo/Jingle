@@ -37,7 +37,7 @@ The broader **ARIL Workspace** (Support, Business Development, HR, Social Media,
 | Active-call monitoring | Number of active calls, durations, connection success, relay share, end reasons. **No media and no chat content.** | Call Orchestrator metrics | Read |
 | Reports and moderation | Review queues, report detail, decisions | Moderation | Read and write |
 | Safety controls | Apply and lift sanctions, emergency controls (for example pause matchmaking in a region), keyword blocklist (OD-32) | Safety Policy | Write |
-| Analytics | Aggregated product analytics | Analytics store (OD-29) | Read |
+| Analytics | Aggregated, non-identifying totals and daily, weekly and monthly trends (OD-29, decided 2026-12-22) | `administration.metrics_hourly` and aggregate counts of the owning modules | Read |
 | Notifications | Staff-to-user system announcements (scope not specified; interim: in-app banners) | Notifications | Write |
 | Configuration | Runtime parameters and feature flags | Admin configuration store | Write |
 | Audit logs | Searchable, immutable audit trail | Audit Log | Read |
@@ -120,10 +120,10 @@ sequenceDiagram
 
 ## 9. Security and Privacy Considerations
 
-- **No media, no chat:** monitoring is aggregate metadata only. Report evidence (OD-09, OD-10) is viewed only inside report review, and that viewing is audited.
+- **No media, no chat:** monitoring is aggregate metadata only. A report holds a category and a written description (OD-10); it is viewed only inside report review, and that viewing is audited.
 - **Least privilege:** personal data (email, network data) is shown only where needed, per role (OD-18).
 - **Unverified email:** user emails are unverified (AD-25). Staff must not treat an email address, or someone's claim to control it, as proof of account ownership. No staff-assisted account recovery is defined (OD-34).
-- **Audit integrity:** append-only storage, with hash chaining or an equivalent tamper-evidence technique recommended. Retention follows OD-20.
+- **Audit integrity:** append-only storage, with hash chaining or an equivalent tamper-evidence technique recommended. Retention: audit entries are kept 2 years and then deleted only by the database retention function (OD-20, owner, 2026-12-22).
 - **Configuration safety:** finalized product values (the 45-second window and the gender targets) are configuration defaults. Changing them is a product decision, enforced by permission and audited.
 - **Insider risk:** user search is logged, and bulk exports need the Super Admin.
 
@@ -148,11 +148,27 @@ AD-02, AD-12, AD-20. In addition:
 
 ## 13. Open Questions
 
-OD-18 (staff identity, MFA, permission split, future roles, PII access), OD-29 (analytics), OD-32 (keyword blocklist), OD-31 (admin access mechanism).
+OD-18 (staff identity, MFA, permission split, future roles, PII access), OD-31 (admin access mechanism). OD-29 (analytics) and OD-32 (keywords) were decided on 2026-12-22.
 
 ## 14. Implementation Status
 
 **Built in Phase 8** (verification: [phase-8-checklist.md](../docs/phase-8-checklist.md)). The staff API runs on its own local port and origin with password and TOTP sign-in; nothing is deployed, and no access mechanism for a public environment exists (OD-31).
+
+### 14.0 Analytics as built (OD-29, owner decision 2026-12-22)
+
+`GET /admin/v1/analytics?period=day|week|month` (permission `analytics.view`, every view audited) returns totals and a series for the last 30 days, 26 weeks or 12 months. All of it is a count, a total or a rate; nothing is kept or returned per person, session or call.
+
+| Metric | Source | Note |
+|---|---|---|
+| Registered accounts, registrations | `identity.users` (counts, grouped by day, week, month) | Registrations of 1 to 4 in a period are withheld |
+| Searches, people matched | Matchmaking counters, copied hourly into `administration.metrics_hourly` | |
+| Calls started, completed, ended before connecting | Call Orchestrator counters, same path | A call is completed when it had connected |
+| Average call duration | Total connected seconds divided by completed calls | |
+| Peak online | The most people connected in an hour, sampled every 5 minutes | **This is "active users"**: a peak, not a count of different people (that would need a per-person record, which the decision excludes) |
+| Reports, moderation actions, sanctions issued | `moderation` tables (counts only) | 1 to 4 withheld |
+| Rates | Calls connected = calls not ended before connecting / calls started. Searches that matched = people matched / searches | The second is **approximate**: a search can also end because the person stopped waiting |
+
+Rules: a count about people from 1 to 4 is shown as "fewer than 5" (`MIN_GROUP = 5`); zero is shown as zero; totals of events that are not about a person (calls, searches) are exact. The data is called aggregate, not "anonymous". Hourly rows are deleted after 12 months. Counters begin at deployment: earlier activity is not back-filled. The Admin Console has no user-level analytics page, and none of the response fields can hold a user, address or content (a test checks the exact field list).
 
 ### 14.1 Permissions as built
 

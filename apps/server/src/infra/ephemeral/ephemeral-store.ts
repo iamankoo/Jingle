@@ -53,6 +53,8 @@ export interface EphemeralStore {
    * counter always expires one window after its first increment.
    */
   incr(key: string, ttlMs: number): Promise<number>;
+  /** Like `incr`, adding a whole number of at least 1 (a total, not a count). The TTL is set when the counter is created. */
+  add(key: string, amount: number, ttlMs: number): Promise<number>;
   /** All-or-nothing: applies every write only if every expected value matches. */
   conditionalUpdate(writes: readonly ConditionalWrite[], ttlMs: number): Promise<boolean>;
   /** Returns the current epoch, creating one if missing; `reset` is true if it had to be created. */
@@ -107,6 +109,13 @@ if n == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end
 return n
 `;
 
+/** KEYS[1] counter; ARGV[1] TTL in ms, ARGV[2] amount. Returns the new value. */
+export const ADD_WITH_TTL_SCRIPT = `
+local n = redis.call('INCRBY', KEYS[1], ARGV[2])
+if n == tonumber(ARGV[2]) then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end
+return n
+`;
+
 function assertTtl(ttlMs: number): void {
   if (!Number.isInteger(ttlMs) || ttlMs <= 0) throw new RangeError('every ephemeral key needs a positive integer TTL');
 }
@@ -157,6 +166,11 @@ export function createEphemeralStore(settings: ValkeySettings, overrides: Partia
     async incr(key, ttlMs) {
       assertTtl(ttlMs);
       return Number(await call(() => client.eval(INCR_WITH_TTL_SCRIPT, 1, key, String(ttlMs))));
+    },
+    async add(key, amount, ttlMs) {
+      assertTtl(ttlMs);
+      if (!Number.isSafeInteger(amount) || amount < 1) throw new RangeError('add needs a whole amount of at least 1');
+      return Number(await call(() => client.eval(ADD_WITH_TTL_SCRIPT, 1, key, String(ttlMs), String(amount))));
     },
     async conditionalUpdate(writes, ttlMs) {
       assertTtl(ttlMs);

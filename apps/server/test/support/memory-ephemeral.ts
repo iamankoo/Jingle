@@ -88,6 +88,18 @@ export function createMemoryEphemeral(): MemoryEphemeral {
       data.set(key, { value: String(next), expiresAt: entry.expiresAt });
       return next;
     },
+    async add(key, amount, ttlMs) {
+      guard();
+      ttl(ttlMs);
+      const entry = live(key);
+      if (!entry) {
+        data.set(key, { value: String(amount), expiresAt: now() + ttlMs });
+        return amount;
+      }
+      const next = Number(entry.value) + amount;
+      data.set(key, { value: String(next), expiresAt: entry.expiresAt });
+      return next;
+    },
     async conditionalUpdate(writes: readonly ConditionalWrite[], ttlMs) {
       guard();
       ttl(ttlMs);

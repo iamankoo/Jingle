@@ -8,14 +8,18 @@ import type { GeographyPreference, Preferences } from './types';
 
 export type FieldErrors<K extends string> = Partial<Record<K, string>>;
 
-// ---------------------------------------------------------------- keywords (OD-32 provisional)
+// ---------------------------------------------------------------- keywords (OD-32, approved 2026-12-22)
 
 /** Trims, collapses whitespace and applies Unicode NFC. Case is kept for display. */
 export function normalizeKeyword(raw: string): string {
-  return raw.normalize('NFC').replace(/\s+/g, ' ').trim();
+  return raw.normalize('NFC').replace(/\s+/gu, ' ').trim();
 }
 
-const keywordKey = (keyword: string): string => keyword.toLocaleLowerCase();
+/** The comparison key. The same rule as the server: NFC, lower-cased, nothing else (no translation or synonyms). */
+const keywordKey = (keyword: string): string => keyword.normalize('NFC').toLowerCase().normalize('NFC');
+
+/** The server's list of refused characters: controls, and invisible characters that hide or reorder text. */
+const KEYWORD_FORBIDDEN = /[\p{Cc}\u200B\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\u061C\uFEFF]/u;
 
 export interface KeywordResult {
   readonly keywords: readonly string[];
@@ -23,9 +27,10 @@ export interface KeywordResult {
 }
 
 export function addKeyword(current: readonly string[], raw: string): KeywordResult {
+  if (KEYWORD_FORBIDDEN.test(raw)) return { keywords: current, error: 'Keywords cannot contain control characters.' };
   const keyword = normalizeKeyword(raw);
   if (keyword === '') return { keywords: current };
-  if (keyword.length > LIMITS.keywordLength) {
+  if ([...keyword].length > LIMITS.keywordLength) {
     return { keywords: current, error: `Keywords can be up to ${LIMITS.keywordLength} characters.` };
   }
   if (current.some((k) => keywordKey(k) === keywordKey(keyword))) {

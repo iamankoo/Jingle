@@ -378,6 +378,22 @@ export function createConnectionRequests(deps: RequestDeps) {
       return { incoming, outgoing };
     },
 
+    /**
+     * Deletes, in one bounded batch, requests that were resolved more than `retentionDays` ago (OD-20: 90 days), with their
+     * events. A pending request is never deleted. Returns how many were deleted; call again until it returns 0.
+     */
+    async purgeResolved(retentionDays: number, batch: number): Promise<number> {
+      const r = await durable.query(
+        `DELETE FROM social.connection_requests WHERE request_id IN (
+           SELECT request_id FROM social.connection_requests
+            WHERE status <> 'pending' AND resolved_at IS NOT NULL
+              AND resolved_at < now() - make_interval(days => $1)
+            ORDER BY resolved_at LIMIT $2)`,
+        [retentionDays, batch],
+      );
+      return r.rowCount ?? 0;
+    },
+
     /** The Request Expiry Job: pending requests past their expiry end as `expired`; the requester is told. */
     async expireDue(limit = 200): Promise<number> {
       const rows = (

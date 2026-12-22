@@ -27,7 +27,7 @@ This document covers user-facing safety tools (reporting for everyone, permanent
 
 | Component | Module | Responsibility |
 |---|---|---|
-| Report Intake | Moderation | Validates and stores reports, attaches allowed evidence (OD-09, OD-10), assigns priority |
+| Report Intake | Moderation | Validates and stores reports (a category and a written description only: no evidence is attached, OD-10), assigns priority |
 | Review Queues | Moderation | Prioritized queues by category and severity. "Suspected underage user" is prioritized (OD-12). |
 | Decision Service | Moderation | Records decisions, calls Safety Policy, writes audit entries |
 | Block Service | Social Graph | Creates and removes blocks, lists blocked users |
@@ -119,10 +119,10 @@ The exact sanction catalogue and its durations are a policy decision for the Sup
 ## 9. Security and Privacy Considerations
 
 - **Report confidentiality:** the reported user is never told who reported them. Reporters are not told outcomes in detail (policy choice).
-- **Evidence:** there is no recording (AD-12). Chat snapshots follow OD-09. Visual evidence follows OD-10. Evidence is access-controlled and retained per OD-20.
-- **Underage reports:** prioritized, and possibly with an interim restriction (OD-12). Legal obligations for illegal content are OD-26.
+- **Evidence (OD-10, owner, 2026-12-22):** a report is a **category and an optional written description only**. There is no recording (AD-12), no attachment or upload, and no automatic capture of screenshots, chat, audio or video; no evidence storage exists, and the intake refuses any other field. Reports are never described as containing captured evidence. Chat limits and any excerpt follow OD-09, which stays open.
+- **Underage reports (OD-12, owner, 2026-12-22):** reviewed first (highest priority) but **nothing is restricted automatically**, and **an unverified accusation alone never justifies a permanent ban**. Staff record a finding with the decision. A suspension or a ban on a suspected-underage report needs the finding **credible** and the reasons in writing; dismissing, escalating or warning needs no finding (**not established** may be recorded). A finding on a report of another category is refused. The finding is stored with the review and shown in the report. The 18+ gate is a self-attestation and is never called verification; an under-18 declaration blocks that browser with a 24-hour cookie. Third-party age assurance is deferred to a pre-launch review. Legal obligations for illegal content are OD-26.
 - **False reporting:** reporters with repeated unfounded reports can be rate-limited or sanctioned. Report reputation is a future enhancement.
-- **Ban evasion:** easy for guests (OD-11) and possible for registered users with new emails. Signals and their privacy trade-offs are OD-11.
+- **Ban evasion (OD-11, owner, 2026-12-22):** a sanction is enforced against the original guest identity, and the guest, report and request rate limits apply. Nothing links a guest across sessions: no address, device or fingerprint is kept and there is no hidden identity graph. **Accepted limitation:** a determined person can evade a guest sanction with a new guest identity, and the same is possible for registered users with new emails.
 
 ## 10. Failure Handling
 
@@ -147,8 +147,8 @@ AD-08, AD-16, AD-17, AD-20. In addition:
 
 ## 13. Open Questions
 
-OD-02, OD-09, OD-10, OD-11, OD-12, OD-20, OD-26, OD-32.
+OD-02, OD-09, OD-26. (OD-10, OD-11, OD-12, OD-20 and OD-32 were decided on 2026-12-22.)
 
 ## 14. Implementation Status
 
-**Built in Phase 8** (verification: [phase-8-checklist.md](../docs/phase-8-checklist.md)): report intake, the review queue, staff decisions, sanctions and lifting. No chat snapshot is attached (OD-09). Visual evidence (OD-10), guest avoidance (OD-11) and automatic underage restriction (OD-12) are not built. No retention deletion applies to reports or reviews (OD-20).
+**Built in Phase 8** (verification: [phase-8-checklist.md](../docs/phase-8-checklist.md)): report intake, the review queue, staff decisions, sanctions and lifting. No chat snapshot is attached (OD-09). Owner decisions of 2026-12-22, built after Phase 8: category and description only (OD-10), guest sanctions on the original identity with no cross-session linkage (OD-11), the underage finding on decisions (OD-12), and retention of reports, reviews and sanctions (OD-20: 1 year after resolution or ending, in bounded hourly batches). Verified by unit tests and by integration tests that run in CI; not yet by the Codespace real-backend, WebKit and relay suites.

@@ -97,6 +97,8 @@ export async function purgeUserData(tx: Queryable, userId: number): Promise<void
 
 export {
   createProfileService,
+  KeywordRateLimitedError,
+  KEYWORD_UPDATES_PER_10_MIN,
   readOwnProfile,
   type OwnProfile,
   type ProfilePatch,

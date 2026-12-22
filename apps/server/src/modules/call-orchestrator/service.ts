@@ -100,7 +100,8 @@ export interface CallDeps {
   readonly onEnded?: (matchId: string) => Promise<void>;
   readonly metrics?: {
     readonly reservation: (outcome: ReservationFailure | 'ok') => void;
-    readonly callEnded: (reason: CallEndReason) => void;
+    /** `connectedSeconds` is set when the call had connected: its length, for the aggregate call statistics (OD-29). */
+    readonly callEnded: (reason: CallEndReason, connectedSeconds?: number) => void;
     readonly signal?: (kind: string, outcome: 'relayed' | 'rejected') => void;
     readonly connectSeconds?: (seconds: number) => void;
   };
@@ -335,8 +336,9 @@ export function createCallOrchestrator(deps: CallDeps) {
     async endCall(matchId: string, reason: CallEndReason, actor?: number): Promise<boolean> {
       const ended = await durable.transaction(async (tx) => {
         const row = (
-          await tx.query<{ low: string; high: string; was_active: boolean }>(
-            `SELECT low_user_id AS low, high_user_id AS high, activated_at IS NOT NULL AS was_active
+          await tx.query<{ low: string; high: string; was_active: boolean; seconds: number | null }>(
+            `SELECT low_user_id AS low, high_user_id AS high, activated_at IS NOT NULL AS was_active,
+                    floor(extract(epoch FROM now() - activated_at))::int AS seconds
                FROM matching.matches WHERE match_id = $1`,
             [matchId],
           )
@@ -354,10 +356,12 @@ export function createCallOrchestrator(deps: CallDeps) {
         const pages = new Map(parts.map((r) => [Number(r.user_id), r.owner_page]));
         const refs = parts.map((r) => ({ userId: Number(r.user_id), ref: r.participant_ref }));
         const deleted = await tx.query('DELETE FROM matching.matches WHERE match_id = $1', [matchId]);
-        return (deleted.rowCount ?? 0) > 0 ? { low, high, wasActive: row.was_active, pages, refs } : null;
+        return (deleted.rowCount ?? 0) > 0
+          ? { low, high, wasActive: row.was_active, seconds: row.seconds, pages, refs }
+          : null;
       });
       if (ended === null) return false;
-      deps.metrics?.callEnded(reason);
+      deps.metrics?.callEnded(reason, ended.wasActive ? Math.max(0, ended.seconds ?? 0) : undefined);
       // A report must stay possible after the other person has gone: each participant's reference to the other is
       // kept, unreadable to clients, for as long as a recent entry would live. Nothing else about the call is kept.
       for (const p of ended.refs) {

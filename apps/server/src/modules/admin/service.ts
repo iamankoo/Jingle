@@ -11,6 +11,7 @@ import {
   countIdentities,
   deleteByStaff,
   findStaffSubject,
+  registrationsByBucket,
   restoreByStaff,
   staffIdentities,
   usernameKey,
@@ -23,6 +24,7 @@ import {
   type Decision,
   type Moderation,
   type ReportCategory,
+  type UnderageFinding,
 } from '../moderation/index.js';
 import { findUserIdsByUsername, getUsernames, validateKeywords } from '../profile-preferences/index.js';
 import type { PresenceService } from '../presence/index.js';
@@ -41,6 +43,7 @@ import {
 } from './config-store.js';
 import type { Permission } from './permissions.js';
 import { AdminError, type StaffPrincipal, type StaffService } from './staff.js';
+import { createMetrics, guard, MIN_GROUP, PERIOD_WINDOW_DAYS, PERIODS, type Metrics, type Period } from './metrics.js';
 import type { Stats } from './stats.js';
 
 export interface AdminDeps {
@@ -50,6 +53,8 @@ export interface AdminDeps {
   readonly moderation: Moderation;
   readonly safety: SafetyService;
   readonly stats: Stats;
+  /** The durable hourly aggregates; created from `durable` and `stats` when not given. */
+  readonly metrics?: Metrics;
   /** For the live online count: an aggregate only. */
   readonly presence: Pick<PresenceService, 'recount'>;
   readonly lifecycleHooks: StaffTransitionHooks;
@@ -92,6 +97,7 @@ function requireReason(reason: unknown): string {
 
 export function createAdminService(deps: AdminDeps) {
   const { durable, staff, safety, moderation: cases } = deps;
+  const metrics = deps.metrics ?? createMetrics({ durable, stats: deps.stats });
 
   async function record(actor: Actor, op: Op, outcome: AuditOutcome, extra: Partial<AuditEntry> = {}, tx?: Queryable) {
     const entry: AuditEntry = {
@@ -219,12 +225,83 @@ export function createAdminService(deps: AdminDeps) {
         return { online, queue, calls, hourly, services: { database, ephemeralStore: store } };
       }),
 
-    analytics: (actor: Actor) =>
-      read(actor, { permission: 'analytics.view', action: 'analytics.view' }, async () => ({
-        accounts: await countIdentities(durable),
-        activeSanctions: await safety.activeCount(),
-        ...(await cases.analytics()),
-      })),
+    /**
+     * Aggregate analytics (OD-29): counts per day, week or month, for the last 30 days, 26 weeks or 12 months. Nothing
+     * per user is read, stored or returned. A count about people (registrations, reports, decisions, sanctions) below
+     * `MIN_GROUP` is returned as null so that a small group cannot point at one person.
+     */
+    analytics: (actor: Actor, period: Period = 'day') =>
+      read(actor, { permission: 'analytics.view', action: 'analytics.view' }, async () => {
+        if (!PERIODS.includes(period)) throw new AdminError('invalid');
+        const since = new Date(Date.now() - PERIOD_WINDOW_DAYS[period] * 86_400_000);
+        const [accounts, activeSanctions, series, registrations, activity, sanctions] = await Promise.all([
+          countIdentities(durable),
+          safety.activeCount(),
+          metrics.series(period, since),
+          registrationsByBucket(durable, period, since),
+          cases.activity(period, since),
+          safety.issuedByBucket(period, since),
+        ]);
+        const people = (rows: readonly { bucket: string; count: number }[]) =>
+          new Map(rows.map((r) => [r.bucket, r.count]));
+        const reg = people(registrations);
+        const rep = people(activity.reports);
+        const dec = people(activity.decisions);
+        const san = people(sanctions);
+        const live = new Map(series.map((s) => [s.bucket, s.values]));
+        const buckets = [
+          ...new Set([...live.keys(), ...reg.keys(), ...rep.keys(), ...dec.keys(), ...san.keys()]),
+        ].sort();
+        const sum = (name: string) => series.reduce((total, s) => total + (s.values[name] ?? 0), 0);
+        const total = (m: Map<string, number>) => [...m.values()].reduce((a, b) => a + b, 0);
+        const callsStarted = sum('calls_started');
+        const callsCompleted = sum('calls_completed');
+        const searches = sum('matching_joined');
+        const ratio = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 1000) / 1000 : null);
+        return {
+          period,
+          from: since.toISOString(),
+          accounts: { registered: accounts.registered },
+          activeSanctions,
+          totals: {
+            searches,
+            peopleMatched: sum('matching_matched'),
+            callsStarted,
+            callsCompleted,
+            callsEndedBeforeConnecting: sum('calls_failed'),
+            averageCallSeconds: callsCompleted > 0 ? Math.round(sum('call_seconds') / callsCompleted) : null,
+            registrations: guard(total(reg)),
+            reports: guard(total(rep)),
+            moderationActions: guard(total(dec)),
+            sanctionsIssued: guard(total(san)),
+          },
+          rates: {
+            // People who were matched out of searches started; a search can also end because the person gave up.
+            searchMatched: ratio(Math.min(sum('matching_matched'), searches), searches),
+            callConnected: ratio(callsStarted - Math.min(sum('calls_failed'), callsStarted), callsStarted),
+          },
+          series: buckets.map((bucket) => {
+            const v = live.get(bucket) ?? {};
+            const completed = v['calls_completed'] ?? 0;
+            return {
+              bucket,
+              searches: v['matching_joined'] ?? 0,
+              peopleMatched: v['matching_matched'] ?? 0,
+              callsStarted: v['calls_started'] ?? 0,
+              callsCompleted: completed,
+              callsEndedBeforeConnecting: v['calls_failed'] ?? 0,
+              averageCallSeconds: completed > 0 ? Math.round((v['call_seconds'] ?? 0) / completed) : null,
+              peakOnline: v['online_peak'] ?? null,
+              registrations: guard(reg.get(bucket) ?? 0),
+              reports: guard(rep.get(bucket) ?? 0),
+              moderationActions: guard(dec.get(bucket) ?? 0),
+              sanctionsIssued: guard(san.get(bucket) ?? 0),
+            };
+          }),
+          reportsByCategory: Object.fromEntries(Object.entries(activity.byCategory).map(([c, n]) => [c, guard(n)])),
+          minimumGroup: MIN_GROUP,
+        };
+      }),
 
     // ------------------------------------------------------------------ reports (tasks 8.2, 8.3)
 
@@ -288,6 +365,7 @@ export function createAdminService(deps: AdminDeps) {
         decision: Decision;
         notes?: string | undefined;
         durationHours?: number | undefined;
+        underageFinding?: UnderageFinding | undefined;
       },
     ) {
       const sanction = input.decision !== 'dismiss' && input.decision !== 'escalate';
@@ -315,6 +393,7 @@ export function createAdminService(deps: AdminDeps) {
               outcome: result.outcome,
               ...(result.sanctionId === null ? {} : { sanctionId: result.sanctionId }),
               ...(input.durationHours === undefined ? {} : { durationHours: input.durationHours }),
+              ...(input.underageFinding === undefined ? {} : { underageFinding: input.underageFinding }),
             },
           },
         };

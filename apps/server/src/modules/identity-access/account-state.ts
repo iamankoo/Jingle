@@ -235,6 +235,24 @@ export async function countIdentities(
   };
 }
 
+export type TrendBucket = 'day' | 'week' | 'month';
+
+/** New registered accounts per UTC day, week or month since a date. Counts only: no identity in the result. */
+export async function registrationsByBucket(
+  db: Queryable,
+  bucket: TrendBucket,
+  since: Date,
+): Promise<readonly { readonly bucket: string; readonly count: number }[]> {
+  const rows = (
+    await db.query<{ bucket: string; n: string }>(
+      `SELECT to_char(date_trunc($1, registered_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS bucket, count(*)::text AS n
+         FROM identity.users WHERE registered_at >= $2 GROUP BY 1 ORDER BY 1`,
+      [bucket, since],
+    )
+  ).rows;
+  return rows.map((r) => ({ bucket: r.bucket, count: Number(r.n) }));
+}
+
 /** Other modules' part in a staff transition (the same hooks the user's own transitions run). */
 export interface StaffTransitionHooks {
   readonly onDeletionRequested?: (tx: Queryable, userId: number) => Promise<void>;

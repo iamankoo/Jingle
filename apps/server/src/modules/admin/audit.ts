@@ -165,6 +165,16 @@ export async function listAudit(
   }));
 }
 
+/**
+ * Deletes, in one bounded batch, audit entries older than two years (OD-20) through the database function that holds the
+ * schedule. The application role has no DELETE privilege on the table, and a trigger refuses any other deletion.
+ * Returns how many entries were deleted; call again until it returns 0.
+ */
+export async function purgeExpiredAudit(db: Queryable, batch: number): Promise<number> {
+  const row = (await db.query<{ n: number }>('SELECT administration.purge_expired_audit($1) AS n', [batch])).rows[0];
+  return row?.n ?? 0;
+}
+
 /** Walks the chain oldest first. `brokenAt` is the first entry that does not match, or null. */
 export async function verifyChain(
   db: Queryable,

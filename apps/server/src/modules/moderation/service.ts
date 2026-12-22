@@ -63,6 +63,25 @@ export class ModerationError extends Error {
 
 export type Decision = 'dismiss' | 'escalate' | SanctionType;
 
+/**
+ * Staff's finding on a "suspected underage user" report (OD-12). An accusation is not a finding: a suspension or a
+ * ban needs `credible`, with the reasons in the notes; everything else is `not_established` or left out.
+ */
+export const UNDERAGE_FINDINGS = ['credible', 'not_established'] as const;
+export type UnderageFinding = (typeof UNDERAGE_FINDINGS)[number];
+
+/** True when the decision may be taken on this report with this finding. Pure, for the unit tests. */
+export function findingAllowed(
+  category: ReportCategory,
+  decision: Decision,
+  finding: UnderageFinding | undefined,
+): boolean {
+  if (category !== 'suspected_underage') return finding === undefined;
+  const removesAccess = decision === 'temporary_suspension' || decision === 'permanent_ban';
+  if (removesAccess) return finding === 'credible';
+  return finding === undefined || finding === 'not_established';
+}
+
 export interface ModerationLimits {
   readonly reportsPer10Min: number;
   readonly reportsPerDay: number;
@@ -291,8 +310,14 @@ export function createModeration(deps: ModerationDeps) {
       if (!row) throw new ModerationError('not_found');
       const report = toReport(row);
       const [reviews, events, counts] = await Promise.all([
-        durable.query<{ reviewer_admin_id: string; outcome: string; notes: string | null; created_at: Date }>(
-          `SELECT reviewer_admin_id, outcome, notes, created_at FROM moderation.report_reviews
+        durable.query<{
+          reviewer_admin_id: string;
+          outcome: string;
+          notes: string | null;
+          underage_finding: UnderageFinding | null;
+          created_at: Date;
+        }>(
+          `SELECT reviewer_admin_id, outcome, notes, underage_finding, created_at FROM moderation.report_reviews
             WHERE report_id = $1 ORDER BY review_id`,
           [reportId],
         ),
@@ -315,6 +340,7 @@ export function createModeration(deps: ModerationDeps) {
           reviewerAdminId: Number(r.reviewer_admin_id),
           outcome: r.outcome,
           notes: r.notes,
+          underageFinding: r.underage_finding,
           at: r.created_at,
         })),
         timeline: events.rows.map((e) => ({ type: e.event_type, actor: e.actor_kind, at: e.occurred_at })),
@@ -339,6 +365,43 @@ export function createModeration(deps: ModerationDeps) {
         reportsByStatus[r.status] = (reportsByStatus[r.status] ?? 0) + Number(r.n);
       }
       return { reportsByCategory, reportsByStatus };
+    },
+
+    /**
+     * Reports filed and staff decisions recorded per UTC day, week or month since a date, and the reports of the period
+     * by category. Counts only: the result names no person (OD-29).
+     */
+    async activity(bucket: 'day' | 'week' | 'month', since: Date) {
+      const series = async (table: 'moderation.user_reports' | 'moderation.report_reviews') =>
+        (
+          await durable.query<{ bucket: string; n: string }>(
+            `SELECT to_char(date_trunc($1, created_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS bucket, count(*)::text AS n
+               FROM ${table} WHERE created_at >= $2 GROUP BY 1 ORDER BY 1`,
+            [bucket, since],
+          )
+        ).rows.map((r) => ({ bucket: r.bucket, count: Number(r.n) }));
+      const [reports, decisions, categories] = await Promise.all([
+        series('moderation.user_reports'),
+        series('moderation.report_reviews'),
+        durable.query<{ category: ReportCategory; n: string }>(
+          'SELECT category, count(*)::text AS n FROM moderation.user_reports WHERE created_at >= $1 GROUP BY category',
+          [since],
+        ),
+      ]);
+      const byCategory = Object.fromEntries(REPORT_CATEGORIES.map((c) => [c, 0])) as Record<ReportCategory, number>;
+      for (const r of categories.rows) byCategory[r.category] = Number(r.n);
+      return { reports, decisions, byCategory };
+    },
+
+    /**
+     * Deletes, in one bounded batch, what the retention schedule allows (OD-20): reports and their reviews and events one
+     * year after they were resolved, and sanction history one year after the sanction ended. A sanction in effect is never
+     * touched. Returns how many rows were deleted; call again until it returns 0.
+     */
+    async purgeExpired(batch: number): Promise<number> {
+      const row = (await durable.query<{ n: number }>('SELECT moderation.purge_expired_moderation($1) AS n', [batch]))
+        .rows[0];
+      return row?.n ?? 0;
     },
 
     async reportsAbout(userId: number) {
@@ -379,9 +442,12 @@ export function createModeration(deps: ModerationDeps) {
         readonly notes?: string | undefined;
         /** For a restriction or a suspension. */
         readonly durationHours?: number | undefined;
+        /** Only for a suspected-underage report (OD-12). */
+        readonly underageFinding?: UnderageFinding | undefined;
       },
     ) {
       const report = await lockOpen(tx, input.reportId, input.version);
+      if (!findingAllowed(report.category, input.decision, input.underageFinding)) throw new ModerationError('invalid');
       const notes = input.notes === undefined ? null : cleanText(input.notes);
       if (notes !== null && notes.length > NOTES_MAX) throw new ModerationError('invalid');
       const actor = { kind: 'admin' as const, adminId: input.adminId };
@@ -429,9 +495,9 @@ export function createModeration(deps: ModerationDeps) {
         });
       }
       await tx.query(
-        `INSERT INTO moderation.report_reviews (report_id, reviewer_admin_id, outcome, sanction_id, notes)
-         VALUES ($1, $2, $3, $4, $5)`,
-        [report.reportId, input.adminId, outcome, sanctionId, notes],
+        `INSERT INTO moderation.report_reviews (report_id, reviewer_admin_id, outcome, sanction_id, notes, underage_finding)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [report.reportId, input.adminId, outcome, sanctionId, notes, input.underageFinding ?? null],
       );
       await event(tx, {
         reportId: report.reportId,

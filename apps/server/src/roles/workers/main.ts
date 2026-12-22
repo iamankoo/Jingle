@@ -21,6 +21,7 @@ import {
 } from '../../modules/identity-access/index.js';
 import { createFileLedger } from '../../infra/aril-ledger/file-ledger.js';
 import { errorClass, OutboxDispatcher } from '../../infra/outbox/outbox-dispatcher.js';
+import { purgeExpiredAudit } from '../../modules/admin/index.js';
 import { composeServices, iceSettingsOf } from '../compose.js';
 import { startConfigSync } from '../runtime-config.js';
 import { matchingOutboxHandlers } from '../realtime/matching-handlers.js';
@@ -37,6 +38,13 @@ const GUEST_SWEEP_INTERVAL_MS = 30_000;
 const SESSION_SWEEP_INTERVAL_MS = 600_000;
 const PURGE_SWEEP_INTERVAL_MS = 60_000;
 const PURGE_BATCH = 50;
+/** Retention (OD-20, approved 2026-12-22): hourly, in bounded batches, a few batches per run. */
+const RETENTION_INTERVAL_MS = 3_600_000;
+const RETENTION_BATCH = 500;
+const RETENTION_MAX_BATCHES = 20;
+const REQUEST_RETENTION_DAYS = 90;
+/** Aggregate metrics (OD-29): copy the live counters to the durable table, and sample the online peak. */
+const METRICS_ROLLUP_INTERVAL_MS = 300_000;
 /** Counter broadcast and presence cleanup (task 5.5, valkey-design.md §4.11): provisional. */
 const COUNT_BROADCAST_INTERVAL_MS = 5_000;
 const PRESENCE_SWEEP_INTERVAL_MS = 15_000;
@@ -171,6 +179,42 @@ await runRole('workers', async (deps) => {
     }
   });
 
+  // Retention (OD-20). Each step deletes only what the schedule allows, in bounded batches, and logs counts only.
+  // Active sanctions, open reports, pending requests and audit entries under two years old are never touched; the
+  // database functions and the audit trigger enforce that, not only this code.
+  const retention = every(RETENTION_INTERVAL_MS, async () => {
+    const steps: readonly (readonly [string, () => Promise<number>])[] = [
+      ['connection_requests', () => services.requests.purgeResolved(REQUEST_RETENTION_DAYS, RETENTION_BATCH)],
+      ['moderation', () => services.moderation.purgeExpired(RETENTION_BATCH)],
+      ['audit', () => purgeExpiredAudit(durable, RETENTION_BATCH)],
+      ['metrics', () => services.aggregateMetrics.purgeExpired(RETENTION_BATCH)],
+    ];
+    for (const [name, step] of steps) {
+      try {
+        let deleted = 0;
+        for (let i = 0; i < RETENTION_MAX_BATCHES; i += 1) {
+          const n = await step();
+          deleted += n;
+          if (n < 1) break;
+        }
+        if (deleted > 0) logger.info({ deleted, kind: name }, 'expired records deleted by the retention schedule');
+      } catch (error) {
+        logger.error({ error: errorClass(error), kind: name }, 'retention step failed');
+      }
+    }
+  });
+
+  // Aggregate metrics (OD-29): closed hours of the live counters are copied to the durable table; the online count is
+  // sampled as the peak of the hour. Counts only.
+  const metricsRollup = every(METRICS_ROLLUP_INTERVAL_MS, async () => {
+    try {
+      await services.aggregateMetrics.rollup();
+      await services.aggregateMetrics.samplePeak(await services.presence.recount());
+    } catch (error) {
+      logger.error({ error: errorClass(error) }, 'metrics rollup failed');
+    }
+  });
+
   // The purge job (task 4.6): idempotent and resumable; each account is its own transaction.
   const purge = every(PURGE_SWEEP_INTERVAL_MS, async () => {
     try {
@@ -284,6 +328,8 @@ await runRole('workers', async (deps) => {
         endedSessions.stop(),
         outboxRetention.stop(),
         purge.stop(),
+        retention.stop(),
+        metricsRollup.stop(),
         counter.stop(),
         presenceSweep.stop(),
         matchPass.stop(),

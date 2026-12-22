@@ -12,7 +12,7 @@
  */
 import type { Tunables } from './tunables.js';
 import { createRuntimeConfig } from './runtime-config.js';
-import { createStats } from '../modules/admin/index.js';
+import { createMetrics, createStats } from '../modules/admin/index.js';
 import { createModeration, DEFAULT_MODERATION_LIMITS } from '../modules/moderation/index.js';
 import { createHash } from 'node:crypto';
 import type { EventBus } from '../infra/bus/event-bus.js';
@@ -122,6 +122,7 @@ export function composeServices(deps: ComposeDeps) {
   });
 
   const profiles = createProfileService({
+    ephemeral,
     ...(deps.tunables ? { defaultIntensity: deps.tunables.enhancementIntensity } : {}),
     durable,
     ...(deps.wakeOutbox ? { wakeOutbox: deps.wakeOutbox } : {}),
@@ -194,6 +195,7 @@ export function composeServices(deps: ComposeDeps) {
   const moderationLimits = { ...DEFAULT_MODERATION_LIMITS };
   const runtime = createRuntimeConfig({ durable, tunables, moderationLimits });
   const stats = createStats(ephemeral);
+  const aggregateMetrics = createMetrics({ durable, stats });
   const moderation = createModeration({
     durable,
     ephemeral,
@@ -212,9 +214,18 @@ export function composeServices(deps: ComposeDeps) {
     references,
     onEnded: (matchId) => chat.destroy(matchId),
     metrics: {
-      reservation: (outcome: string) => m?.matchReservations.inc({ outcome }),
-      callEnded: (reason: string) => {
+      reservation: (outcome: string) => {
+        if (outcome === 'ok') stats.count('calls_started');
+        m?.matchReservations.inc({ outcome });
+      },
+      callEnded: (reason: string, connectedSeconds?: number) => {
         stats.count('calls_ended');
+        if (connectedSeconds !== undefined) {
+          stats.count('calls_completed');
+          stats.add('call_seconds', connectedSeconds);
+        } else {
+          stats.count('calls_failed');
+        }
         m?.callsEnded.inc({ reason });
       },
       signal: (kind: string, outcome: string) => m?.signals.inc({ kind, outcome }),
@@ -284,6 +295,7 @@ export function composeServices(deps: ComposeDeps) {
     chat,
     moderation,
     stats,
+    aggregateMetrics,
     runtime,
   };
 }
