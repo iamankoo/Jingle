@@ -42,6 +42,23 @@ Status values: **Verified**, **Unverified** (built, no passing evidence), **Not 
 - **Findings fixed:** the sanctions-in-effect count in analytics was not withheld when 1 to 4 (now withheld); documents and a migration comment overstated the audit log's protection (the table owner or a superuser can switch the trigger off; the hash chain makes that detectable, tested). No critical or high finding was open at merge.
 - **Known and accepted, not defects:** staff can apply a sanction to a user directly (`POST /users/:id/sanctions`, with a written reason and, for a ban or suspension, password confirmation) without going through a report, so the credible-finding rule binds the report path only; the old report analytics method in the moderation module is unused.
 
+## Closure attempt, local Docker run (2026-12-22)
+
+Codespaces stays blocked (HTTP 402); the owner allowed local Docker as a temporary substitute. Environment: Windows 11, Docker Desktop 29.3.1 (3.5 GiB VM, about 1 GB of host memory free). The pinned PostgreSQL 17.6 and Valkey images could not be pulled (repeated TLS timeouts to the registry), so **PostgreSQL 16 (alpine) and Valkey 8 (alpine) from local images** were used, on ports 15432 and 16379 in a separate Compose project, because another project's containers already hold ports 5432 and 6379 (they were not touched). EdgeFlow and TURN were **not** started: their Compose services use host networking, which does not reach a Windows host, and the EdgeFlow image build did not fit. The throwaway containers and volume were removed afterwards.
+
+| Check | Result |
+|---|---|
+| Migrations 1 to 15 on an empty PostgreSQL 16 | applied |
+| `npm run test:integration` | 351 passed, 9 skipped, **2 failed** of 362 (plus 1 suite that cannot start) |
+| `edgeflow.test.ts` | cannot start: EdgeFlow is not running (expected in this setup) |
+| `capacity-baseline.test.ts` "160 queued users" | fails ("timed out waiting for match.found"); **fails identically on the commit before this work (`67ca42a`) on the same machine**, and passes in CI, so it is this host's capacity, not a regression |
+| `roles.test.ts` "drains with 1012 on SIGTERM" | gets close code 1006 instead of 1012; **fails identically on `67ca42a`**; Windows has no real SIGTERM, so the process is killed |
+| Bootstrap command against the throwaway database, with two test identities and random passwords | created both, printed each authenticator link once; a second run refused. The test file was deleted; no real founder account was involved |
+| `npm run audit:deps` | could not run (the registry endpoint hung up); the CI run of the same code passed it |
+| Real-backend Chromium, Firefox, WebKit, forced relay, mock responsive suites | **not run** (need EdgeFlow, TURN and the Linux host network; the mock responsive suite also rewrites the 13 protected screenshots) |
+
+Deliverables prepared: [permission-matrix.md](permission-matrix.md), [phase-8-owner-decisions-brief.md](phase-8-owner-decisions-brief.md), [manual-test-checklist.md](manual-test-checklist.md), [founder-bootstrap.md](founder-bootstrap.md).
+
 ## Manual checks still open
 
 - The owner signs off the permission matrix in [admin-dashboard.md](../system-design/admin-dashboard.md).
