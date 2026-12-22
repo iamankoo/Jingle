@@ -131,7 +131,7 @@ The steps below are the **reserved design**. They may be enabled only after the 
 
 ## 9. Security and Privacy Considerations
 
-- **Age gate:** described in UI, documentation and legal text as a **self-declaration**, never as verification. After an under-18 declaration, a browser-scoped cookie blocks retry (owner decision, DBD-71); no IP address or fingerprint is used. Stronger age-assurance safeguards are evaluated before public launch (OD-12).
+- **Age gate:** described in UI, documentation and legal text as a **self-declaration**, never as verification. After an under-18 declaration, a browser-scoped cookie blocks retry (owner decision, DBD-71); no IP address or fingerprint is used. The gate states that it is not age verification (OD-12, owner, 2026-12-22). Third-party age assurance is deferred to a pre-launch review; staff handling of suspected-underage reports requires a credible finding for a suspension or ban.
 - **Passwords:** hashed with a modern, memory-hard, salted password-hashing function, with parameters reviewed periodically. Never logged, never returned.
 - **Account enumeration:** registration and login give responses that do not reveal whether an email exists, as far as practical. Because emails are unique, a duplicate email at registration needs a careful message (OD-21).
 - **Unverified email (F-11, AD-25):** a person could register with someone else's address. No email is ever sent to that address, and the address never authorizes recovery, so it cannot be used to reach the account. Remaining effects: the real owner cannot register with that address (uniqueness), and nobody can recover a forgotten password (OD-21, OD-34).
@@ -167,7 +167,7 @@ AD-04, AD-19, AD-25. In addition:
 
 ## 13. Open Questions
 
-Decided: OD-02 (DBD-55), OD-03 (DBD-69), OD-21 (DBD-70), and the Phase 3 retry rule of OD-12 (DBD-71). Still open: OD-12 (stronger age assurance), OD-19 (restoration authentication), OD-21 (future email verification only), OD-34 (account recovery while email is unverified).
+Decided: OD-02 (DBD-55), OD-03 (DBD-69), OD-21 (DBD-70), and the Phase 3 retry rule of OD-12 (DBD-71). Still open: third-party age assurance (OD-12, deferred to the pre-launch review), OD-19 (restoration authentication), OD-21 (future email verification only), OD-34 (account recovery while email is unverified).
 
 ## 14. Implementation Status
 

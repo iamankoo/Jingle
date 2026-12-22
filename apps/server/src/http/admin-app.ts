@@ -67,9 +67,11 @@ const decisionBody = z.strictObject({
   decision: z.enum(['dismiss', 'escalate', ...sanctionType.options]),
   notes: z.string().max(2000).optional(),
   durationHours: hours.optional(),
+  underageFinding: z.enum(['credible', 'not_established']).optional(),
 });
 const sanctionBody = z.strictObject({ type: sanctionType, durationHours: hours.optional(), reason });
 const reasonBody = z.strictObject({ reason });
+const analyticsQuery = z.strictObject({ period: z.enum(['day', 'week', 'month']).optional() });
 const reportQuery = z.strictObject({
   closed: z.enum(['true', 'false']).optional(),
   category: z.string().max(40).optional(),
@@ -215,7 +217,9 @@ export async function buildAdminApi(deps: AdminApiDeps) {
 
   app.get('/admin/v1/overview', (request) => admin.overview(actor(request)));
   app.get('/admin/v1/monitoring', (request) => admin.monitoring(actor(request)));
-  app.get('/admin/v1/analytics', (request) => admin.analytics(actor(request)));
+  app.get('/admin/v1/analytics', (request) =>
+    admin.analytics(actor(request), parse(analyticsQuery, request.query).period),
+  );
 
   // ------------------------------------------------------------------ reports and sanctions
 

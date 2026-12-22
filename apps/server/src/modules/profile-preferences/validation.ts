@@ -7,7 +7,7 @@
  * decided as "not collected in Phase 4". Everything below describes what a user WANTS to find.
  */
 
-// [provisional, OD-32] keyword limits; the client uses the same numbers.
+// Keyword limits (OD-32, approved by the owner 2026-12-22); the client uses the same numbers.
 export const KEYWORD_MAX_COUNT = 10;
 export const KEYWORD_MAX_LENGTH = 30;
 // [provisional, OD-05/OD-25] language and geography catalogues are placeholders until those decisions; only the SHAPE is checked.
@@ -32,8 +32,17 @@ export const isVisibilityMode = (v: unknown): v is VisibilityMode => v === 'onli
 
 /** NFC, trimmed, inner whitespace collapsed. Case is kept for display. */
 export const normalizeKeywordDisplay = (raw: string): string => raw.normalize('NFC').trim().replace(/\s+/gu, ' ');
-/** The comparison key: NFKC, case-folded (locale independent). */
-export const keywordKey = (display: string): string => display.normalize('NFKC').toLowerCase();
+/**
+ * The comparison key: the NFC form, lower-cased (locale independent). Two keywords match when their keys are equal;
+ * there is no translation, stemming, synonym or semantic matching (OD-32).
+ */
+export const keywordKey = (display: string): string => display.normalize('NFC').toLowerCase().normalize('NFC');
+/**
+ * Control characters: the C0 and C1 controls, and the invisible format characters that can hide or reorder text
+ * (bidirectional controls, zero-width space, word joiner, byte-order mark). The zero-width joiner and non-joiner are
+ * allowed because writing systems and emoji sequences need them.
+ */
+export const KEYWORD_FORBIDDEN = /[\p{Cc}\u200B\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\u061C\uFEFF]/u;
 
 export interface KeywordEntry {
   readonly display: string;
@@ -48,10 +57,11 @@ export function validateKeywords(raw: unknown): readonly KeywordEntry[] {
   const out: KeywordEntry[] = [];
   for (const item of raw) {
     if (typeof item !== 'string') throw new ValidationError({ keywords: 'invalid' });
+    // Control characters are refused as typed, before whitespace is collapsed: a tab or a line break is not a space.
+    if (KEYWORD_FORBIDDEN.test(item)) throw new ValidationError({ keywords: 'invalid' });
     const display = normalizeKeywordDisplay(item);
     if (display === '') throw new ValidationError({ keywords: 'required' });
     if ([...display].length > KEYWORD_MAX_LENGTH) throw new ValidationError({ keywords: 'too_long' });
-    if (/[\p{C}]/u.test(display)) throw new ValidationError({ keywords: 'invalid' }); // control and format characters
     const key = keywordKey(display);
     if (seen.has(key)) throw new ValidationError({ keywords: 'duplicate' });
     seen.add(key);

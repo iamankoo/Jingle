@@ -332,3 +332,22 @@ Codespace `jingle-phase4` is shut down. Local branch `phase5-7-closure-audit`. N
 - **Owner decisions needed:** OD-10, OD-11, OD-12, OD-18 (this build uses authenticator-app codes as the staff second factor, and keeps contact details, permanent deletion, safety settings, the emergency pause, the keyword list and staff management for the Super Admin), OD-20, OD-29, OD-32. The owner should review the permission matrix and create the three founder accounts.
 - **Commit and CI:** `09fbd9d` (author and committer `iamankoo`, no AI attribution) pushed directly to `main` (no branch protection). GitHub Actions run 51063292862: all four jobs passed (quality 58 s, secret scan, UI tests 7 min, integration 12.5 min).
 - EdgeFlow is unchanged. Nothing was deployed. Phases 9 and 10 are not started.
+
+---
+
+## 2026-12-22 — The owner's six decisions applied to Phase 8 (built and tested in CI; Phase 8 still not closed)
+
+- **Decided by the owner, all option A:** OD-10 (category and description only), OD-11 (guest sanctions on the original identity, no linkage, evasion accepted), OD-12 (18+ self-attestation kept; a credible finding is needed for a suspension or ban on a suspected-underage report; third-party age assurance deferred), OD-20 (retention schedule), OD-29 (privacy-first aggregate analytics), OD-32 (keyword rules). Recorded in `system-design/open-decisions.md` and `database-decisions.md` (DBD-80), with the older text kept.
+- **Built:** keyword rules on the server and the web client with a rate limit; the underage finding (migration 0015); the retention schedule with database-enforced limits and hourly bounded cleanup; hourly aggregate metrics, the analytics endpoint and page, and the small-group threshold of 5. Nothing historical was deleted by hand.
+- **Verified on GitHub Actions (pull request 2, run 51074014911; not a Codespace):** format, lint, types, boundaries, unit and web 576 passed, 1 skipped; integration 359 of 359; real-backend Chromium 38 passed, 3 skipped; mock UI 24 passed; secret scan passed.
+- **Not verified:** the Codespace suites (it cannot be started: HTTP 402), the full WebKit and forced-relay runs on this code, manual tests, a real founder bootstrap (no founder accounts were created). Operational-log and backup retention are policy only.
+- **Still open:** OD-09, OD-18, OD-19, OD-26, OD-42, the permission-matrix review, and the third-party age-assurance review.
+- **Phase 8 is not formally closed.** Phases 9 and 10 are not started. EdgeFlow is unchanged.
+
+## 2026-12-22 — Closure review of pull request 2
+
+- Reviewed the permission matrix route by route, retention (migration 0015, triggers, functions, grants), keyword rules, analytics privacy, underage decisions, report intake and guest protections. Fixed: the sanctions-in-effect count is now withheld below 5; documents and a migration comment no longer claim the audit log is immune to the table owner (the hash chain detects it). Added tests: every route refused to staff with only `overview.view`, Super-Admin-only operations refused to an Admin, and a deleted audit entry shown by the chain check.
+- CI on `ab1c454` (run 51080277068): unit and web 576 passed, 1 skipped; integration 362 of 362; real-backend Chromium 38 passed, 3 skipped; mock UI 24 passed; secret scan passed. Not a Codespace run.
+- The Codespace still returns HTTP 402 (billing); it was not bypassed. No WebKit, Firefox or relay runs and no manual device checks happened on this code.
+- Founder accounts do not exist. Instructions for the owner: [docs/founder-bootstrap.md](docs/founder-bootstrap.md).
+- **Phase 8 remains implemented, not formally closed.** Owner actions: create the founder accounts; sign off the permission matrix (OD-18); decide OD-09, OD-19, OD-26, OD-42; restore Codespace billing and run the full WebKit, Firefox and forced-relay suites plus manual device checks; the third-party age-assurance review.

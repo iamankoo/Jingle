@@ -74,6 +74,8 @@ export {
   restoreByStaff,
   deleteByStaff,
   countIdentities,
+  registrationsByBucket,
+  type TrendBucket,
   staffIdentities,
   type StaffIdentity,
   type StaffTransitionHooks,

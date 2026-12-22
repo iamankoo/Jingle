@@ -138,6 +138,8 @@ describe('migrations (static G3 checks)', () => {
       'moderation.user_reports',
       'moderation.report_reviews',
       'moderation.moderation_events',
+      // Phase 8 owner decisions (migration 0015)
+      'administration.metrics_hourly',
     ]);
     // profiles.user_attributes is NOT created: OD-04 and OD-05 are decided as "not collected" (DBD-74).
     expect(all).not.toMatch(/CREATE TABLE profiles\.user_attributes/);

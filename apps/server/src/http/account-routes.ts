@@ -40,6 +40,7 @@ import {
   getUsernames,
   isVisibilityMode,
   ValidationError,
+  KeywordRateLimitedError,
   type ProfileService,
 } from '../modules/profile-preferences/index.js';
 import { RequestError, type ConnectionRequests } from '../modules/connection-requests/index.js';
@@ -351,6 +352,7 @@ export async function accountRoutes(app: FastifyInstance, ctx: AccountRoutesCont
 /** Maps this phase's errors to fixed client bodies. Returns null for an error it does not own. */
 export function accountErrorResponse(error: unknown): { status: number; body: Record<string, unknown> } | null {
   if (error instanceof ValidationError) return { status: 400, body: { error: 'invalid', fields: error.fields } };
+  if (error instanceof KeywordRateLimitedError) return { status: 429, body: { error: 'rate_limited' } };
   if (error instanceof SocialError) {
     return error.code === 'not_saveable'
       ? { status: 422, body: { error: 'not_saveable' } }

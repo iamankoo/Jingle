@@ -88,6 +88,7 @@ Approved by the owner in the G3 database-design review and the G3 approval (2026
 | DBD-78 | Phase 6 implementation (technical detail; owner to confirm with the Phase 6 review) | **Phase 6 storage decisions.** Migration `0011` creates `matching.match_searches`, `matches`, `match_reservations`, `match_events` and `social.connection_requests`, `connection_request_events`; no outbox event type is added (DBD-59: search, match, call and chat are not outbox events). Participant state is derived from rows, never stored. The participation advisory lock (`lockParticipants`, ascending id) is the interim form of AD-08 and is reused by every module that changes participation. A call and its reservations are deleted when it ends (no history). `call:active:<matchId>` is a JSON string (not a Hash) written after commit as a hint; PostgreSQL decides. Queue index keys hash the keyword (`match:queue:idx:kw:<hash>`) so user text never forms a key name. Search preferences are stored as `jsonb` for the life of the search and are deleted with it. | AD-06, AD-07, AD-08, AD-23, DBD-59 | [postgresql-schema.md](postgresql-schema.md) |
 | DBD-79 | Phase 6 implementation (provisional; owner decision pending) | **Own attributes stay uncollected through Phase 6 (DBD-74 revisit).** Gender and geography scoring is implemented but neutral (a candidate's gender and location are unknown); languages are matched using each user's selected languages. Collecting own attributes later needs only data capture: the scoring and queue code already read optional `attrs`. | DBD-74, OD-04, OD-05, OD-25 | [matchmaking.md §14](system-design/matchmaking.md) |
 | DBD-77 | Phase 4 implementation (technical detail, no owner decision needed) | **Block-set versioning.** New table `social.block_set_versions` gives each user's cached block set a version so a slow writer can never overwrite a newer cache entry; the 17-type outbox constraint (migration 0010) adds `profile.updated` and `visibility.changed`. | AD-16, AD-17 | [postgresql-schema.md](postgresql-schema.md) |
+| DBD-80 | Owner (2026-12-22) | **Six launch decisions, all option A (OD-10, OD-11, OD-12, OD-20, OD-29, OD-32).** Reports hold a category and a description only, with no evidence storage (OD-10). Guests are sanctioned on the original identity, with no address or device linkage and an accepted evasion limitation (OD-11). The 18+ gate stays a self-attestation; an unverified accusation never justifies a permanent ban and staff record a finding (OD-12; migration 0015 adds `moderation.report_reviews.underage_finding`). Retention: sessions 30 days, resolved requests 90 days, reports and reviews 1 year after resolution, sanction history 1 year after ending, audit 2 years, outbox 7 days, logs 30 days, metrics 12 months, backups 30 days (OD-20; migration 0015 adds bounded `SECURITY DEFINER` purge functions and replaces the audit trigger so that only entries older than 2 years can be deleted). Privacy-first aggregate analytics in `administration.metrics_hourly` (OD-29). Keywords: 10 of 30 characters, NFC, case-insensitive equality only (OD-32). | OD-10, OD-11, OD-12, OD-20, OD-29, OD-32 | [system-design/open-decisions.md](system-design/open-decisions.md) |
 
 ## 4. Derived technical decisions
 
@@ -141,7 +142,7 @@ Proposed by the G3 design and approved by the owner with G3 on 2026-12-11. Where
 | DBD-42 | **`administration.configuration_versions`** for versioned runtime configuration. | Required by the Admin configuration module | — |
 | DBD-43 | **Valkey persistence off and `noeviction`.** | Nothing needs to survive a restart; chat text never reaches disk; no silent eviction of safety-relevant keys | OD-41 (whether a provider forces persistence) |
 | DBD-45 | **Database roles:** schema owner for migrations only; one application role without `DELETE` on `identity.users` and with only `INSERT`/`SELECT` on the audit log; a separate retention role; a read-only operator role. | Least privilege; enforces tombstones and the append-only audit log | OD-41 (provider role limits) |
-| DBD-46 | **Short provisional retention** for revoked or expired sessions, resolved connection requests and dispatched outbox events, until OD-20 sets periods. | Minimization by default | OD-20 |
+| DBD-46 | **Short retention** for revoked or expired sessions, resolved connection requests and dispatched outbox events. *Periods set by the owner on 2026-12-22 (DBD-80): 30 days, 90 days, 7 days.* | Minimization by default | OD-20 |
 | DBD-47 | **No PostgreSQL job-runner library initially.** Sweeps are idempotent queries on indexed deadline columns. | Fewer dependencies | — |
 | DBD-48 | **Cross-schema foreign keys allowed only toward `identity.users`, and toward `administration.admin_users` for staff actor columns.** | Referential integrity at the identity root; actor columns record who acted | — |
 | DBD-49 | **Hash-chained audit log entries** (`previous_hash`, `entry_hash`). | Tamper evidence | OD-18 |
@@ -171,16 +172,16 @@ All existing OD numbers are preserved. **No OD item was closed by inference.** T
 | OD-05 | Source of own languages and location | `profiles.user_attributes` unused until decided; `source` has no allowed values | Open |
 | OD-06 | Matching weights, relaxation stages, gender window, cooldown, queue timeout | Stage check allows two stages; cooldown and window in Valkey; no weights stored | Open |
 | OD-09 | Chat limits and any abuse-prevention buffer | **Partly constrained by the owner:** no automatic evidence snapshots (DBD-23). Message length and rate limits are still open. | Open (narrowed) |
-| OD-10 | Visual evidence for reports | No evidence table or column | Open |
-| OD-11 | Guest sanctions and ban evasion | `user_sanctions` accepts guest identities; signals not designed | Open |
-| OD-12 | Age assurance and underage handling | No age-assurance data stored beyond `age_confirmed_at`; `issued_by_kind = 'system'` allows an interim restriction if adopted | Open (narrowed: Phase 3 retry rule decided, DBD-71) |
+| OD-10 | Visual evidence for reports | No evidence table or column | **Decided 2026-12-22 (DBD-80):** category and description only; no evidence storage |
+| OD-11 | Guest sanctions and ban evasion | `user_sanctions` accepts guest identities; no address or device signal is stored | **Decided 2026-12-22 (DBD-80):** original identity, rate limits, no linkage, evasion accepted |
+| OD-12 | Age assurance and underage handling | No age-assurance data stored beyond `age_confirmed_at`; `issued_by_kind = 'system'` allows an interim restriction if adopted | **Decided 2026-12-22 (DBD-80)** except third-party age assurance, deferred to a pre-launch review (Phase 3 retry rule: DBD-71) |
 | OD-13 | Online counter semantics | `presence:anon` exists only if anonymous sessions are counted | Open |
 | OD-14 | Presence eligibility, default visibility, unblock behaviour | No default visibility in the schema; saved relationships reappear after unblock unless decided otherwise | Open |
 | OD-15 | Notification channels and opt-in granularity | Global and per-entry opt-in columns exist | Open |
 | OD-16 | Request expiry, rate limits, scope | Registered-only constants; expiry column; limits in Valkey, or from PostgreSQL rows while Valkey is down | Open |
 | OD-18 | Staff identity, MFA, permissions, PII access | Staff accounts separate; no MFA columns yet; permission catalogue open | Open |
 | OD-19 | Account deletion details | Email freed at purge; blocks deleted at purge (provisional); reports by or about purged users undecided | Open |
-| OD-20 | Retention periods per data class | Every period provisional ([data-lifecycle.md §3.3](system-design/data-lifecycle.md#33-retention-schedule)) | Open |
+| OD-20 | Retention periods per data class | Periods decided ([data-lifecycle.md §3.3](system-design/data-lifecycle.md#33-retention-schedule)); backups and logs are policy only | **Decided 2026-12-22 (DBD-80)**; OD-19 and OD-42 stay open |
 | OD-21 | Password policy, lockout, email normalization | Normalization (DBD-35) approved; password policy, backoff and duplicate-email message decided (DBD-70) | Open only for future email verification |
 | OD-22 | Public profile contents | Only the username is projected | Open |
 | OD-23 | Camera enhancement settings | `enhancement_preferences` is an unconstrained object | Open |
@@ -188,9 +189,9 @@ All existing OD numbers are preserved. **No OD item was closed by inference.** T
 | OD-26 | Jurisdiction, data residency, legal records | Provider regions, legal holds and separate legal-record storage not designed | Open |
 | OD-27 | SLOs, RPO, RTO | No recovery target claimed | Open |
 | OD-28 | Reservation state machine and Valkey failure recovery | **Design approved with G3** ([database-design.md §8](database-design.md#8-matchmaking-reservation-design)); closes only after the Phase 6 concurrency and recovery tests | Open (design approved) |
-| OD-29 | Analytics | No analytics tables | Open |
+| OD-29 | Analytics | `administration.metrics_hourly` holds counts only (migration 0015) | **Decided 2026-12-22 (DBD-80)** |
 | OD-30 | Topology | Single database instance and single Valkey instance assumed for the initial target | Open |
-| OD-32 | Keyword normalization and limits | Normalized keyword columns, limits in the application | Open |
+| OD-32 | Keyword normalization and limits | Normalized keyword columns, limits in the application | **Decided 2026-12-22 (DBD-80)** |
 | OD-34 | Account recovery while email is unverified | No recovery path in the schema | Open |
 | **OD-39** | Profile-picture policy | **No picture column or storage** | Open |
 | **OD-40** | Connection pooling and provider connection limits | Design is transaction-pooling compatible (DBD-51); pool sizes not set | Open |
@@ -246,8 +247,8 @@ The checks below were run by script on 2026-12-11, after the mandatory correctio
 | 5 | `presence:*`, `connection:*`, `notification:*`, Pub/Sub, presence cleanup job | OD-13, OD-15 |
 | 6 | `matching.*`, `match:queue:*`, `match:reservation:*`, connection requests; **the OD-28 concurrency and recovery tests** | OD-04, OD-05, OD-06, OD-16, OD-25, OD-32 |
 | 7 | `call:active:*`, `chat:session:*`, call-end cleanup and the call-key reconciliation sweep | OD-07, OD-09 |
-| 8 | `moderation.*`, `administration.*` | OD-10, OD-11, OD-12, OD-18 |
-| 9 | Retention sweeps, restore drill with the ARIL high-water-mark procedure, privacy tests | OD-20, OD-42 |
+| 8 | `moderation.*`, `administration.*` | OD-18 (OD-10, OD-11, OD-12 decided 2026-12-22) |
+| 9 | Retention sweeps (the OD-20 periods are decided and built in Phase 8), restore drill with the ARIL high-water-mark procedure, privacy tests | OD-42 |
 | 10 | Production PostgreSQL, Valkey, backups and the ARIL ledger on the chosen providers | OD-26, OD-27, OD-30, OD-41, OD-42 |
 
 **Tests that G3 implies:** concurrent reservation of overlapping pairs; an attempted three-participant cycle and a one-sided match must fail at commit; block or sanction racing a reservation; deletion racing a reservation; Valkey flush during queueing and during calls; PostgreSQL restart with live searches and calls (deadline sweeps); stale `call:active:*` and `chat:session:*` keys removed by TTL and by the sweep; outbox redelivery, handler retry, poison event, dispatcher crash and per-aggregate ordering; outbox payload allow-lists reject call, chat and participant fields; Valkey outage: login fails closed, reports limited from PostgreSQL, block still allowed; guest-session and promotion ordering enforced by keys; session replacement across users rejected; moderation event with a mismatched subject rejected; purge racing restoration; restore drill with the ARIL high-water mark and audit entry; no chat or call data after call end; logs without chat text or signaling payloads.

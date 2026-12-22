@@ -9,7 +9,7 @@ export const adminModule: ModuleDescriptor = {
   layer: 5,
 };
 
-export { appendAudit, listAudit, verifyChain, type AuditEntry, type AuditOutcome } from './audit.js';
+export { appendAudit, listAudit, purgeExpiredAudit, verifyChain, type AuditEntry, type AuditOutcome } from './audit.js';
 export {
   CONFIG_KEYS,
   CONFIG_SCHEMAS,
@@ -32,5 +32,15 @@ export {
   type StaffService,
   type StaffSessionSettings,
 } from './staff.js';
+export {
+  createMetrics,
+  guard,
+  MIN_GROUP,
+  ONLINE_PEAK,
+  PERIOD_WINDOW_DAYS,
+  PERIODS,
+  type Metrics,
+  type Period,
+} from './metrics.js';
 export { createStats, type StatName, type Stats } from './stats.js';
 export { base32, matchTotp, stepAt, totpCode } from './totp.js';

@@ -57,7 +57,7 @@ The peer is **untrusted**: it is a stranger. Anything that reaches the peer (med
 
 | Threat | Control | Detail |
 |---|---|---|
-| Underage access | Server-enforced age-gate flag (AD-19); a 24-hour browser-scoped cookie deters retry after an under-18 declaration (DBD-71); stronger age assurance is evaluated before launch (OD-12); underage reports prioritized | [authentication.md](authentication.md) |
+| Underage access | Server-enforced age-gate flag (AD-19); a 24-hour browser-scoped cookie deters retry after an under-18 declaration (DBD-71); the gate is a self-attestation and is never called verification; third-party age assurance is deferred to a pre-launch review (OD-12, 2026-12-22); underage reports reviewed first, and a suspension or ban needs a credible finding recorded by staff | [authentication.md](authentication.md) |
 | Account takeover (credential stuffing, brute force) | Memory-hard password hashing, per-account and per-source progressive backoff without hard lockout, a local common-password list (DBD-70), session rotation | [authentication.md](authentication.md) |
 | Email squatting through no verification | Emails stored as unverified and never treated as proof of ownership. No email is sent, and email-based reset and recovery are disabled (AD-25), so a squatted address cannot be used to reach an account. Remaining effects (the real owner cannot register; no recovery) are accepted for the initial release (DBD-70) and OD-34. | [authentication.md](authentication.md) |
 | Account takeover through account recovery | No recovery path exists in the initial release (AD-25). Any future method needs a security review and owner approval (OD-34). | [authentication.md](authentication.md) |
@@ -72,7 +72,7 @@ The peer is **untrusted**: it is a stranger. Anything that reaches the peer (med
 | Presence stalking or leaks | Invisible is indistinguishable from offline (AD-14); eligibility rules (OD-14); uniform responses | [presence-and-notifications.md](presence-and-notifications.md) |
 | Block bypass | Enforcement at every edge, plus a re-check inside the atomic reservation (AD-08, AD-17) | [reporting-and-moderation.md](reporting-and-moderation.md) |
 | Harassment through repeated requests | One pending request per pair, rate limits, decline cooldown (AD-18, OD-16) | [saved-and-recent-users.md](saved-and-recent-users.md) |
-| Ban evasion | Account-level sanctions; guest signals open (OD-11) | [reporting-and-moderation.md](reporting-and-moderation.md) |
+| Ban evasion | Account-level sanctions; guest sanctions on the original identity with rate limits, **no address or device linkage, accepted evasion limitation** (OD-11, 2026-12-22) | [reporting-and-moderation.md](reporting-and-moderation.md) |
 | Spam or flooding (queue, chat, reports) | Layered rate limiting (edge, gateway, module) | This document, 3.3 |
 | Staff privilege abuse | RBAC, MFA recommended, immutable audit log, separate admin surface (AD-20) | [admin-dashboard.md](admin-dashboard.md) |
 | Data leakage through logs | No chat text, passwords, tokens, SDP or ICE in logs; access-controlled logs | [observability-and-recovery.md](observability-and-recovery.md) |
@@ -156,7 +156,7 @@ AD-04, AD-08, AD-09, AD-10, AD-11, AD-12, AD-14, AD-17, AD-18, AD-19, AD-20, AD-
 
 ## 13. Open Questions
 
-OD-08, OD-11, OD-12, OD-14, OD-18, OD-21 (future email verification only), OD-26, OD-31, OD-34, OD-35, OD-36, OD-38.
+OD-08, OD-14, OD-18, OD-21 (future email verification only), OD-26, OD-31, OD-34, OD-35, OD-36, OD-38.
 
 ## 14. Implementation Status
 

@@ -40,7 +40,7 @@ interface ReportDetail {
   report: ReportRow & { reporter: Person; description: string | null };
   reportsAgainstReported: number;
   reportsFiledByReporter: number;
-  reviews: { outcome: string; notes: string | null; at: string }[];
+  reviews: { outcome: string; notes: string | null; underageFinding: string | null; at: string }[];
   timeline: { type: string; actor: string; at: string }[];
   sanctions: Sanction[];
 }
@@ -51,6 +51,8 @@ const SANCTION_TYPES = [
   ['temporary_suspension', 'Suspend'],
   ['permanent_ban', 'Permanent ban'],
 ] as const;
+/** A suspension or a ban takes the person's access away. */
+const removesAccess = (type: string): boolean => type === 'temporary_suspension' || type === 'permanent_ban';
 const timed = (type: string): boolean => type === 'matchmaking_restriction' || type === 'temporary_suspension';
 
 /** `name` is set where the list spans several people. */
@@ -111,6 +113,7 @@ function ReportView({ id, onChange, onClose }: { id: number; onChange: () => voi
   const [decision, setDecision] = useState('dismiss');
   const [notes, setNotes] = useState('');
   const [hours, setHours] = useState('24');
+  const [finding, setFinding] = useState('');
   const sanction = decision !== 'dismiss' && decision !== 'escalate';
   const refresh = () => {
     reload();
@@ -122,6 +125,7 @@ function ReportView({ id, onChange, onClose }: { id: number; onChange: () => voi
       <Data state={state} reload={reload}>
         {(d) => {
           const open = d.report.status === 'open' || d.report.status === 'in_review';
+          const underage = d.report.category === 'suspected_underage';
           return (
             <div className="mt-3 flex flex-col gap-3">
               <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-2">
@@ -161,6 +165,7 @@ function ReportView({ id, onChange, onClose }: { id: number; onChange: () => voi
               {d.reviews.map((r, i) => (
                 <p key={i} className="text-sm">
                   <span className="font-semibold">{words(r.outcome)}:</span> <bdi>{r.notes ?? 'no notes'}</bdi>
+                  {r.underageFinding ? ` (underage finding: ${words(r.underageFinding)})` : ''}
                 </p>
               ))}
               <Sanctions sanctions={d.sanctions} onChange={refresh} />
@@ -179,13 +184,17 @@ function ReportView({ id, onChange, onClose }: { id: number; onChange: () => voi
                     label="Decision"
                     submit="Record decision"
                     tone={sanction ? 'danger' : 'primary'}
-                    disabled={sanction && notes.trim() === ''}
+                    disabled={
+                      (sanction && notes.trim() === '') ||
+                      (removesAccess(decision) && underage && finding !== 'credible')
+                    }
                     action={() =>
                       api.send('POST', `/reports/${id}/decision`, {
                         version: d.report.version,
                         decision,
                         ...(notes.trim() === '' ? {} : { notes }),
                         ...(timed(decision) ? { durationHours: Number(hours) } : {}),
+                        ...(underage && finding !== '' ? { underageFinding: finding } : {}),
                       })
                     }
                     onDone={refresh}
@@ -200,6 +209,18 @@ function ReportView({ id, onChange, onClose }: { id: number; onChange: () => voi
                         ...(can(me, 'sanctions.apply') ? SANCTION_TYPES : []),
                       ]}
                     />
+                    {underage ? (
+                      <Select
+                        label="Underage finding"
+                        value={finding}
+                        onChange={(e) => setFinding(e.target.value)}
+                        options={[
+                          ['', 'No finding: an unverified report'],
+                          ['not_established', 'Not established'],
+                          ['credible', 'Credible: reasons in the notes'],
+                        ]}
+                      />
+                    ) : null}
                     {timed(decision) ? (
                       <Input
                         label="Duration in hours"

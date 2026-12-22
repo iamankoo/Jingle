@@ -415,6 +415,8 @@ Owners: Social Graph (`saved_users`, `blocked_users`) and Connection Requests (`
 
 > **Phase 8 notes (migration 0014):** creates the `administration` tables of section 7 and `moderation.user_reports`, `report_reviews` and `moderation_events` of section 6, and adds the foreign keys that 0009 left open. One addition to the design: `administration.admin_users.totp_secret_sealed` (`bytea`, the staff TOTP secret encrypted with `ADMIN_SECRET_KEY`) and `totp_last_step` (`bigint`, so a code cannot be used twice); interim until OD-18 decides staff sign-in.
 
+> **Owner-decision notes (migration 0015, 2026-12-22):** adds `moderation.report_reviews.underage_finding` (`credible` or `not_established`, nullable; OD-12); creates `administration.metrics_hourly (hour, metric, value)`, primary key `(hour, metric)`, counts only and no identifier of any kind (OD-29); adds `ix_connection_requests_resolved` for the 90-day cleanup; replaces `administration.refuse_audit_change()` so that a `DELETE` is allowed only for an entry older than 2 years and every `UPDATE` and `TRUNCATE` stays refused, for every role (OD-20); creates `administration.purge_expired_audit(batch)` and `moderation.purge_expired_moderation(batch)`, `SECURITY DEFINER` with a fixed `search_path`, executable by `jingle_application` only, batch 1 to 10000. The application role still has no `DELETE` privilege on audit, report, review, event or sanction tables. Migration `0014` is unchanged.
+
 ### 4.1 `social.saved_users`
 
 **Purpose:** permanent saved relationships. **Registered users only, on both sides** (owner decision; [saved-and-recent-users.md](system-design/saved-and-recent-users.md) §8).

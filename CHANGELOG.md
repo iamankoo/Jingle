@@ -4,6 +4,16 @@ All notable changes to Jingle Mingle. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+### Owner decisions OD-10, 11, 12, 20, 29, 32 applied to Phase 8 (2026-12-22; built, tested in CI, Phase 8 still not closed)
+
+- **Keywords (OD-32):** compared by NFC and case only (the compatibility folding of "ﬁ" is gone), control and invisible format characters refused, length counted in characters, the web client mirrors the server, and profile keyword updates are rate-limited (429 `rate_limited`; 20 per 10 minutes is provisional).
+- **Underage (OD-12):** a suspension or ban on a suspected-underage report needs a credible finding and written reasons; the finding is stored with the review and shown in the Admin Console.
+- **Retention (OD-20):** registered sessions kept 30 days (was 1 day); an hourly worker deletes resolved connection requests after 90 days, reports and reviews 1 year after resolution, sanction history 1 year after ending (never a sanction in effect), audit entries after 2 years (the trigger allows nothing else) and metrics after 12 months, in bounded batches. Logs and backups: policy only.
+- **Analytics (OD-29):** hourly aggregate counters kept 12 months; `GET /admin/v1/analytics?period=day|week|month`; counts of people from 1 to 4 withheld; no per-user data. The analytics response changed shape.
+- **Evidence and guests (OD-10, OD-11):** no code change was needed; tests now prove a report refuses evidence fields and guest rows hold no address.
+- **Database:** migration 0015 (additive).
+- **Not done:** Codespace-only verification, manual testing, founder accounts, OD-09, OD-18, OD-19, OD-26, OD-42.
+
 ### Phase 8: safety, moderation and administration (2026-12-21; implemented and verified, not closed)
 
 - **Users:** report a person from the call screen, the chat panel, the ended-call screen or Recent Users in 8 categories with optional details (`POST /v1/reports`). Warnings must be confirmed before use of the site continues; an announcement banner shows system messages.
@@ -11,7 +21,7 @@ All notable changes to Jingle Mingle. The format follows [Keep a Changelog](http
 - **Admin Console:** all 11 modules are real and read from the staff API; the old placeholder shell is gone.
 - **Enforcement:** a suspension or ban ends the person's call, revokes their sessions and refuses sign-in; a restriction removes their search and cancels their requests; guests are ended the same way. Emergency matchmaking pause, keyword blocklist and rate limits change at runtime in every role.
 - **Database:** migration 0014. Two columns were added to the designed `admin_users`, for the authenticator secret and its last used step.
-- **Not built (owner decisions open):** guest avoidance (OD-11), evidence attachments (OD-10), automatic underage restriction (OD-12), analytics beyond counts (OD-29), retention of reports and audit entries (OD-20).
+- **Not built at the time (since decided and built, see above):** guest avoidance (OD-11), evidence attachments (OD-10), automatic underage restriction (OD-12), analytics beyond counts (OD-29), retention of reports and audit entries (OD-20).
 - **Tests:** [docs/phase-8-checklist.md](docs/phase-8-checklist.md).
 
 ### Phases 1 to 7 closed (2026-12-20)

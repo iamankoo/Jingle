@@ -80,7 +80,20 @@ describe('username (limits provisional, OD-03)', () => {
   });
 });
 
-describe('keyword input (limits provisional, OD-32)', () => {
+describe('keyword input (OD-32, approved 2026-12-22)', () => {
+  it('counts characters, not UTF-16 units, and refuses control characters like the server does', () => {
+    expect(addKeyword([], '😀'.repeat(30)).keywords).toHaveLength(1);
+    expect(addKeyword([], '😀'.repeat(31)).error).toMatch(/up to 30/);
+    expect(addKeyword([], 'a\tb').error).toMatch(/control/);
+    expect(addKeyword([], 'a\u202Eb').error).toMatch(/control/);
+  });
+
+  it('treats the same text in another case or composition as one keyword, and does nothing smarter', () => {
+    expect(addKeyword(['Caf\u00e9'], 'CAFE\u0301').error).toMatch(/already added/);
+    expect(addKeyword(['fish'], '\ufb01sh').error).toBeUndefined();
+    expect(addKeyword(['dog'], 'Hund').error).toBeUndefined();
+  });
+
   it('normalizes whitespace and Unicode', () => {
     expect(normalizeKeyword('  hello   wide \n world ')).toBe('hello wide world');
     expect(normalizeKeyword('e\u0301')).toBe('\u00e9');

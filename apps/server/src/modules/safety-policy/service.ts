@@ -237,6 +237,21 @@ export function createSafetyService(deps: SafetyDeps) {
       return rows.map((r) => ({ sanctionId: Number(r.sanction_id), userId: Number(r.user_id) }));
     },
 
+    /** Sanctions issued per UTC day, week or month since a date: counts by type, no person in the result. */
+    async issuedByBucket(
+      bucket: 'day' | 'week' | 'month',
+      since: Date,
+    ): Promise<readonly { readonly bucket: string; readonly count: number }[]> {
+      const rows = (
+        await durable.query<{ bucket: string; n: string }>(
+          `SELECT to_char(date_trunc($1, created_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS bucket, count(*)::text AS n
+             FROM moderation.user_sanctions WHERE created_at >= $2 GROUP BY 1 ORDER BY 1`,
+          [bucket, since],
+        )
+      ).rows;
+      return rows.map((r) => ({ bucket: r.bucket, count: Number(r.n) }));
+    },
+
     /** Restrictions, suspensions and bans in effect now, newest first, for staff. */
     async activeList(limit = 100): Promise<readonly (ActiveSanction & { readonly userId: number })[]> {
       const rows = (

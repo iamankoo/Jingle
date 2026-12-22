@@ -41,7 +41,7 @@ The product owner decides these items. Decisions taken later should be recorded 
 
 ## 9. Security and Privacy Considerations
 
-Items OD-08, OD-09, OD-10, OD-11, OD-12, OD-14, OD-18, OD-19, OD-20, OD-21 and OD-26 have direct privacy or safety consequences and should be decided before public launch. OD-34 (account recovery while email is unverified) must be reviewed by the owner before public launch: either a recovery method is approved, or launching without account recovery is explicitly accepted.
+Items OD-08, OD-09, OD-14, OD-18, OD-19, OD-21 and OD-26 have direct privacy or safety consequences and should be decided before public launch. OD-10, OD-11, OD-12 and OD-20 were decided on 2026-12-22 (OD-12 leaves third-party age assurance to a pre-launch review, and OD-20 leaves OD-19 and OD-42 open). OD-34 (account recovery while email is unverified) must be reviewed by the owner before public launch: either a recovery method is approved, or launching without account recovery is explicitly accepted.
 
 ## 10. Failure Handling
 
@@ -136,6 +136,7 @@ See [Phases.md](../Phases.md) for the current implementation status.
 
 - **Question:** How are free-text keywords normalized (case, whitespace, plurals, synonyms, transliteration)? What are the maximum number and length? Are offensive or solicitation keywords blocked, and is that blocklist an admin-managed configuration?
 - **Impact:** match quality and abuse (keywords used to advertise or solicit).
+- **Decided by the owner (2026-12-22), option A, final:** at most **10 keywords** per user and **30 characters** each (counted as characters, not UTF-16 units). Each keyword is trimmed, runs of whitespace are collapsed to one space, and the text is NFC-normalized. Keywords are compared **case-insensitively**, and duplicates are removed after normalization (a duplicate is refused with a field error, not silently dropped). Empty values and control characters are refused. **No translation, no semantic or AI matching, no stemming or synonyms: matching uses normalized equality only.** No arbitrary character or profanity restriction beyond the admin-managed blocklist that already exists. Keyword updates are **rate-limited** on the server; the client applies the same rules and the server is authoritative. Implemented in `modules/profile-preferences/validation.ts`, mirrored in `apps/web/src/domain/validation.ts`. **Provisional within the decision:** the number for the rate limit was not specified; the build uses 20 profile keyword updates per 10 minutes per user (`KEYWORD_UPDATES_PER_10_MIN`), and joins are limited by the existing WebSocket rate limit. Control characters are the C0/C1 controls plus the invisible format characters that hide or reorder text (zero-width space, bidirectional controls, word joiner, byte-order mark); the zero-width joiner and non-joiner stay allowed because some scripts and emoji sequences need them. Earlier builds compared keywords after NFKC folding; this decision replaces that with NFC only, so a ligature such as "ﬁ" no longer equals "fi".
 - **Affects:** [matchmaking.md](matchmaking.md), [reporting-and-moderation.md](reporting-and-moderation.md).
 
 #### OD-25 — Geographic reference data
@@ -215,11 +216,13 @@ See [Phases.md](../Phases.md) for the current implementation status.
 
 - **Question:** With no recording, how is evidence for nudity or sexual-content reports obtained? Options: (a) reporter's description only; (b) a reporter-initiated still frame of the remote video, captured on the reporter's device and attached to the report; (c) other trust-and-safety tooling.
 - **Impact:** legal review is needed. Option (b) is a capture of another person's image and of possibly illegal content, which would need special handling and access restrictions.
+- **Decided by the owner (2026-12-22), option A, final:** a report carries a **category and an optional written description only** (500 characters). There is **no attachment or upload system**, no automatic capture of screenshots, chat, audio or video, and no evidence-storage infrastructure. Reports are never described as containing captured evidence: staff see what the reporter wrote and the call reference. The server refuses any other field in a report (the body is strict), and no column or table that could hold evidence exists. A stronger evidence process would be a new decision with legal review.
 - **Affects:** [reporting-and-moderation.md](reporting-and-moderation.md), [data-lifecycle.md](data-lifecycle.md).
 
 #### OD-11 — Guest safety controls and ban evasion
 
 - **Question:** Guests have no permanent blocking. Should a guest still get session-scoped "do not match me with this person again" after reporting or skipping? How are sanctions applied to guests whose identity is temporary? Which abuse signals (network, device) may be used to stop ban evasion, and what are their privacy implications?
+- **Decided by the owner (2026-12-22), option A, final:** a sanction is enforced against the **original guest identity**: a suspension or ban ends that identity and its sessions. The guest creation, report and connection-request **rate limits apply** to guests. **There is no cross-session guest identification:** no IP address or device-fingerprint linkage and no hidden identity graph. A guest identity, its sessions and the account rows hold no address, device or agent data. **Accepted limitation:** a determined person can evade a guest sanction by starting a new guest identity, and the platform does not try to stop that beyond the rate limits. Registered accounts are the way to carry a reputation. Session-scoped "do not match me with this person again" for guests stays as built in Phase 6 (the rematch cooldown).
 - **Affects:** [reporting-and-moderation.md](reporting-and-moderation.md), [matchmaking.md](matchmaking.md), [security.md](security.md).
 
 #### OD-12 — Age assurance and underage handling
@@ -227,6 +230,13 @@ See [Phases.md](../Phases.md) for the current implementation status.
 - **Question:** Which age-assurance safeguards are evaluated and adopted before public launch? After someone declares they are under 18, is retrying blocked for the session or device? What escalation applies to "suspected underage user" reports (for example immediate matchmaking restriction pending review)?
 - **Decided by the owner (2026-12-13, DBD-71), Phase 3 scope only:** after an under-18 declaration, a **persistent browser-scoped cookie (24 hours)** blocks retry. It is a deterrent, not verification. No IP address, device fingerprint or other identifier is used. The wording stays "self-declaration", never "verification". **Still open:** stronger age assurance before public launch, and escalation of "suspected underage user" reports (Phase 8 and the pre-launch legal review, OD-26).
 - **Impact:** legal exposure. Self-declaration is never described as verified (AD-19).
+- **Decided by the owner (2026-12-22), option A, final (completes the Phase 3 decision above):**
+  - **Age gate:** the 18+ self-attestation gate stays and says plainly that it is **not age verification**.
+  - **Under-18 declaration:** the browser session is blocked with the short-lived (24-hour) cookie flag already built. No fingerprinting and no persistent identity record. The flag is never treated as verified age and is not tied to a network address.
+  - **Suspected-underage reports** are reviewed **first** (highest queue priority). **An unverified accusation alone does not justify a permanent ban**, and nothing is restricted automatically.
+  - **When underage status is credibly established,** staff suspend access and apply an appropriate sanction.
+  - **Staff decisions distinguish an allegation from a credible finding:** on a suspected-underage report a suspension or a ban needs the finding "credible" and the reasons in writing; dismissing, escalating or warning needs no finding ("not established" may be recorded). The finding is stored with the review and shown in the report. It is enforced on the server and tested.
+  - **Third-party age assurance stays deferred** to a later pre-launch review (with OD-26).
 - **Affects:** [authentication.md](authentication.md), [reporting-and-moderation.md](reporting-and-moderation.md), [security.md](security.md).
 
 ### Presence and social
@@ -313,6 +323,22 @@ See [Phases.md](../Phases.md) for the current implementation status.
 - **Interim value (not an owner decision):** delivered outbox events are deleted after 7 days (`OUTBOX_RETENTION_S`, DBD-46). Their payloads hold internal user ids, including those of accounts purged since. Dead events keep those ids until they are resolved. The period and a rule for dead events need the owner's decision.
 - **Question:** How long are reports, moderation actions, audit logs, operational logs, security logs, password-reset records (none exist while AD-25 disables email-based reset), expired sessions, analytics events and connection-request history kept?
 - **Decided by the owner (2026-12-20), outbox only:** delivered **and dead** events are kept seven days, then deleted automatically in bounded batches. Pending events are never deleted. This replaces the interim value above. Deleting a dead event gives up its effect for good and releases later events of the same aggregate. All other data classes stay open.
+- **Decided by the owner (2026-12-22), option A, final, all data classes (the outbox rule above is unchanged):**
+
+  | Data | Retention |
+  |---|---|
+  | Revoked or expired registered sessions | 30 days |
+  | Resolved connection requests and their events | 90 days |
+  | Reports and moderation reviews | 1 year after resolution |
+  | Sanction history | 1 year after the sanction ended (a sanction in effect is kept) |
+  | Staff audit logs | 2 years |
+  | Dispatched outbox events | 7 days |
+  | Operational logs | 30 days |
+  | Aggregated non-identifying metrics | 12 months |
+  | Backups | 30 days (subject to OD-42 and legal requirements) |
+
+  - Legal preservation overrides every period. **Reports involving deleted accounts need a separate decision (OD-19, still open).** Audit logs are protected from deletion by ordinary staff and by application code outside the retention function. Backups must expire on a documented schedule.
+  - **Built:** automated cleanup runs hourly in bounded batches for registered sessions, connection requests, reports and reviews, sanction history, audit logs, outbox events and metrics. Active sanctions, open reports, pending requests and audit entries under two years are never deleted, and the database enforces that (see [data-lifecycle.md](data-lifecycle.md)). **Operational logs (30 days) and backups (30 days) are policy only:** they are handled by the log shipper and the backup provider, which are not built (OD-41, OD-42); nothing here claims they are deleted. No historical data was deleted when this was built.
 - **Affects:** [data-lifecycle.md](data-lifecycle.md).
 
 #### OD-21 — Password policy and the unverified-email risk
@@ -355,6 +381,11 @@ See [Phases.md](../Phases.md) for the current implementation status.
 #### OD-29 — Analytics scope and privacy
 
 - **Question:** Which analytics events are collected? Are they aggregated or pseudonymous, and how long are they retained? Is consent needed?
+- **Decided by the owner (2026-12-22), option A, final: privacy-first aggregate analytics.**
+  - **Metrics:** total users, registrations, active users, calls started and completed, average call duration, match success and failure rates, reports, moderation actions, sanction counts, and daily, weekly and monthly trends.
+  - **Excluded:** per-user profiles or journeys, personal tracking, chat content and cohorts. No paid or external service and no extra personal data. **No user-level analytics in the Admin Console.** Access needs the analytics permission. Kept 12 months.
+  - **Small groups:** a figure about people (registrations, reports, moderation actions, sanctions) from 1 to 4 is withheld ("fewer than 5"). Aggregates are not called "anonymous".
+  - **Limits stated, not hidden:** "active users" is the **peak number connected in an hour**, not a count of different people (that would need a per-person record). The match rate is approximate (people matched out of searches; a search can also end because the person stopped waiting). Call counts start when the OD-29 counters were first deployed; earlier calls are not back-filled.
 - **Affects:** [admin-dashboard.md](admin-dashboard.md), [observability-and-recovery.md](observability-and-recovery.md).
 
 ### Operations and technology

@@ -246,7 +246,7 @@ const CODE_DEFAULTS: Record<string, string> = {
   SESSION_REGISTERED_ABSOLUTE_TTL_S: '2592000',
   SESSION_CACHE_TTL_S: '300',
   SESSION_TOUCH_INTERVAL_S: '300',
-  SESSION_RETENTION_S: '86400',
+  SESSION_RETENTION_S: '2592000',
   UNDER18_COOKIE_TTL_S: '86400',
   // [provisional] OWASP minimum Argon2id profile; benchmark before launch
   ARGON2_MEMORY_KIB: '19456',

@@ -39,7 +39,7 @@ Matchmaking pairs two eligible users for a video call. It uses keyword-priority,
 | Entry version | Incremented on every change. Used for compare-and-set. |
 | Enqueued at | For the 45-second window and fairness |
 | Relaxation stage | `PREFERRED` (0–45 s), then `RELAXED` (after 45 s). More stages are possible (OD-06). |
-| Keywords | Normalized set (OD-32) |
+| Keywords | Normalized set: at most 10, 30 characters each, NFC, trimmed, spaces collapsed, compared case-insensitively, duplicates removed (OD-32, decided 2026-12-22) |
 | Gender preference | Female, Male or Any |
 | Own gender | Self-declared or unknown (OD-04) |
 | Languages | Selected set |
@@ -52,7 +52,7 @@ Matchmaking pairs two eligible users for a video call. It uses keyword-priority,
 A pair (A, B) is **ineligible** if any of these hold:
 
 1. A and B are the same identity.
-2. Either has blocked the other (Social Graph, for registered users), or a session-scoped avoidance exists (OD-11).
+2. Either has blocked the other (Social Graph, for registered users), or a session-scoped avoidance exists (the rematch cooldown; there is no cross-session guest identification, OD-11 decided 2026-12-22).
 3. Either has an active sanction or matchmaking restriction (Safety Policy).
 4. Either account is not `ACTIVE` (for example `DELETION_PENDING`).
 5. Either is not in participant state `QUEUED` with the expected entry version, which rules out an active call or reservation.
@@ -203,7 +203,7 @@ No event reveals queue contents, candidate counts by gender, or any other user's
 
 - Self-declared attributes (gender, languages, location) are **not** verified identity claims and are never shown to the peer, except as decided in OD-22.
 - Queue indexes hold sensitive preference data in ephemeral storage only, deleted when the entry ends.
-- **Abuse:** rate-limit `match.join` and cancel cycles. Keyword blocklists are OD-32.
+- **Abuse:** rate-limit `match.join` and cancel cycles. Keyword blocklists are an admin-managed configuration. **Keywords match by normalized equality only (OD-32, 2026-12-22):** no translation, stemming, synonyms or semantic or AI matching; the comparison key is the NFC form, lower-cased, so "Jazz" equals "jazz" and a precomposed and a decomposed "é" are equal, but "dog" does not equal "Hund" and the ligature "ﬁ" does not equal "fi". Profile keyword updates are rate-limited (provisional 20 per 10 minutes per user); a join is limited by the WebSocket rate limit.
 - Block sets are checked in both directions. A blocked user cannot infer the block, because they simply never match.
 
 ## 10. Failure Handling
@@ -233,7 +233,7 @@ AD-06, AD-07, AD-08, AD-23, AD-24. In addition:
 
 ## 13. Open Questions
 
-OD-04, OD-05, OD-06, OD-07, OD-11, OD-25, OD-28, OD-32.
+OD-04, OD-05, OD-06, OD-07, OD-25, OD-28. (OD-11 and OD-32 were decided on 2026-12-22.)
 
 ## 14. Implementation Status
 

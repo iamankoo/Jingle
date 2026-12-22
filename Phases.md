@@ -1270,7 +1270,7 @@ Signaling relay; TURN credential issuer and development STUN/TURN setup; Peer Co
 
 ## Phase 8 — Safety, Moderation and Administration
 
-**Status:** Implemented and verified; **not closed**: the owner reviews the permission matrix and the open decisions listed in section H first · **Started:** 2026-12-20 · **Completed:** —
+**Status:** Implemented, with the owner's six decisions of 2026-12-22 built and tested in CI; **not formally closed**: Codespace-only verification (full WebKit, forced relay, real-backend Firefox on the final code), manual testing, the founder bootstrap run and the permission-matrix review are outstanding, and OD-09, OD-18, OD-19, OD-26 and OD-42 are open · **Started:** 2026-12-20 · **Completed:** —
 
 ### A. Phase overview
 
@@ -1283,7 +1283,7 @@ Signaling relay; TURN credential issuer and development STUN/TURN setup; Peer Co
 
 - **Previous phases:** 4 (blocks, sanctions registry, account lifecycle), 5 (delivery), 6 (participant and call records), 7 (call-participant and recent-entry references, chat buffer).
 - **Architecture:** AD-12, AD-17, AD-20.
-- **Blocking decisions:** OD-09 (chat snapshot policy), OD-10 (visual evidence), OD-11 (guest sanctions and avoidance), OD-12 (underage escalation), OD-18 (staff identity, MFA, permission split, PII access, bootstrap), OD-20 (report and audit retention), OD-29 (analytics scope), OD-32 (keyword blocklist).
+- **Blocking decisions:** OD-09 (chat snapshot policy), OD-18 (staff identity, MFA, permission split, PII access, bootstrap). **Decided by the owner on 2026-12-22 (all option A):** OD-10 (visual evidence: category and description only), OD-11 (guest sanctions on the original identity, no linkage), OD-12 (underage handling: finding-based decisions, third-party age assurance deferred), OD-20 (retention periods), OD-29 (privacy-first aggregate analytics), OD-32 (keyword rules).
 - **Before launch:** OD-26 (legal reporting obligations).
 
 ### C. Detailed implementation tasks
@@ -1294,14 +1294,14 @@ Signaling relay; TURN credential issuer and development STUN/TURN setup; Peer Co
 - **Security:** the reporter is never disclosed to the reported user; evidence is access-restricted.
 
 **8.2 Review queues and prioritization**
-- **What:** queues by category and severity; "Suspected underage user" prioritized, with the interim restriction per OD-12; backlog metrics.
+- **What:** queues by category and severity; "Suspected underage user" prioritized, with no automatic restriction and a staff finding required for a suspension or ban (OD-12, decided 2026-12-22); backlog metrics.
 
 **8.3 Decision service and sanction enforcement**
 - **What:** staff decisions (dismiss, warn, restrict matchmaking, suspend, ban) recorded with reason; sanctions applied through Safety Policy with outbox events; verification that every consumer from Phases 3–7 enforces `sanction.applied` (session revocation, call termination, queue purge, request cancellation, notification suppression); sanction lifting; guest sanctions per OD-11.
 - **Why:** AD-17.
 
 **8.4 Guest session avoidance (if adopted)**
-- **What:** session-scoped "do not match again" for guests after reporting or skipping, if OD-11 adopts it, enforced as a hard constraint in matchmaking.
+- **What:** session-scoped "do not match again" for guests after reporting or skipping, if OD-11 adopts it, enforced as a hard constraint in matchmaking. **Decided 2026-12-22 (OD-11, option A): not adopted beyond the rematch cooldown; no cross-session guest identification.**
 
 **8.5 Admin surface, staff identity and RBAC**
 - **What:** a separate admin API surface and origin; staff authentication per OD-18 (MFA recommended); short-lived staff sessions with re-authentication for destructive actions; the role and permission model with Super Admin and Admin per [admin-dashboard.md §3.2](system-design/admin-dashboard.md); server-side permission checks in every operation; RBAC extensible for future roles.
@@ -1350,7 +1350,7 @@ Moderation module (intake, queues, decisions); sanction enforcement verification
 - [x] 8.1 Report intake
 - [x] 8.2 Review queues and prioritization
 - [x] 8.3 Decisions and sanction enforcement
-- [ ] 8.4 Guest session avoidance (if adopted under OD-11): not adopted, OD-11 is open
+- [x] 8.4 Guest session avoidance: decided not to adopt cross-session identification (OD-11, 2026-12-22); sanctions on the original guest identity, rate limits, evasion accepted
 - [x] 8.5 Admin surface, staff identity, RBAC
 - [x] 8.6 Secure founder bootstrap
 - [x] 8.7 Append-only audit log
@@ -1365,14 +1365,16 @@ Moderation module (intake, queues, decisions); sanction enforcement verification
 
 ### I. Implementation result (2026-12-21)
 
-Requirement by requirement, with files, tests and exact results: [docs/phase-8-checklist.md](docs/phase-8-checklist.md). Migration 0014; staff API under `/admin/v1` on its own port and origin; Admin Console with 11 modules; reports, warnings and announcements in the web app. Verified in a Codespace: `npm run ci` 562 passed; integration 339 of 339; real-backend browser journeys J9 and J12 in Chromium, Firefox and WebKit. **Not repeated on the final code:** the full WebKit and forced-relay runs (Codespace billing block). **Not built, awaiting owner decisions:** guest avoidance (OD-11), evidence attachments (OD-10), automatic underage restriction (OD-12), analytics beyond counts (OD-29), retention of reports and audit (OD-20). **Owner actions:** review the permission matrix; create the three founder accounts with `npm run admin:bootstrap`.
+Requirement by requirement, with files, tests and exact results: [docs/phase-8-checklist.md](docs/phase-8-checklist.md). Migration 0014; staff API under `/admin/v1` on its own port and origin; Admin Console with 11 modules; reports, warnings and announcements in the web app. Verified in a Codespace: `npm run ci` 562 passed; integration 339 of 339; real-backend browser journeys J9 and J12 in Chromium, Firefox and WebKit. **Not repeated on the final code:** the full WebKit and forced-relay runs (Codespace billing block). **Owner actions:** review the permission matrix; create the three founder accounts with `npm run admin:bootstrap`.
+
+**Update 2026-12-22, the owner's six decisions (all option A), built on branch `phase8-owner-decisions` (pull request 2):** OD-10 category and description only; OD-11 sanctions on the original guest identity with no linkage; OD-12 finding-based decisions and the 18+ self-attestation; OD-20 retention schedule with hourly bounded cleanup (migration 0015); OD-29 aggregate analytics with a threshold of 5; OD-32 keyword rules. Verified on GitHub Actions: unit and web 576 passed; integration 359 of 359; real-backend Chromium 38 passed, 3 skipped; mock UI 24 passed. Details: [docs/phase-8-checklist.md](docs/phase-8-checklist.md). **Closure review (2026-12-22):** the permission matrix was reviewed route by route and two tests were added (integration 362 of 362 on commit `ab1c454`). **Acceptance criteria:** all five are verified by automated tests (Codespace runs on the earlier code and CI on this code); none was manually verified on devices. **Not verified:** the Codespace suites (it still cannot start, HTTP 402), the full WebKit, Firefox and forced-relay runs on this code, manual tests, a real founder bootstrap ([instructions](docs/founder-bootstrap.md); no founder account exists), and the owner's sign-off of the permission matrix. Operational-log and backup retention are policy only. **Phase 8 is not formally closed.** Phases 9 and 10 are not started.
 
 ### H. Risks and unresolved decisions
 
-- **Blocking:** OD-09, OD-10, OD-11, OD-12, OD-18, OD-20, OD-29, OD-32.
-- **Before launch:** OD-26.
+- **Blocking:** OD-09, OD-18 (and OD-19, OD-42 for the parts of the retention decision that depend on them). OD-10, OD-11, OD-12, OD-20, OD-29 and OD-32 were decided on 2026-12-22.
+- **Before launch:** OD-26, and the third-party age-assurance review of OD-12.
 - **Risk:** insider misuse of user data. Mitigation: least privilege, audit of search and evidence access.
-- **Risk:** guest ban evasion (F-24). Partial mitigation depends on OD-11.
+- **Risk:** guest ban evasion (F-24). Accepted by the owner (OD-11, 2026-12-22): rate limits only, no address or device linkage.
 
 ---
 

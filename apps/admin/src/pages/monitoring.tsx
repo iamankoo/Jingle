@@ -1,6 +1,7 @@
 /** Overview, live, matchmaking and call monitoring, and analytics: aggregates only, nothing about a person. */
+import { useState } from 'react';
 import { useLoad } from '../context';
-import { Button, Card, Data, Page, Stats, Table, words } from '../ui';
+import { Button, Card, Data, Page, Select, Stats, Table, words } from '../ui';
 
 interface Queue {
   waiting: number;
@@ -169,44 +170,117 @@ export function CallsPage() {
   );
 }
 
+interface AnalyticsRow {
+  bucket: string;
+  searches: number;
+  peopleMatched: number;
+  callsStarted: number;
+  callsCompleted: number;
+  callsEndedBeforeConnecting: number;
+  averageCallSeconds: number | null;
+  peakOnline: number | null;
+  registrations: number | null;
+  reports: number | null;
+  moderationActions: number | null;
+  sanctionsIssued: number | null;
+}
+interface Analytics {
+  period: 'day' | 'week' | 'month';
+  accounts: { registered: number };
+  activeSanctions: number | null;
+  minimumGroup: number;
+  totals: Omit<AnalyticsRow, 'bucket' | 'peakOnline'>;
+  rates: { searchMatched: number | null; callConnected: number | null };
+  series: AnalyticsRow[];
+  reportsByCategory: Record<string, number | null>;
+}
+
+const PERIODS: readonly (readonly [string, string])[] = [
+  ['day', 'Daily, last 30 days'],
+  ['week', 'Weekly, last 26 weeks'],
+  ['month', 'Monthly, last 12 months'],
+];
+/** A figure about people that is withheld because the group is too small to be shown. */
+const figure = (n: number | null | undefined): string => (n === null || n === undefined ? 'Fewer than 5' : String(n));
+const optional = (n: number | null | undefined): string => (n === null || n === undefined ? 'None' : String(n));
+const percent = (n: number | null): string => (n === null ? 'None yet' : `${Math.round(n * 100)}%`);
+const callLength = (s: number | null): string => (s === null ? 'None yet' : `${Math.floor(s / 60)} min ${s % 60} s`);
+
 export function AnalyticsPage() {
-  const { state, reload } = useLoad<{
-    accounts: Accounts;
-    activeSanctions: number;
-    reportsByCategory: Record<string, number>;
-    reportsByStatus: Record<string, number>;
-  }>('/analytics');
+  const [period, setPeriod] = useState('day');
+  const { state, reload } = useLoad<Analytics>(`/analytics?period=${period}`);
   return (
     <Page
       title="Analytics"
-      description="Accounts and reports. Longer usage history and regional figures are not collected."
+      description="Totals and trends only. Nothing is recorded or shown per person, and a figure about people below 5 is withheld."
     >
+      <Select label="Period" value={period} onChange={(e) => setPeriod(e.target.value)} options={PERIODS} />
       <Data state={state} reload={reload}>
         {(d) => (
           <>
             <Stats
               values={[
                 ['Registered accounts', d.accounts.registered],
-                ['Active guests', d.accounts.guests],
-                ['Sanctions in effect', d.activeSanctions],
+                ['Sanctions in effect', figure(d.activeSanctions)],
+                ['Registrations', figure(d.totals.registrations)],
+                ['Searches', d.totals.searches],
+                ['People matched', d.totals.peopleMatched],
+                ['Calls started', d.totals.callsStarted],
+                ['Calls completed', d.totals.callsCompleted],
+                ['Average call length', callLength(d.totals.averageCallSeconds)],
+                ['Calls connected', percent(d.rates.callConnected)],
+                ['Searches that matched', percent(d.rates.searchMatched)],
+                ['Reports', figure(d.totals.reports)],
+                ['Moderation actions', figure(d.totals.moderationActions)],
+                ['Sanctions issued', figure(d.totals.sanctionsIssued)],
               ]}
             />
-            <Card title="Reports in the last 30 days, by category">
+            <Card title="Trend">
+              <Table
+                caption="Activity by period"
+                head={[
+                  'Start of period',
+                  'Peak online',
+                  'Registrations',
+                  'Searches',
+                  'Calls started',
+                  'Calls completed',
+                  'Average call',
+                  'Reports',
+                  'Actions',
+                  'Sanctions',
+                ]}
+                rows={d.series.map((r) => [
+                  r.bucket,
+                  [
+                    r.bucket,
+                    optional(r.peakOnline),
+                    figure(r.registrations),
+                    r.searches,
+                    r.callsStarted,
+                    r.callsCompleted,
+                    callLength(r.averageCallSeconds),
+                    figure(r.reports),
+                    figure(r.moderationActions),
+                    figure(r.sanctionsIssued),
+                  ],
+                ])}
+                empty="Nothing recorded in this period yet."
+              />
+            </Card>
+            <Card title="Reports in this period, by category">
               <Table
                 caption="Reports by category"
                 head={['Category', 'Reports']}
-                rows={Object.entries(d.reportsByCategory).map(([k, v]) => [k, [words(k), v]])}
+                rows={Object.entries(d.reportsByCategory).map(([k, v]) => [k, [words(k), figure(v)]])}
                 empty="No reports."
               />
             </Card>
-            <Card title="Reports in the last 30 days, by status">
-              <Table
-                caption="Reports by status"
-                head={['Status', 'Reports']}
-                rows={Object.entries(d.reportsByStatus).map(([k, v]) => [k, [words(k), v]])}
-                empty="No reports."
-              />
-            </Card>
+            <p className="text-sm text-ink-soft">
+              Peak online is the most people connected in one hour, not a count of different people. Searches that
+              matched is approximate: a search can also end because the person stopped waiting. Figures are totals of
+              events, kept 12 months; no figure here can be traced to a person.
+            </p>
           </>
         )}
       </Data>
