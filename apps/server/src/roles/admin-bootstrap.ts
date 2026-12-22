@@ -21,6 +21,8 @@ const people = z
       displayName: z.string(),
       role: z.enum(ROLES),
       password: z.string(),
+      /** Optional default dashboard focus (department codes); never an access limit. */
+      departments: z.array(z.string().max(40)).max(10).optional(),
     }),
   )
   .min(1)

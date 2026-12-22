@@ -33,7 +33,7 @@ Status values: **Verified**, **Unverified** (built, no passing evidence), **Not 
 | Guests and registered users can report in all 8 categories; identity resolved on the server | **Verified** |
 | Sanctions take effect across sessions, queue, calls, requests and notifications | **Verified** |
 | Every staff action, including denied attempts, is in the immutable audit log | **Verified** |
-| RBAC enforced on the server; only the Super Admin manages staff | **Verified** |
+| RBAC enforced on the server; staff management by `staff.manage` holders only (the three founders, OD-18 2026-12-22) | **Verified (automated)** |
 | All 11 modules exist; monitoring shows metadata only | **Verified** |
 
 ## Closure review of 2026-12-22 (pull request 2)
@@ -58,6 +58,25 @@ Codespaces stays blocked (HTTP 402); the owner allowed local Docker as a tempora
 | Real-backend Chromium, Firefox, WebKit, forced relay, mock responsive suites | **not run** (need EdgeFlow, TURN and the Linux host network; the mock responsive suite also rewrites the 13 protected screenshots) |
 
 Deliverables prepared: [permission-matrix.md](permission-matrix.md), [phase-8-owner-decisions-brief.md](phase-8-owner-decisions-brief.md), [manual-test-checklist.md](manual-test-checklist.md), [founder-bootstrap.md](founder-bootstrap.md).
+
+## Second closure pass (2026-12-22, owner decisions OD-09, 12, 18, 19, 26, 42)
+
+Environment as above (local Docker, PostgreSQL 16, Valkey 8, no EdgeFlow or coturn; Windows 11). Codespaces still blocked.
+
+| Command | Result |
+|---|---|
+| `npm run ci` (format, lint, typecheck, boundaries, unit and web, build) | exit 0; **586 passed, 1 skipped** (44 files) |
+| `npm run db:migrate` on an empty database | migrations 1 to 16 applied |
+| `npx vitest run --project integration apps/server/test/integration/upgrade-0016.test.ts` | 1 passed (15 to 16 with data, constraints, grants) |
+| `npx vitest run --project integration apps/server/test/integration/phase8.test.ts` | **64 passed** |
+| `npm run test:integration` (whole suite) | **363 passed, 2 failed, 9 skipped** of 374. Failures: `capacity-baseline` 160 queued users and `roles` SIGTERM; both **reproduced on the commit before this work (`67ca42a`)**. `edgeflow.test.ts` skipped (no EdgeFlow) |
+| `npx vitest run --project web apps/admin` | 10 passed |
+| `npx playwright test` in `apps/web` (mock UI: journey, responsive, axe, admin) | **24 passed**, Chromium on Windows; screenshots written to `test-results`, the 13 protected images untouched |
+| `npm run audit:deps` | 0 vulnerabilities |
+| Real-backend Chromium, Firefox, WebKit, forced relay | **not run**: need EdgeFlow and coturn on Linux ([linux-verification.md](linux-verification.md)) |
+| Secret scan (gitleaks) | not run locally (not installed); CI job runs it |
+
+[closure assessment](phase-8-closure-assessment.md) | [permission matrix](permission-matrix.md) | [backup policy](backup-and-restore-policy.md) | [pre-launch gates](pre-launch-gates.md)
 
 ## Manual checks still open
 

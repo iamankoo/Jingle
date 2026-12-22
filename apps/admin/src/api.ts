@@ -28,6 +28,8 @@ export interface Me {
   readonly displayName: string;
   readonly role: 'super_admin' | 'admin';
   readonly permissions: readonly string[];
+  /** Department codes this person starts on; empty means the whole platform. A default focus, never a limit. */
+  readonly departments?: readonly string[];
 }
 
 export interface Api {

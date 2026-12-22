@@ -12,7 +12,7 @@ The **Admin Console** and the **Admin module** give Jingle Mingle's staff platfo
 | Admin | Lakshya Singh (Co-founder) |
 | Admin | Rishi Raj (Co-founder) |
 
-The Super Admin has full platform access. Admins have broad access below the Super Admin. These people are **provisioned as data** through a secure bootstrap procedure (OD-18). They are not hard-coded, and no credential appears in code or documentation.
+**Decided 2026-12-22 (OD-18):** the Super Admin and both co-founder Admins have full platform access and every permission; no department limits them. Departments give default responsibilities and a default dashboard focus only. Staff created later start with a least-privilege default. See [../docs/permission-matrix.md](../docs/permission-matrix.md). These people are **provisioned as data** through a secure bootstrap procedure (OD-18). They are not hard-coded, and no credential appears in code or documentation.
 
 The broader **ARIL Workspace** (Support, Business Development, HR, Social Media, Planning, Full-stack/AI/Web Design, Backend Engineering and System Design) is **future scope**. This architecture only keeps the RBAC model extensible enough to add those roles later. It does not design them.
 
@@ -69,7 +69,7 @@ flowchart LR
 | Modify audit logs | **No one** | **No one** |
 | Delete audit logs | **No one**; only the database retention function removes entries older than 2 years | **No one** |
 
-Only the last two rows of the table are fixed now: staff management belongs to the Super Admin alone, and audit logs cannot be edited through the application or the Admin Console by anyone (the table owner or a superuser could still switch the database trigger off; the hash chain makes that detectable, not impossible). The rest follows "broad access below Super Admin", with the exact split in OD-18.
+**Superseded 2026-12-22:** in this table the "Admin" column describes an **ordinary staff** member; the two co-founder Admins hold every permission like the Super Admin. Only the last two rows are fixed: audit logs cannot be edited through the application or the Admin Console by anyone (the table owner or a superuser could still switch the database trigger off; the hash chain makes that detectable, not impossible). The rest follows "broad access below Super Admin", with the exact split in OD-18.
 
 ## 4. Inputs and Outputs
 
@@ -173,7 +173,7 @@ Rules: a count about people from 1 to 4 is shown as "fewer than 5" (`MIN_GROUP =
 
 ### 14.1 Permissions as built
 
-Admin permissions marked "No" are the parts OD-18 leaves open; they are held by the Super Admin until the owner decides. The Super Admin can change one Admin's permissions, but never grant `staff.manage`.
+**Decided 2026-12-22 (OD-18):** the Super Admin and the co-founder Admins hold all 20 permissions (the bootstrap grants them). The "Admin by default" column below is the default for **ordinary staff** a founder creates later. A founder can change a person's permissions, but `staff.manage` can only be recorded by the bootstrap (it can not be granted through the console).
 
 | Permission | Super Admin | Admin by default |
 |---|---|---|

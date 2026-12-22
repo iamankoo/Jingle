@@ -11,7 +11,8 @@ import type { DurableStore, Queryable } from '../../infra/durable/durable-store.
 import type { EphemeralStore } from '../../infra/ephemeral/ephemeral-store.js';
 import { checkPassword, withinPasswordLimit, type PasswordHasher } from '../identity-access/index.js';
 import { appendAudit } from './audit.js';
-import { PERMISSIONS, ROLE_PERMISSIONS, type Permission, type Role } from './permissions.js';
+import { departmentsOf, setDepartmentsIn } from './departments.js';
+import { FOUNDER_PERMISSIONS, PERMISSIONS, ROLE_PERMISSIONS, type Permission, type Role } from './permissions.js';
 import { matchTotp, newTotpSecret, otpauthUri, seal, unseal } from './totp.js';
 
 export type AdminErrorCode =
@@ -50,6 +51,8 @@ export interface StaffPrincipal {
   readonly displayName: string;
   readonly role: Role;
   readonly permissions: ReadonlySet<Permission>;
+  /** The default dashboard focus (department codes); empty means the whole platform. Never an access limit. */
+  readonly departments: readonly string[];
   readonly csrfToken: string;
   readonly steppedUp: boolean;
   readonly sessionKey: string;
@@ -102,7 +105,8 @@ async function permissionsOf(db: Queryable, adminId: number, role: Role): Promis
       [adminId],
     )
   ).rows;
-  return new Set(PERMISSIONS.filter((p) => p !== 'staff.manage' && rows.some((r) => r.permission_code === p)));
+  // `staff.manage` is listed only if the bootstrap (or the database owner) recorded it; the console never grants it.
+  return new Set(PERMISSIONS.filter((p) => rows.some((r) => r.permission_code === p)));
 }
 
 export function createStaffService(deps: StaffDeps) {
@@ -153,7 +157,15 @@ export function createStaffService(deps: StaffDeps) {
   /** Creates an account on the caller's transaction and returns the one-time authenticator link. */
   async function insertStaff(
     tx: Queryable,
-    input: { login: string; displayName: string; password: string; role: Role; createdBy: number | null },
+    input: {
+      login: string;
+      displayName: string;
+      password: string;
+      role: Role;
+      createdBy: number | null;
+      /** The starting permissions; the role default when omitted. */
+      permissions?: readonly Permission[];
+    },
   ): Promise<{ readonly adminId: number; readonly otpauth: string }> {
     const login = normalizeLogin(input.login);
     if (!LOGIN_RE.test(login)) throw new AdminError('invalid', { login: 'invalid' });
@@ -180,7 +192,7 @@ export function createStaffService(deps: StaffDeps) {
     ).rows[0];
     if (!inserted) throw new AdminError('conflict');
     const id = inserted.admin_id;
-    for (const code of ROLE_PERMISSIONS[input.role]) {
+    for (const code of input.permissions ?? ROLE_PERMISSIONS[input.role]) {
       await tx.query(
         `INSERT INTO administration.admin_permissions (admin_id, permission_code, granted_by_admin_id)
          VALUES ($1, $2, $3)`,
@@ -247,6 +259,7 @@ export function createStaffService(deps: StaffDeps) {
         displayName: row.display_name,
         role: row.role,
         permissions: await permissionsOf(durable, session.adminId, row.role),
+        departments: await departmentsOf(durable, session.adminId),
         csrfToken: session.csrf,
         steppedUp: session.stepUpUntil > now(),
         sessionKey: key,
@@ -290,6 +303,7 @@ export function createStaffService(deps: StaffDeps) {
           status: r.status,
           createdAt: r.created_at,
           permissions: [...(await permissionsOf(db, Number(r.admin_id), r.role))],
+          departments: await departmentsOf(db, Number(r.admin_id)),
         })),
       );
     },
@@ -319,7 +333,11 @@ export function createStaffService(deps: StaffDeps) {
         [adminId],
       );
       if (done.rowCount !== 1) throw new AdminError('conflict');
-      await tx.query('DELETE FROM administration.admin_permissions WHERE admin_id = $1', [adminId]);
+      // A founder's `staff.manage` is never removed by editing the rest (and can not be granted here).
+      await tx.query(
+        "DELETE FROM administration.admin_permissions WHERE admin_id = $1 AND permission_code <> 'staff.manage'",
+        [adminId],
+      );
       for (const code of wanted) {
         await tx.query(
           `INSERT INTO administration.admin_permissions (admin_id, permission_code, granted_by_admin_id)
@@ -349,7 +367,13 @@ export function createStaffService(deps: StaffDeps) {
      * every creation audited. Nothing about the founders is stored in code or configuration.
      */
     async bootstrap(
-      people: readonly { login: string; displayName: string; password: string; role: Role }[],
+      people: readonly {
+        login: string;
+        displayName: string;
+        password: string;
+        role: Role;
+        departments?: readonly string[] | undefined;
+      }[],
     ): Promise<readonly { login: string; role: Role; otpauth: string }[]> {
       if (people.filter((p) => p.role === 'super_admin').length !== 1) {
         throw new AdminError('invalid', { role: 'exactly one super_admin' });
@@ -363,8 +387,11 @@ export function createStaffService(deps: StaffDeps) {
         const ordered = [...people].sort((a) => (a.role === 'super_admin' ? -1 : 1));
         let superId: number | null = null;
         for (const person of ordered) {
-          const made = await insertStaff(tx, { ...person, createdBy: superId });
+          const { departments, ...account } = person;
+          // Every founder (Super Admin and both co-founder Admins) starts with every permission (OD-18).
+          const made = await insertStaff(tx, { ...account, createdBy: superId, permissions: FOUNDER_PERMISSIONS });
           superId ??= made.adminId;
+          if (departments && departments.length > 0) await setDepartmentsIn(tx, made.adminId, departments, superId);
           out.push({ login: normalizeLogin(person.login), role: person.role, otpauth: made.otpauth });
           await appendAudit(tx, {
             actorAdminId: null,

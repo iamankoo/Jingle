@@ -10,6 +10,7 @@ export const moderationModule: ModuleDescriptor = {
 };
 
 export {
+  anonymizeReporter,
   cleanText,
   createModeration,
   DEFAULT_MODERATION_LIMITS,

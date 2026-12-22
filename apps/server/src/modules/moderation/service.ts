@@ -100,7 +100,7 @@ export interface ModerationDeps {
 
 interface ReportRow extends Record<string, unknown> {
   report_id: string;
-  reporter_user_id: string;
+  reporter_user_id: string | null;
   reported_user_id: string;
   category: ReportCategory;
   description: string | null;
@@ -113,7 +113,8 @@ interface ReportRow extends Record<string, unknown> {
 
 export interface Report {
   readonly reportId: number;
-  readonly reporterUserId: number;
+  /** Null once the reporter's account was purged (OD-19): the report stays, the reporter is no longer named. */
+  readonly reporterUserId: number | null;
   readonly reportedUserId: number;
   readonly category: ReportCategory;
   readonly description: string | null;
@@ -126,7 +127,7 @@ export interface Report {
 
 const toReport = (r: ReportRow): Report => ({
   reportId: Number(r.report_id),
-  reporterUserId: Number(r.reporter_user_id),
+  reporterUserId: r.reporter_user_id === null ? null : Number(r.reporter_user_id),
   reportedUserId: Number(r.reported_user_id),
   category: r.category,
   description: r.description,
@@ -329,7 +330,7 @@ export function createModeration(deps: ModerationDeps) {
         durable.query<{ against: string; filed: string }>(
           `SELECT (SELECT count(*) FROM moderation.user_reports WHERE reported_user_id = $1)::text AS against,
                   (SELECT count(*) FROM moderation.user_reports WHERE reporter_user_id = $2)::text AS filed`,
-          [report.reportedUserId, report.reporterUserId],
+          [report.reportedUserId, report.reporterUserId ?? 0],
         ),
       ]);
       return {
@@ -585,3 +586,19 @@ export function createModeration(deps: ModerationDeps) {
 }
 
 export type Moderation = ReturnType<typeof createModeration>;
+
+/**
+ * OD-19, at the permanent purge of an account: the reports that account FILED stay for the OD-20 schedule but stop
+ * naming the reporter (the link is cut; nothing else about the reporter was ever stored on a report). Reports ABOUT
+ * the account stay too, on the retired identity (a tombstone with no name or e-mail). Idempotent; same transaction as
+ * the purge. Returns how many reports were anonymized.
+ */
+export async function anonymizeReporter(tx: Queryable, userId: number): Promise<number> {
+  const done = await tx.query(
+    `UPDATE moderation.user_reports
+        SET reporter_user_id = NULL, reporter_anonymized_at = now(), row_version = row_version + 1
+      WHERE reporter_user_id = $1`,
+    [userId],
+  );
+  return done.rowCount ?? 0;
+}

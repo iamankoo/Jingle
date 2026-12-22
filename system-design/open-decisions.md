@@ -200,6 +200,7 @@ See [Phases.md](../Phases.md) for the current implementation status.
 ### Chat and safety
 
 #### OD-09 — Chat limits and the abuse-prevention buffer
+- **Decided by the owner (2026-12-22): final launch values.** Maximum message length **1,000 characters**; sustained rate **10 messages per 10 seconds per user**, with a short burst allowed up to that limit. Enforced on the server only (chat has no HTTP route; the realtime gateway also applies a per-connection bucket). Since 2026-12-22 the rate is a **sliding window** (a fixed window let twice the limit through at a window boundary). No automatic evidence snapshot and no permanent chat storage, as decided before; messages for a briefly disconnected partner exist only through the reconnect grace period. **Implemented and unit-tested** (`modules/chat/service.test.ts`); not browser-tested on real devices.
 - **Owner decision (2026-12-18):** limits stay provisional launch values. Messages for a briefly disconnected partner are held only through the reconnect grace period and delivered on reconnection, never stored permanently; otherwise they are marked failed with retry. Configurable since closure step 7: `CHAT_MAX_CHARS` (1000; 1 to 1000; web build `JINGLE_PUBLIC_CHAT_MAX_CHARS` must match), `CHAT_MESSAGES_PER_WINDOW` (10; 1 to 15) and `CHAT_WINDOW_S` (10; 1 to 60).
 - **Phase 7 provisional implementation (2026-12-17), not a decision:** at most 1,000 characters per message and 10 messages per 10 seconds per user; no buffer and no snapshot (as decided). Still open: the real limits.
 
@@ -226,6 +227,7 @@ See [Phases.md](../Phases.md) for the current implementation status.
 - **Affects:** [reporting-and-moderation.md](reporting-and-moderation.md), [matchmaking.md](matchmaking.md), [security.md](security.md).
 
 #### OD-12 — Age assurance and underage handling
+- **Confirmed by the owner (2026-12-22): 18+ is a self-attestation.** The entry flow asks whether the visitor is 18 or older: yes enters, no shows an age-restriction message (and blocks that browser for 24 hours without storing an identifier). No document is collected and no third-party provider is used; the platform never claims to verify age. Nobody is permanently banned on an unverified allegation (a suspension or ban on a suspected-underage report needs a recorded credible finding). **Implemented and tested** (web age-gate tests, server age tests, OD-12 integration tests). **Age assurance is revisited in the mandatory pre-launch legal review** ([../docs/pre-launch-gates.md](../docs/pre-launch-gates.md)).
 
 - **Question:** Which age-assurance safeguards are evaluated and adopted before public launch? After someone declares they are under 18, is retrying blocked for the session or device? What escalation applies to "suspected underage user" reports (for example immediate matchmaking restriction pending review)?
 - **Decided by the owner (2026-12-13, DBD-71), Phase 3 scope only:** after an under-18 declaration, a **persistent browser-scoped cookie (24 hours)** blocks retry. It is a deterrent, not verification. No IP address, device fingerprint or other identifier is used. The wording stays "self-declaration", never "verification". **Still open:** stronger age assurance before public launch, and escalation of "suspected underage user" reports (Phase 8 and the pre-launch legal review, OD-26).
@@ -299,6 +301,7 @@ See [Phases.md](../Phases.md) for the current implementation status.
 ### Accounts, administration and compliance
 
 #### OD-18 — Admin identity, authentication and permission split
+- **Decided by the owner (2026-12-22): final hierarchy.** Super Admin Aniket Raj (Founder); Admins Lakshya Singh and Rishi Raj (Co-founders). **All three hold every permission** and are limited by no department; department assignments (Full-stack, AI and Web Design for one co-founder; Backend Engineering and System Design for the other; Support, Business Development, HR, Social Media and Planning also exist) only set default responsibilities and the default dashboard focus, and every founder can switch to and manage every department. Security controls are unchanged: server-side authorization, step-up within 5 minutes, immutable audit. **No Moderator role is approved.** **Implemented and integration-tested** (migration 0016, `FOUNDER_PERMISSIONS`, departments); **the permission matrix awaits the owner's sign-off** ([../docs/permission-matrix.md](../docs/permission-matrix.md)); the real accounts do not exist until the owner runs the bootstrap ([../docs/founder-bootstrap.md](../docs/founder-bootstrap.md)).
 
 - **Question:**
   - Are staff accounts separate from user accounts?
@@ -310,6 +313,7 @@ See [Phases.md](../Phases.md) for the current implementation status.
 - **Affects:** [admin-dashboard.md](admin-dashboard.md), [security.md](security.md).
 
 #### OD-19 — Account deletion details
+- **Decided by the owner (2026-12-22).** At the permanent purge: blocks are deleted in both directions; reports involving the purged user are kept under the OD-20 schedule (1 year after resolution); direct identifiers are removed wherever possible: the purge already deletes the e-mail, username and profile, and now **reports filed by the purged account no longer name their reporter** (`reporter_user_id` is set to NULL and `reporter_anonymized_at` recorded, migration 0016), while moderation history and audit stay intact. Reports about the purged account stay on the retired identity (a tombstone with no name or e-mail). The reporter's free-text description is kept as written (it describes someone else's conduct) and is not scanned for names. Email reuse (free after purge, taken during the 30 days) and password-only restoration were confirmed as built. **Implemented and integration-tested.** No separate legal-record store and no new retention period exist; "legally required" records are defined only through OD-26.
 
 - **Question:**
   - Can the email address be reused to register while the account is pending deletion, or after the purge?
@@ -374,6 +378,7 @@ See [Phases.md](../Phases.md) for the current implementation status.
 - **Affects:** [authentication.md](authentication.md), [data-lifecycle.md](data-lifecycle.md), [admin-dashboard.md](admin-dashboard.md), [security.md](security.md).
 
 #### OD-26 — Legal jurisdiction, data residency and compliance
+- **Decided by the owner (2026-12-22) as a pre-launch governance requirement, not as code.** No hosting jurisdiction or data region is approved. Jurisdiction and residency are reviewed against the target launch countries and the chosen provider; **legal review is mandatory before public launch**; legal hold is **not promised** until a documented, access-controlled process exists; no separate legal-record database and no extended retention without a defined legal requirement. Recorded as gates in [../docs/pre-launch-gates.md](../docs/pre-launch-gates.md). Documenting this policy does not make the application compliant.
 
 - **Question:** Which jurisdictions apply (the platform is worldwide and 18+, and processes sensitive and possibly special-category data)? What are the data-residency constraints and the lawful-request handling? What obligations exist to report child sexual abuse material or other illegal content?
 - **Affects:** [data-lifecycle.md](data-lifecycle.md), [deployment-and-scalability.md](deployment-and-scalability.md), [reporting-and-moderation.md](reporting-and-moderation.md).
@@ -492,6 +497,7 @@ See [Phases.md](../Phases.md) for the current implementation status.
 - **Affects:** [deployment-and-scalability.md](deployment-and-scalability.md), [../database-design.md](../database-design.md), [../valkey-design.md](../valkey-design.md), [../techstack.md](../techstack.md).
 
 #### OD-42 — Backup method, storage location and retention under free-tier hosting
+- **Policy decided by the owner (2026-12-22); nothing is deployed.** Daily encrypted PostgreSQL backups, stored outside the primary provider's failure domain, kept 30 days, access limited to designated administrators, a restore test before public launch and periodic tests after; RPO and RTO to be defined once the provider is known; Valkey is not backed up as durable data. Purged data ages out of backups within the 30-day retention (so up to 30 + 30 days after a deletion request). See [../docs/backup-and-restore-policy.md](../docs/backup-and-restore-policy.md). **No backup is configured or tested**; provider, cost and capability review (OD-41) remain.
 
 - **Question:** How is PostgreSQL backed up once the earlier plan (WAL archiving on a self-managed server) no longer applies? Provider backups, scheduled logical dumps, or another method? Where are encrypted backups stored outside the provider's failure domain (any new storage service needs owner approval)? How long are they kept, so that purged personal data leaves them within a known period?
 - **Requirements already set:** [system-design/data-lifecycle.md §6.7](data-lifecycle.md#67-backup-and-restoration), including the ARIL high-water-mark restoration after any restore.

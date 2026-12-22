@@ -417,6 +417,8 @@ Owners: Social Graph (`saved_users`, `blocked_users`) and Connection Requests (`
 
 > **Owner-decision notes (migration 0015, 2026-12-22):** adds `moderation.report_reviews.underage_finding` (`credible` or `not_established`, nullable; OD-12); creates `administration.metrics_hourly (hour, metric, value)`, primary key `(hour, metric)`, counts only and no identifier of any kind (OD-29); adds `ix_connection_requests_resolved` for the 90-day cleanup; replaces `administration.refuse_audit_change()` so that a `DELETE` is allowed only for an entry older than 2 years and every `UPDATE` and `TRUNCATE` stays refused, for every role (OD-20); creates `administration.purge_expired_audit(batch)` and `moderation.purge_expired_moderation(batch)`, `SECURITY DEFINER` with a fixed `search_path`, executable by `jingle_application` only, batch 1 to 10000. The application role still has no `DELETE` privilege on audit, report, review, event or sanction tables. Migration `0014` is unchanged.
 
+> **Owner-decision notes (migration 0016, 2026-12-22):** `moderation.user_reports.reporter_user_id` becomes nullable and `reporter_anonymized_at` is added with `ck_user_reports_reporter_anonymized` (OD-19: a purged reporter is no longer named; the not-self check still holds). Creates `administration.departments (department_id, code, name, created_at, created_by_admin_id)` with the ten departments named by the owner, and `administration.staff_departments (admin_id, department_id, assigned_by_admin_id, assigned_at)`: organisation labels and default dashboard focus, **never read by an authorization check** (OD-18). Migrations `0014` and `0015` are unchanged.
+
 ### 4.1 `social.saved_users`
 
 **Purpose:** permanent saved relationships. **Registered users only, on both sides** (owner decision; [saved-and-recent-users.md](system-design/saved-and-recent-users.md) §8).
@@ -702,7 +704,8 @@ Owners: Moderation (`user_reports`, `report_reviews`, `moderation_events`) and S
 | Column | Type | Null | Default | Notes |
 |---|---|---|---|---|
 | `report_id` | `bigint` | NO | identity | Primary key. Internal; not shown to reporters. |
-| `reporter_user_id` | `bigint` | NO | — | Guest or registered |
+| `reporter_user_id` | `bigint` | YES | — | Guest or registered. **NULL once the reporter's account was purged (OD-19, migration 0016)**; `ck_user_reports_reporter_anonymized` ties it to `reporter_anonymized_at` |
+| `reporter_anonymized_at` | `timestamptz` | YES | — | Set when the reporter's account was purged (migration 0016) |
 | `reported_user_id` | `bigint` | NO | — | Resolved on the server from a call-participant or recent-entry reference, never supplied by the client |
 | `category` | `text` | NO | — | One of the eight finalized categories |
 | `description` | `text` | YES | — | Optional reporter text. Maximum length [provisional]. |

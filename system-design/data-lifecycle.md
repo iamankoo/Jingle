@@ -79,7 +79,7 @@ This document defines **where each kind of data lives** (PostgreSQL, Valkey or c
 | Credentials, profile, preferences, keywords, attributes, saved users, the user's blocks and requests | Until purge (30 days after a deletion request) | Yes for the trigger; OD-19 decides what is kept about blocks and reports |
 | Registered sessions after revocation or expiry | **30 days**, then deleted (`SESSION_RETENTION_S`, default 2592000) | **Yes: owner, 2026-12-22 (OD-20)**. Enforced by the session sweep |
 | Resolved connection requests and their events | **90 days after resolution**; pending requests never | **Yes: owner, 2026-12-22 (OD-20)**. Enforced by the retention job (`purgeResolved`) |
-| Reports, reviews and their timeline | **1 year after resolution**; open reports never | **Yes: owner, 2026-12-22 (OD-20)**. Enforced by `moderation.purge_expired_moderation`. Reports of deleted accounts: OD-19 (open), nothing special is done |
+| Reports, reviews and their timeline | **1 year after resolution**; open reports never | **Yes: owner, 2026-12-22 (OD-20)**. Enforced by `moderation.purge_expired_moderation`. Reports of deleted accounts follow the same period (OD-19, decided 2026-12-22); a purged reporter is anonymized at the purge |
 | Sanction history | **1 year after the sanction ended** (lifted, expired, or a warning confirmed); a sanction in effect never; a permanent ban never until lifted | **Yes: owner, 2026-12-22 (OD-20)**. Same function |
 | Audit log | **2 years**; deleted only through `administration.purge_expired_audit`, which the trigger allows only for entries older than 2 years | **Yes: owner, 2026-12-22 (OD-20)** |
 | Outbox events | Delivered: 7 days after dispatch. Dead: 7 days after death. Then deleted in bounded batches; pending never (`OUTBOX_RETENTION_S`) | **Yes: owner, 2026-12-20 (OD-20)** |
@@ -151,7 +151,7 @@ stateDiagram-v2
 - **Restoration authentication:** "appropriate authentication" (OD-19) is, under AD-25, **logging in with the current password only**. Email-based reset is disabled, and the unverified email is never accepted as proof of ownership. A user who has forgotten the password cannot restore the account (OD-34). No other recovery method is designed.
 - **Restoration and purge cannot both succeed:** both are conditional updates on the same row, under the same lock, with complementary time conditions.
 - **Purge is idempotent and resumable:** a crash mid-purge rolls back that account's transaction; the next sweep repeats it.
-- **Email reuse:** the email becomes free when `identity.credentials` is deleted at purge. During `deletion_pending` it is still taken. Whether that is the intended rule is OD-19.
+- **Email reuse:** the email becomes free when `identity.credentials` is deleted at purge. During `deletion_pending` it is still taken. Confirmed by the owner (OD-19, 2026-12-22).
 - **Staff-initiated deletion or restoration** uses the same transactions, plus an audit row in the same transaction ([admin-dashboard.md](admin-dashboard.md)).
 
 ### 6.4 Permanent ARIL retirement
@@ -159,7 +159,7 @@ stateDiagram-v2
 - An ARIL ID is retired when its identity becomes `purged` (registered) or `expired` (guest). `retired_at` is set; the `identity.users` row stays forever.
 - **Never reused:** the counter never decreases or cycles; the row is never deleted (the application role has no `DELETE` privilege on `identity.users`); `aril_id` is unique; the counter starts at 11 so the reserved IDs `ARIL00000001` … `ARIL00000010` are never issued (DBD-68); allocation is capped by a ceiling recorded in the external ARIL ledger, and after a restore the counter is set from that ledger (section 6.7).
 - The tombstone holds no personal data: no email, username, profile or preferences. Those live in other tables and are deleted.
-- Records that legitimately outlive the person (reports, sanctions, audit entries) keep referring to the retired `user_id`, subject to OD-19 and OD-20.
+- Records that legitimately outlive the person (reports, sanctions, audit entries) keep referring to the retired `user_id`, under the OD-20 schedule. **Decided (OD-19, 2026-12-22):** a report filed BY a purged account no longer names its reporter (`reporter_user_id` NULL, `reporter_anonymized_at` set); a report ABOUT one stays on the tombstone, which holds no name or e-mail.
 - **Guest expiry:** when a guest session expires or the guest logs out, one transaction deletes `identity.guest_sessions`, deletes blocks against the guest identity, ends any search or call, and sets the identity to `expired`. Reports and sanctions involving the guest are kept per OD-20 and OD-11.
 
 ### 6.5 Temporary session cleanup
@@ -186,7 +186,7 @@ Every removal has a backstop: a TTL in Valkey, a deadline column swept by Backgr
 
 ### 6.7 Backup and restoration
 
-**Status:** the backup method, storage location and retention are **open (OD-42)**, because the G2 zero-cost hosting direction replaced the earlier server-based WAL-archiving plan. The RPO and RTO are open (OD-27). The requirements below apply to whatever method is chosen.
+**Status:** the policy was **approved by the owner on 2026-12-22 (OD-42)**: daily encrypted PostgreSQL backups, outside the database provider's failure domain, kept 30 days, access limited to designated administrators, a restore test before launch and periodic tests after, Valkey not backed up. **Nothing is configured or tested** and no provider is chosen; see [../docs/backup-and-restore-policy.md](../docs/backup-and-restore-policy.md). The RPO and RTO are to be defined once the provider is known (OD-27). Purged personal data leaves backups within the 30-day retention, so it can remain for up to 30 days after the purge. The requirements below apply to whatever method is chosen.
 
 **What is backed up:** every PostgreSQL table except the data of the `matching` schema, which holds only live state and is excluded from logical backups (DBD-57). If the chosen method cannot exclude it (a provider snapshot or point-in-time backup), the searches and calls live at that moment stay in the backup until it expires; that needs the owner's decision under OD-42. Valkey is not backed up. **The ARIL ledger is not part of the database backup.** It is kept separately (DBD-62), so a restore cannot roll it back.
 

@@ -41,6 +41,7 @@ import {
   type ConfigKey,
   type ConfigValues,
 } from './config-store.js';
+import { createDepartmentIn, listDepartments, setDepartmentsIn } from './departments.js';
 import type { Permission } from './permissions.js';
 import { AdminError, type StaffPrincipal, type StaffService } from './staff.js';
 import { createMetrics, guard, MIN_GROUP, PERIOD_WINDOW_DAYS, PERIODS, type Metrics, type Period } from './metrics.js';
@@ -337,12 +338,20 @@ export function createAdminService(deps: AdminDeps) {
         { permission: 'reports.view', action: 'report.view', target: { kind: 'report', id: String(reportId) } },
         async () => {
           const d = await cases.detail(reportId);
-          const display = await names([d.report.reportedUserId, d.report.reporterUserId]);
+          const display = await names(
+            d.report.reporterUserId === null
+              ? [d.report.reportedUserId]
+              : [d.report.reportedUserId, d.report.reporterUserId],
+          );
           const person = (userId: number) => ({ userId, name: display.get(userId) });
           const { reporterUserId, reportedUserId, ...report } = d.report;
           return {
             ...d,
-            report: { ...report, reported: person(reportedUserId), reporter: person(reporterUserId) },
+            report: {
+              ...report,
+              reported: person(reportedUserId),
+              reporter: reporterUserId === null ? null : person(reporterUserId),
+            },
             sanctions: await safety.history(reportedUserId),
           };
         },
@@ -632,12 +641,43 @@ export function createAdminService(deps: AdminDeps) {
         staff: await staff.list(durable),
       })),
 
-    createStaff: (actor: Actor, input: { login: string; displayName: string; password: string }) =>
+    /** The departments, for the switcher. Names only: any signed-in staff member with the overview may read them. */
+    listDepartments: (actor: Actor) =>
+      read(actor, { permission: 'overview.view', action: 'department.list' }, async () => ({
+        departments: await listDepartments(durable),
+      })),
+
+    createDepartment: (actor: Actor, input: { code: string; name: string }) =>
+      write(actor, { permission: 'staff.manage', action: 'department.create', stepUp: true }, async (tx) => {
+        await createDepartmentIn(tx, input, actor.who.adminId);
+        return {
+          result: undefined,
+          audit: {
+            target: { kind: 'department', id: input.code.trim().toLowerCase() },
+            after: { name: input.name.trim() },
+          },
+        };
+      }),
+
+    createStaff: (
+      actor: Actor,
+      input: { login: string; displayName: string; password: string; departments?: readonly string[] | undefined },
+    ) =>
       write(actor, { permission: 'staff.manage', action: 'staff.create', stepUp: true }, async (tx) => {
-        const made = await staff.insertStaff(tx, { ...input, role: 'admin', createdBy: actor.who.adminId });
+        const { departments, ...account } = input;
+        const made = await staff.insertStaff(tx, { ...account, role: 'admin', createdBy: actor.who.adminId });
+        if (departments && departments.length > 0) {
+          await setDepartmentsIn(tx, made.adminId, departments, actor.who.adminId);
+        }
         return {
           result: made,
-          audit: { target: { kind: 'staff', id: String(made.adminId) }, after: { role: 'admin' } },
+          audit: {
+            target: { kind: 'staff', id: String(made.adminId) },
+            after: {
+              role: 'admin',
+              ...(departments && departments.length > 0 ? { departments: [...departments] } : {}),
+            },
+          },
         };
       }),
 
@@ -647,6 +687,7 @@ export function createAdminService(deps: AdminDeps) {
       change: {
         status?: 'active' | 'disabled' | undefined;
         permissions?: readonly string[] | undefined;
+        departments?: readonly string[] | undefined;
         password?: string | undefined;
       },
     ) =>
@@ -662,6 +703,7 @@ export function createAdminService(deps: AdminDeps) {
           let otpauth: string | undefined;
           if (change.status) await staff.setStatusIn(tx, adminId, change.status);
           if (change.permissions) await staff.setPermissionsIn(tx, adminId, change.permissions, actor.who.adminId);
+          if (change.departments) await setDepartmentsIn(tx, adminId, change.departments, actor.who.adminId);
           if (change.password !== undefined) {
             otpauth = (await staff.resetCredentialsIn(tx, adminId, change.password)).otpauth;
           }
@@ -671,6 +713,7 @@ export function createAdminService(deps: AdminDeps) {
               after: {
                 ...(change.status ? { status: change.status } : {}),
                 ...(change.permissions ? { permissions: [...change.permissions] } : {}),
+                ...(change.departments ? { departments: [...change.departments] } : {}),
                 ...(change.password === undefined ? {} : { credentialsReset: true }),
               },
             },
