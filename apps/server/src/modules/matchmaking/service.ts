@@ -65,6 +65,8 @@ export interface MatchmakingSettings {
   readonly livenessMs: number;
   /** A normalized keyword that may not be used (the hook managed in Phase 8, OD-32). */
   readonly isKeywordBlocked: (normalizedKey: string) => boolean;
+  /** The emergency pause of Safety controls: no new search is admitted and no pair is formed. */
+  readonly isPaused?: () => boolean;
 }
 
 export const DEFAULT_MATCHMAKING_SETTINGS: MatchmakingSettings = {
@@ -243,6 +245,7 @@ export function createMatchmaking(deps: MatchmakingDeps) {
       rawPreferences: unknown,
       ownership?: JoinOwnership,
     ): Promise<{ readonly stage: 'preferred' | 'relaxed'; readonly resumed: boolean }> {
+      if (settings.isPaused?.()) throw new JoinError('unavailable');
       const { keywords, prefs } = parsePreferences(rawPreferences);
       const admitted = await durable.transaction(async (tx) => {
         await lockParticipants(tx, userId);
@@ -427,6 +430,7 @@ export function createMatchmaking(deps: MatchmakingDeps) {
      * of pairs reserved. Correctness never depends on how many workers run this concurrently.
      */
     async runPass(): Promise<{ readonly reserved: number; readonly seekers: number }> {
+      if (settings.isPaused?.()) return { reserved: 0, seekers: 0 };
       const seekers = await queue.seekers(settings.batchSize);
       let reserved = 0;
       const taken = new Set<string>();
@@ -564,3 +568,16 @@ export async function purgeSearchOf(tx: Queryable, userId: number): Promise<void
 
 export type Matchmaking = ReturnType<typeof createMatchmaking>;
 export { keywordKey };
+
+/** Aggregate queue figures for staff monitoring: counts only, no identity. */
+export async function queueStats(db: Queryable): Promise<{ waiting: number; relaxed: number; oldestWaitS: number }> {
+  const r = (
+    await db.query<{ waiting: string; relaxed: string; oldest: string | null }>(
+      `SELECT count(*)::text AS waiting,
+              count(*) FILTER (WHERE relaxation_stage = 'relaxed')::text AS relaxed,
+              floor(extract(epoch FROM now() - min(enqueued_at)))::text AS oldest
+         FROM matching.match_searches`,
+    )
+  ).rows[0];
+  return { waiting: Number(r?.waiting ?? 0), relaxed: Number(r?.relaxed ?? 0), oldestWaitS: Number(r?.oldest ?? 0) };
+}

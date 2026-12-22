@@ -151,4 +151,4 @@ OD-02, OD-09, OD-10, OD-11, OD-12, OD-20, OD-26, OD-32.
 
 ## 14. Implementation Status
 
-**Not implemented.**
+**Built in Phase 8** (verification: [phase-8-checklist.md](../docs/phase-8-checklist.md)): report intake, the review queue, staff decisions, sanctions and lifting. No chat snapshot is attached (OD-09). Visual evidence (OD-10), guest avoidance (OD-11) and automatic underage restriction (OD-12) are not built. No retention deletion applies to reports or reviews (OD-20).

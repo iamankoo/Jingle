@@ -56,6 +56,8 @@ export interface ScoringSettings {
   readonly relaxedFactor: number;
   /** Rolling gender window: the last N matched partners. */
   readonly genderWindow: number;
+  /** Target share of the preferred gender (the finalized product value is 0.6). */
+  readonly genderMajorShare?: number;
 }
 
 export const DEFAULT_SCORING: ScoringSettings = {
@@ -68,6 +70,7 @@ export const DEFAULT_SCORING: ScoringSettings = {
   relaxAfterMs: 45_000,
   relaxedFactor: 0.4,
   genderWindow: 20,
+  genderMajorShare: 0.6,
 };
 
 export function keywordDominates(s: ScoringSettings): boolean {
@@ -103,8 +106,9 @@ export const tierEligible = (x: QueueEntry, y: QueueEntry): boolean => stageAcce
 // ------------------------------------------------------------------------------ gender distribution
 
 /** Target share of matched partners by the selected preference (requirement 3.4). */
-export function genderTarget(pref: GenderPreference): { readonly f: number; readonly m: number } {
-  return pref === 'female' ? { f: 0.6, m: 0.4 } : pref === 'male' ? { f: 0.4, m: 0.6 } : { f: 0.5, m: 0.5 };
+export function genderTarget(pref: GenderPreference, major = 0.6): { readonly f: number; readonly m: number } {
+  const minor = Math.round((1 - major) * 1000) / 1000;
+  return pref === 'female' ? { f: major, m: minor } : pref === 'male' ? { f: minor, m: major } : { f: 0.5, m: 0.5 };
 }
 
 /** Observed shares over the window; unknown partners are excluded from the share (interim, OD-04). */
@@ -123,16 +127,22 @@ export function observedShares(window: readonly Gender[]): { readonly f: number;
 export function deficits(
   pref: GenderPreference,
   window: readonly Gender[],
+  major?: number,
 ): { readonly f: number; readonly m: number } {
-  const t = genderTarget(pref);
+  const t = genderTarget(pref, major);
   const o = observedShares(window);
   return { f: t.f - o.f, m: t.m - o.m };
 }
 
 /** In [0, 1]. Unknown candidate gender is neutral (0); gender never filters. */
-export function genderFit(pref: GenderPreference, window: readonly Gender[], candidate: Gender | undefined): number {
+export function genderFit(
+  pref: GenderPreference,
+  window: readonly Gender[],
+  candidate: Gender | undefined,
+  major?: number,
+): number {
   if (candidate === undefined || candidate === 'u') return 0;
-  const d = deficits(pref, window)[candidate];
+  const d = deficits(pref, window, major)[candidate];
   return Math.max(0, Math.min(1, d));
 }
 
@@ -148,7 +158,7 @@ export interface ScoreContext {
 export function oneWayScore(x: QueueEntry, y: QueueEntry, ctx: ScoreContext, s: ScoringSettings): number {
   const factor = x.stage === 'relaxed' ? s.relaxedFactor : 1;
   const keyword = s.keywordWeight * shared(x.keywords, y.keywords);
-  const gender = s.genderMax * factor * genderFit(x.genderPreference, ctx.window, y.attrs?.gender);
+  const gender = s.genderMax * factor * genderFit(x.genderPreference, ctx.window, y.attrs?.gender, s.genderMajorShare);
   const language = x.languages.length > 0 && shared(x.languages, y.languages) > 0 ? s.languageMax * factor : 0;
   let geography = 0;
   const where = y.attrs?.country ?? undefined;

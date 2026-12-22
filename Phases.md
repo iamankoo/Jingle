@@ -1270,7 +1270,7 @@ Signaling relay; TURN credential issuer and development STUN/TURN setup; Peer Co
 
 ## Phase 8 — Safety, Moderation and Administration
 
-**Status:** Not Started · **Started:** — · **Completed:** —
+**Status:** Implemented and verified; **not closed**: the owner reviews the permission matrix and the open decisions listed in section H first · **Started:** 2026-12-20 · **Completed:** —
 
 ### A. Phase overview
 
@@ -1347,21 +1347,25 @@ Moderation module (intake, queues, decisions); sanction enforcement verification
 
 ### G. Completion checklist
 
-- [ ] 8.1 Report intake
-- [ ] 8.2 Review queues and prioritization
-- [ ] 8.3 Decisions and sanction enforcement
-- [ ] 8.4 Guest session avoidance (if adopted under OD-11)
-- [ ] 8.5 Admin surface, staff identity, RBAC
-- [ ] 8.6 Secure founder bootstrap
-- [ ] 8.7 Append-only audit log
-- [ ] 8.8 Configuration service
-- [ ] 8.9 Administration modules
-- [ ] 8.10 User-side report UI
-- [ ] AC: reporting for all users and categories
-- [ ] AC: sanctions enforced everywhere
-- [ ] AC: complete immutable audit
-- [ ] AC: server-side RBAC
-- [ ] AC: 11 modules, metadata-only monitoring
+- [x] 8.1 Report intake
+- [x] 8.2 Review queues and prioritization
+- [x] 8.3 Decisions and sanction enforcement
+- [ ] 8.4 Guest session avoidance (if adopted under OD-11): not adopted, OD-11 is open
+- [x] 8.5 Admin surface, staff identity, RBAC
+- [x] 8.6 Secure founder bootstrap
+- [x] 8.7 Append-only audit log
+- [x] 8.8 Configuration service
+- [x] 8.9 Administration modules
+- [x] 8.10 User-side report UI
+- [x] AC: reporting for all users and categories
+- [x] AC: sanctions enforced everywhere
+- [x] AC: complete immutable audit
+- [x] AC: server-side RBAC
+- [x] AC: 11 modules, metadata-only monitoring
+
+### I. Implementation result (2026-12-21)
+
+Requirement by requirement, with files, tests and exact results: [docs/phase-8-checklist.md](docs/phase-8-checklist.md). Migration 0014; staff API under `/admin/v1` on its own port and origin; Admin Console with 11 modules; reports, warnings and announcements in the web app. Verified in a Codespace: `npm run ci` 562 passed; integration 339 of 339; real-backend browser journeys J9 and J12 in Chromium, Firefox and WebKit. **Not repeated on the final code:** the full WebKit and forced-relay runs (Codespace billing block). **Not built, awaiting owner decisions:** guest avoidance (OD-11), evidence attachments (OD-10), automatic underage restriction (OD-12), analytics beyond counts (OD-29), retention of reports and audit (OD-20). **Owner actions:** review the permission matrix; create the three founder accounts with `npm run admin:bootstrap`.
 
 ### H. Risks and unresolved decisions
 
@@ -1369,6 +1373,9 @@ Moderation module (intake, queues, decisions); sanction enforcement verification
 - **Before launch:** OD-26.
 - **Risk:** insider misuse of user data. Mitigation: least privilege, audit of search and evidence access.
 - **Risk:** guest ban evasion (F-24). Partial mitigation depends on OD-11.
+
+---
+
 
 ---
 

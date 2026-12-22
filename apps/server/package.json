@@ -13,7 +13,8 @@
     "dev:http-api": "tsx watch src/roles/http-api/main.ts",
     "dev:realtime-gateway": "tsx watch src/roles/realtime-gateway/main.ts",
     "dev:workers": "tsx watch src/roles/workers/main.ts",
-    "migrate": "tsx src/infra/durable/migrate-cli.ts"
+    "migrate": "tsx src/infra/durable/migrate-cli.ts",
+    "admin:bootstrap": "tsx src/roles/admin-bootstrap.ts"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.5",

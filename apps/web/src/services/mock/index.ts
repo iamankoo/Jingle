@@ -154,6 +154,11 @@ export function createMockServices(options: MockOptions = {}): Services {
       requireRegistered();
       profile = { ...profile, notifyOnSavedOnline: on };
     },
+    // The prototype sends nothing and has no staff.
+    submitReport: async () => latency(),
+    listWarnings: async () => [],
+    acknowledgeWarnings: async () => undefined,
+    getAnnouncement: async () => null,
     listSavedUsers: () => guardList(saved),
     async saveUser(ref) {
       await latency();

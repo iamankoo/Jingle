@@ -16,6 +16,7 @@ export {
   DEFAULT_MATCHMAKING_SETTINGS,
   JoinError,
   purgeSearchOf,
+  queueStats,
   type JoinErrorCode,
   type Matchmaking,
   type MatchmakingDeps,

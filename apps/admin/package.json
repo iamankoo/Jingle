@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "description": "Admin Console shell: navigation and empty states only (Phase 2). Features are built in Phase 8.",
+  "description": "Admin Console: staff sign-in and the 11 administration modules (Phase 8).",
   "scripts": {
     "dev": "vite --port 5174 --strictPort",
     "build": "tsc -p tsconfig.json --noEmit && vite build",

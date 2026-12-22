@@ -1,66 +1,246 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type FormEvent } from 'react';
 import { NavLink, Navigate, Route, Routes } from 'react-router';
+import { ApiError, createApi, type Me } from './api';
+import { can, messageOf, SessionContext, type Session } from './context';
 import { MODULES } from './modules';
+import { AnalyticsPage, CallsPage, LivePage, MatchmakingPage, OverviewPage } from './pages/monitoring';
+import { ReportsPage, UsersPage } from './pages/moderation';
+import { AuditPage, ConfigurationPage, NotificationsPage, SafetyPage } from './pages/settings';
+import { Button, Input, Page } from './ui';
 
 /**
- * Admin Console shell (Phase 2, task 2.9): navigation for the 11 modules and empty states.
- * It is a separate build and origin from the Web Client and shares no session, storage
- * or code with it (AD-20). There is no staff sign-in yet, so no real data is shown.
+ * Admin Console (Phase 8, tasks 8.5 and 8.9). A separate build and origin from the Web Client, sharing no session,
+ * storage or code with it (AD-20). The server decides what each account may do; the navigation only hides what would
+ * be refused.
  */
-function ModulePage({ title, description }: { title: string; description: string }) {
+const PAGES: Record<string, ComponentType> = {
+  overview: OverviewPage,
+  users: UsersPage,
+  live: LivePage,
+  matchmaking: MatchmakingPage,
+  calls: CallsPage,
+  reports: ReportsPage,
+  safety: SafetyPage,
+  analytics: AnalyticsPage,
+  notifications: NotificationsPage,
+  configuration: ConfigurationPage,
+  audit: AuditPage,
+};
+
+/** Password and one-time code: at sign-in, and again before a destructive action. */
+function Credentials({
+  title,
+  withLogin,
+  submit,
+  onSubmit,
+  onCancel,
+}: {
+  title: string;
+  withLogin: boolean;
+  submit: string;
+  onSubmit: (values: { login: string; password: string; code: string }) => Promise<unknown>;
+  onCancel?: () => void;
+}) {
+  const [values, setValues] = useState({ login: '', password: '', code: '' });
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  function send(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError(undefined);
+    onSubmit(values).then(
+      () => setBusy(false),
+      (e: unknown) => {
+        setBusy(false);
+        setValues((v) => ({ ...v, code: '' }));
+        setError(e instanceof ApiError && e.status === 400 ? 'The password or code is not correct.' : messageOf(e));
+      },
+    );
+  }
   return (
-    <section aria-labelledby="module-title" className="mx-auto max-w-3xl p-6">
-      <h1 id="module-title" className="text-3xl font-extrabold text-ink">
-        {title}
-      </h1>
-      <p className="mt-2 text-ink-soft">{description}</p>
-      <div role="status" className="mt-6 rounded-card border border-line bg-surface-alt p-8 text-center">
-        <h2 className="text-lg font-bold text-ink">Nothing to show yet</h2>
-        <p className="mt-1 text-ink-soft">This module is built in a later phase. No data is shown.</p>
-      </div>
-    </section>
+    <form aria-label={title} onSubmit={send} className="mx-auto flex w-full max-w-sm flex-col gap-3 p-6">
+      <h1 className="text-2xl font-extrabold text-ink">{title}</h1>
+      {withLogin ? (
+        <Input
+          label="Sign-in name"
+          value={values.login}
+          autoComplete="username"
+          onChange={(e) => setValues({ ...values, login: e.target.value })}
+        />
+      ) : null}
+      <Input
+        label="Password"
+        type="password"
+        autoComplete="current-password"
+        value={values.password}
+        onChange={(e) => setValues({ ...values, password: e.target.value })}
+      />
+      <Input
+        label="6-digit code from your authenticator"
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        maxLength={6}
+        value={values.code}
+        onChange={(e) => setValues({ ...values, code: e.target.value })}
+      />
+      {error ? (
+        <p role="alert" className="text-danger">
+          {error}
+        </p>
+      ) : null}
+      <Button
+        type="submit"
+        tone="primary"
+        disabled={busy || !values.password || values.code.length !== 6 || (withLogin && !values.login)}
+      >
+        {submit}
+      </Button>
+      {onCancel ? <Button onClick={onCancel}>Cancel</Button> : null}
+    </form>
   );
 }
 
-export function App() {
+function Console({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
+  const allowed = MODULES.filter((m) => can(me, m.permission));
   return (
-    <div className="flex min-h-dvh flex-col">
-      <div role="note" className="bg-accent-50 px-4 py-1 text-center text-xs font-semibold text-accent-700">
-        Admin Console shell: staff sign-in is not built yet, and no real data is shown.
-      </div>
-      <div className="flex flex-1 flex-col md:flex-row">
-        <nav
-          aria-label="Administration"
-          className="border-b border-line bg-white md:w-64 md:shrink-0 md:border-b-0 md:border-r"
-        >
-          <p className="px-4 py-3 text-lg font-extrabold">
-            <span className="text-brand-800">Jingle</span> <span className="text-accent-600">Mingle</span>{' '}
-            <span className="text-sm font-semibold text-ink-soft">Admin</span>
-          </p>
-          <ul className="flex flex-row gap-1 overflow-x-auto px-2 pb-2 md:flex-col md:overflow-visible">
-            {MODULES.map((m) => (
-              <li key={m.path} className="shrink-0">
-                <NavLink
-                  to={`/${m.path}`}
-                  className={({ isActive }) =>
-                    `block whitespace-nowrap rounded-full px-3 py-2 font-semibold md:rounded-xl ${isActive ? 'bg-brand-100 text-brand-900' : 'text-ink-soft hover:bg-brand-50'}`
-                  }
-                >
-                  {m.title}
-                </NavLink>
-              </li>
-            ))}
-          </ul>
-        </nav>
-        <main id="main" className="flex-1">
-          <Routes>
-            <Route index element={<Navigate to="/overview" replace />} />
-            {MODULES.map((m) => (
-              <Route key={m.path} path={m.path} element={<ModulePage title={m.title} description={m.description} />} />
-            ))}
-            <Route path="*" element={<ModulePage title="Page not found" description="That module does not exist." />} />
-          </Routes>
-        </main>
-      </div>
+    <div className="flex min-h-dvh flex-col md:flex-row">
+      <nav
+        aria-label="Administration"
+        className="border-b border-line bg-white md:w-64 md:shrink-0 md:border-b-0 md:border-r"
+      >
+        <p className="px-4 py-3 text-lg font-extrabold">
+          <span className="text-brand-800">Jingle</span> <span className="text-accent-600">Mingle</span>{' '}
+          <span className="text-sm font-semibold text-ink-soft">Admin</span>
+        </p>
+        <ul className="flex flex-row gap-1 overflow-x-auto px-2 pb-2 md:flex-col md:overflow-visible">
+          {allowed.map((m) => (
+            <li key={m.path} className="shrink-0">
+              <NavLink
+                to={`/${m.path}`}
+                className={({ isActive }) =>
+                  `block whitespace-nowrap rounded-full px-3 py-2 font-semibold md:rounded-xl ${isActive ? 'bg-brand-100 text-brand-900' : 'text-ink-soft hover:bg-brand-50'}`
+                }
+              >
+                {m.title}
+              </NavLink>
+            </li>
+          ))}
+        </ul>
+        <div className="flex items-center justify-between gap-2 border-t border-line px-4 py-3 text-sm">
+          <span className="text-ink-soft">
+            <bdi className="font-semibold text-ink">{me.displayName}</bdi> (
+            {me.role === 'super_admin' ? 'Super Admin' : 'Admin'})
+          </span>
+          <Button onClick={onSignOut}>Sign out</Button>
+        </div>
+      </nav>
+      <main id="main" className="min-w-0 flex-1">
+        <Routes>
+          <Route index element={<Navigate to={`/${allowed[0]?.path ?? 'none'}`} replace />} />
+          {allowed.map((m) => {
+            const Component = PAGES[m.path] as ComponentType;
+            return <Route key={m.path} path={m.path} element={<Component />} />;
+          })}
+          <Route
+            path="*"
+            element={
+              <Page
+                title="Page not available"
+                description="That module does not exist or your account may not open it."
+              >
+                {null}
+              </Page>
+            }
+          />
+        </Routes>
+      </main>
     </div>
+  );
+}
+
+type State = { status: 'checking' } | { status: 'signed-out' } | { status: 'signed-in'; me: Me };
+
+export function App({ fetchImpl }: { fetchImpl?: typeof fetch }) {
+  const [state, setState] = useState<State>({ status: 'checking' });
+  const signedOut = useCallback(() => setState({ status: 'signed-out' }), []);
+  const api = useMemo(() => createApi(signedOut, fetchImpl), [signedOut, fetchImpl]);
+  const [confirming, setConfirming] = useState(false);
+  const waiting = useRef<{ resolve: () => void; reject: (e: unknown) => void } | null>(null);
+
+  useEffect(() => {
+    api.get<Me>('/session').then(
+      (me) => setState({ status: 'signed-in', me }),
+      () => setState({ status: 'signed-out' }),
+    );
+  }, [api]);
+
+  const run = useCallback(async (action: () => Promise<unknown>) => {
+    try {
+      await action();
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.code !== 'step_up_required') throw error;
+      await new Promise<void>((resolve, reject) => {
+        waiting.current = { resolve, reject };
+        setConfirming(true);
+      });
+      await action();
+    }
+  }, []);
+
+  if (state.status === 'checking') {
+    return (
+      <p role="status" className="p-6 text-ink-soft">
+        Loading…
+      </p>
+    );
+  }
+  if (state.status === 'signed-out') {
+    return (
+      <Credentials
+        title="Staff sign-in"
+        withLogin
+        submit="Sign in"
+        onSubmit={async (values) => {
+          const me = await api.send<Me>('POST', '/session', values);
+          setState({ status: 'signed-in', me });
+        }}
+      />
+    );
+  }
+  const session: Session = { api, me: state.me, run };
+  return (
+    <SessionContext.Provider value={session}>
+      <Console
+        me={state.me}
+        onSignOut={() => {
+          void api.send('DELETE', '/session').then(signedOut, signedOut);
+        }}
+      />
+      {confirming ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirm it is you"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/50 p-4"
+        >
+          <div className="max-h-full w-full max-w-sm overflow-y-auto rounded-card bg-white">
+            <Credentials
+              title="Confirm it is you"
+              withLogin={false}
+              submit="Confirm"
+              onSubmit={async ({ password, code }) => {
+                await api.send('POST', '/session/step-up', { password, code });
+                setConfirming(false);
+                waiting.current?.resolve();
+              }}
+              onCancel={() => {
+                setConfirming(false);
+                waiting.current?.reject(new ApiError('step_up_required', 403));
+              }}
+            />
+          </div>
+        </div>
+      ) : null}
+    </SessionContext.Provider>
   );
 }

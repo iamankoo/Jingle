@@ -143,4 +143,20 @@ export const EVENT_PAYLOAD_SCHEMAS: EventPayloadSchemas = {
   'account.deletion_requested': z.strictObject({ user_id: userIdSchema, purge_after: z.iso.datetime() }),
   'account.restored': z.strictObject({ user_id: userIdSchema }),
   'account.purged': z.strictObject({ user_id: userIdSchema }),
+
+  // ---- Phase 8. Never the report's description or a staff note (DBD-59).
+  'report.created': z.strictObject({
+    report_id: userIdSchema,
+    reported_user_id: userIdSchema,
+    priority: z.number().int().min(1).max(9),
+  }),
+  'moderation.decided': z.strictObject({
+    report_id: userIdSchema,
+    reported_user_id: userIdSchema,
+    outcome: z.enum(['no_action', 'sanction_applied', 'escalated', 'dismissed']),
+  }),
+  'config.changed': z.strictObject({
+    config_key: z.string().regex(/^[a-z_]{1,32}$/),
+    row_version: z.number().int().min(1),
+  }),
 };

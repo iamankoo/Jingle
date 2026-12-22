@@ -1,9 +1,6 @@
 /**
- * Moderation: layer 4 module shell (Phase 1, task 1.2.1).
- *
- * Public interface only. Business logic arrives in the phase that owns this
- * module (Phases.md). Other modules may import this file and nothing else
- * inside this directory (tools/check-boundaries.mjs).
+ * Moderation: layer 4 module (AD-02). Report intake, review queue and decisions (Phase 8).
+ * Public interface only. Other modules may import this file and nothing else inside this directory.
  */
 import type { ModuleDescriptor } from '../module.js';
 
@@ -11,3 +8,22 @@ export const moderationModule: ModuleDescriptor = {
   name: 'moderation',
   layer: 4,
 };
+
+export {
+  cleanText,
+  createModeration,
+  DEFAULT_MODERATION_LIMITS,
+  DESCRIPTION_MAX,
+  ESCALATED_PRIORITY,
+  isReportCategory,
+  ModerationError,
+  NOTES_MAX,
+  priorityOf,
+  REPORT_CATEGORIES,
+  type Decision,
+  type Moderation,
+  type ModerationDeps,
+  type ModerationLimits,
+  type Report,
+  type ReportCategory,
+} from './service.js';

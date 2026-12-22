@@ -26,6 +26,7 @@ const ERROR_CODES = {
   not_available: 'not_available',
   not_saveable: 'not_saveable',
   account_restricted: 'forbidden',
+  identity_required: 'forbidden',
 } as const;
 
 const MESSAGES: Record<string, string> = {
@@ -131,6 +132,19 @@ export function createHttpApiClient(options: HttpApiOptions): ApiClient {
 
   return {
     ...options.fallback,
+    async submitReport(ref, category, description) {
+      await send('POST', '/reports', { ref, category, ...(description === undefined ? {} : { description }) });
+    },
+    async listWarnings() {
+      const data = await send<{ warnings: { reason: string }[] }>('GET', '/warnings');
+      return (data?.warnings ?? []).map((w) => w.reason);
+    },
+    async acknowledgeWarnings() {
+      await send('POST', '/warnings/acknowledge', {});
+    },
+    async getAnnouncement() {
+      return (await send<{ message: string | null }>('GET', '/announcement'))?.message ?? null;
+    },
     getProfile: async () => fromWireProfile(await send<WireProfile>('GET', '/profile')),
     saveProfile: async (patch) =>
       fromWireProfile(

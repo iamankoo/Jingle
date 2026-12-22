@@ -243,6 +243,13 @@ Append-only log of completed work. Newest entries go at the bottom. See [Phases.
 
 Phase 2 (Frontend Foundation and User Interface) was started on the owner's instruction and completed in task order, 2.1 to 2.9, with mock data only. The owner then authorized the commit and push. Commit `79236da` was pushed to `main`; its CI run failed only in the new UI job, on three timing races in the tests (fixed in `ac7d7da`, application code unchanged). CI run 48854295325 on `ac7d7da` is green: quality, secret scan (Gitleaks 8.30.1 also run locally on the staged diff, tree and history), UI tests and integration. Phase 3 has not been started.
 
+### Final state and CI
+
+- Commits: `79236da` (Phase 2), `ac7d7da` (UI test timing fix: the first CI run failed only in the new UI job, on three timing races in the tests, with no application change) and `f9f4224` (docs recording Phase 2 completion and CI). Branch `main`; Phase 1 history preserved; no force push or amend.
+- CI on `f9f4224`: all four jobs passed: quality (format, lint, types, boundaries, unit tests, build, dependency audit), secret scan (Gitleaks), UI tests (Playwright, axe, responsive) and integration (PostgreSQL, Valkey, EdgeFlow).
+- Phases 1 and 2 are both complete and verified in CI. **Phase 3 has not started.** The owner stopped development for the day.
+- A mistake to remember: a commit made before the owner's pre-commit checklist arrived was undone locally (nothing had been pushed) and redone after the Gitleaks run and diff review.
+
 ### Verification (run locally)
 
 - `format:check`, `lint` (0 warnings), `typecheck`, `check:boundaries`, `build` (web and admin), `audit:deps` (0 vulnerabilities): pass.
@@ -301,3 +308,26 @@ GitHub Actions passes; both decisions recorded in the documentation (done in the
 
 ### Housekeeping
 Codespace `jingle-phase4` is shut down. Local branch `phase5-7-closure-audit`. No further commit or push without approval.
+
+---
+
+## 2026-12-20 — Phases 1–7 closed on `main`; Phase 8 authorized
+
+- PR #1 (branch `phase5-7-closure-audit`) was merged into `main` with a merge commit: `4938a66b2c3fff7a5ef89b4f355c60bf4a4392ad`. The closure documentation commit is `8f61359`.
+- Commit identity: the closure commit is authored and committed as `iamankoo <aniketraj00384@gmail.com>`; the merge commit was created by GitHub from the owner's account (author `Aniket Raj <Aniketraj00384@gmail.com>`). Neither has AI attribution.
+- All four CI checks passed on the merge commit and on the closure commit.
+- Phases 1–7 are formally accepted and closed by owner approval. Phases 5–7 are closed with documented exceptions to the completion rule (`Phases.md` section 4.3, rule 6; [closure audit](docs/closure-audit-phases-5-7.md) section 12).
+- Still outstanding: most physical-device validation (one Android phone was partly tested; no iPhone, tablet, Windows or Safari); production hosting (not approved, OD-31) and a production TURN server with a trusted certificate; production secrets, backup and restore testing, alerting and deployment assets.
+- EdgeFlow is unchanged. Nothing has been deployed publicly.
+- **Phase 8 (Safety, Moderation and Administration) is authorized by the owner and beginning.** Phases 9 and 10 are not started.
+
+---
+
+## 2026-12-21 — Phase 8 implemented and verified (not closed)
+
+- **Built:** report intake, review queue, decisions, sanctions and lifting; staff sign-in (password and authenticator code), RBAC, audit log with hash chain, versioned configuration, the 11 Admin Console modules, the report dialog, warnings and announcements in the web app, migration 0014, `npm run admin:bootstrap`. Details and evidence: [docs/phase-8-checklist.md](docs/phase-8-checklist.md); roadmap: `Phases.md` Phase 8 section I.
+- **Verified in a Codespace:** `npm run ci` exit 0 (562 passed, 1 skipped); integration 339 of 339 (including a Phase 7 to Phase 8 upgrade test); audit 0 vulnerabilities; no secrets in history or tree; mock Playwright 24 passed; real-backend Chromium 40 and 38 passed, Firefox 40 passed; J9 and J12 pass in Chromium, Firefox and WebKit.
+- **Not verified on the final code:** the full WebKit and forced-relay runs. The Codespace stopped and could not be restarted (GitHub billing block, HTTP 402); the earlier runs of the same day passed (WebKit 38, relay 9).
+- **Found and fixed by the runs:** a stale staff id in a Phase 4 test, a reused password confirmation in a test, an old placeholder-shell responsive test, tables that keyboards could not scroll.
+- **Owner decisions needed:** OD-10, OD-11, OD-12, OD-18 (this build uses authenticator-app codes as the staff second factor, and keeps contact details, permanent deletion, safety settings, the emergency pause, the keyword list and staff management for the Super Admin), OD-20, OD-29, OD-32. The owner should review the permission matrix and create the three founder accounts.
+- EdgeFlow is unchanged. Nothing was deployed. Phases 9 and 10 are not started.

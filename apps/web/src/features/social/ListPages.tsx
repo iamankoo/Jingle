@@ -7,6 +7,7 @@ import { useServices } from '../../services/context';
 import { useObservable } from '../../services/observable';
 import { useAppState } from '../../state/appState';
 import { useList, type ListState } from './useList';
+import { ReportDialog, type ReportTarget } from '../safety/ReportDialog';
 
 /** Runs a change on a list entry, then reloads. A failure is announced instead of being swallowed. */
 function useListAction(reload: () => void) {
@@ -209,6 +210,7 @@ export function RecentPage() {
   const users = useObservable(recent.users);
   const registered = useAppState((s) => s.identity.kind === 'registered' && s.identity.deletion === null);
   const [message, setMessage] = useState<string | undefined>();
+  const [report, setReport] = useState<ReportTarget | null>(null);
   const act = (action: () => Promise<void>, done: string) => {
     setMessage(undefined);
     action().then(
@@ -239,28 +241,33 @@ export function RecentPage() {
               {users.map((u) => (
                 <li key={u.ref} className="flex flex-wrap items-center justify-between gap-2 p-3">
                   <bdi className="font-semibold">{u.username}</bdi>
-                  {registered ? (
-                    <span className="flex gap-2">
-                      {u.saveable ? (
+                  <span className="flex gap-2">
+                    <Button size="sm" variant="ghost" aria-label={`Report ${u.username}`} onClick={() => setReport(u)}>
+                      Report
+                    </Button>
+                    {registered ? (
+                      <>
+                        {u.saveable ? (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            aria-label={`Save ${u.username}`}
+                            onClick={() => act(() => api.saveUser(u.ref), `${u.username} was saved.`)}
+                          >
+                            Save
+                          </Button>
+                        ) : null}
                         <Button
                           size="sm"
                           variant="secondary"
-                          aria-label={`Save ${u.username}`}
-                          onClick={() => act(() => api.saveUser(u.ref), `${u.username} was saved.`)}
+                          aria-label={`Block ${u.username}`}
+                          onClick={() => act(() => api.blockUser(u.ref), `${u.username} was blocked.`)}
                         >
-                          Save
+                          Block
                         </Button>
-                      ) : null}
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        aria-label={`Block ${u.username}`}
-                        onClick={() => act(() => api.blockUser(u.ref), `${u.username} was blocked.`)}
-                      >
-                        Block
-                      </Button>
-                    </span>
-                  ) : null}
+                      </>
+                    ) : null}
+                  </span>
                 </li>
               ))}
             </ul>
@@ -273,6 +280,7 @@ export function RecentPage() {
           </>
         )}
       </div>
+      <ReportDialog target={report} onClose={() => setReport(null)} />
     </div>
   );
 }

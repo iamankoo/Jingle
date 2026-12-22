@@ -7,6 +7,7 @@ import { usernameOf, useAppState } from '../../state/appState';
 import { useProfileSync } from '../../state/useProfileSync';
 import { useSessionActions } from '../../state/useSession';
 import { ToastRegion } from './ToastRegion';
+import { Notices } from '../safety/Notices';
 
 const TITLES: Record<string, string> = {
   '/': 'Home',
@@ -140,6 +141,7 @@ export function AppShell() {
         </div>
       </header>
       <ToastRegion />
+      <Notices />
       <main id="main" ref={main} tabIndex={-1} className="flex-1 outline-none">
         <Outlet />
       </main>

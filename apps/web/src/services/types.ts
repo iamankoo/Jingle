@@ -77,7 +77,27 @@ export interface DeletionResult {
   readonly recoverUntil: string;
 }
 
+export const REPORT_CATEGORIES = [
+  'nudity_sexual_content',
+  'harassment_bullying',
+  'threats_abuse',
+  'suspected_underage',
+  'spam_advertising',
+  'impersonation',
+  'scam',
+  'other_inappropriate',
+] as const;
+export type ReportCategory = (typeof REPORT_CATEGORIES)[number];
+export const REPORT_DESCRIPTION_MAX = 500;
+
 export interface ApiClient {
+  /** SubmitReport with a call-participant or recent-entry reference (guests and registered users). */
+  submitReport(ref: string, category: ReportCategory, description?: string): Promise<void>;
+  /** Reason codes of warnings not yet confirmed. */
+  listWarnings(): Promise<readonly string[]>;
+  acknowledgeWarnings(): Promise<void>;
+  /** The current staff announcement, or null. */
+  getAnnouncement(): Promise<string | null>;
   /** GetSession: is the age flag set, and who is this. */
   getSession(): Promise<SessionInfo>;
   /** ConfirmAge: the user's self-declaration of being 18 or older. It is never verification. */

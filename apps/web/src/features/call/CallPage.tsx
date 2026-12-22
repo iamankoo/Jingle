@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef, useState } from 'react';
+import { useEffect, useReducer, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { Button } from '../../components/ui/Button';
 import { StatePanel } from '../../components/ui/StatePanel';
@@ -10,6 +10,7 @@ import { useObservable } from '../../services/observable';
 import type { MediaProblem } from '../../services/types';
 import { useAppState } from '../../state/appState';
 import { ChatPanel } from '../chat/ChatPanel';
+import { ReportDialog, type ReportTarget } from '../safety/ReportDialog';
 import { ControlBar } from './ControlBar';
 import { ELSEWHERE_TEXT } from './elsewhere';
 import { MockPanel } from './MockPanel';
@@ -140,6 +141,17 @@ export function CallPage() {
   const [chatOpen, setChatOpen] = useState(() => window.matchMedia?.('(min-width: 1024px)').matches ?? true);
   const stage = useRef<HTMLDivElement>(null);
   const started = useRef(false);
+  // Held here, above every screen of the call: the dialog stays open if the other person leaves meanwhile.
+  const [report, setReport] = useState<ReportTarget | null>(null);
+  const withReport = (screen: ReactNode) => (
+    <>
+      {screen}
+      <ReportDialog target={report} onClose={() => setReport(null)} />
+    </>
+  );
+  const reportPeer = () => {
+    if (callState.peer) setReport(callState.peer);
+  };
 
   // The saved enhancement settings apply as soon as the camera is on (and whenever they change).
   const enhancements = useAppState((s) => s.enhancements);
@@ -198,7 +210,7 @@ export function CallPage() {
 
   if (callState.status === 'ended') {
     const name = callState.peer?.username ?? 'The other person';
-    return (
+    return withReport(
       <div className="mx-auto max-w-xl px-4 py-10">
         <h1 className="sr-only">Video chat</h1>
         <StatePanel
@@ -224,12 +236,17 @@ export function CallPage() {
               <Button variant="secondary" onClick={() => navigate('/')}>
                 Home
               </Button>
+              {callState.peer ? (
+                <Button variant="ghost" onClick={reportPeer}>
+                  Report {name}
+                </Button>
+              ) : null}
             </div>
           }
         >
           Chat messages are not kept after a call.
         </StatePanel>
-      </div>
+      </div>,
     );
   }
 
@@ -254,7 +271,7 @@ export function CallPage() {
     else void el.requestFullscreen?.();
   };
 
-  return (
+  return withReport(
     <div className="flex h-[calc(100dvh-7rem)] min-h-[22rem] flex-col short:h-[calc(100dvh-3.8rem)] short:min-h-0">
       <h1 className="sr-only">Video chat</h1>
       {deviceLost ? (
@@ -301,7 +318,7 @@ export function CallPage() {
           </div>
           {showChat ? (
             <div className="absolute inset-x-2 bottom-2 z-20 h-1/2 overflow-hidden rounded-card border border-line shadow-card lg:static lg:h-auto lg:w-96 lg:shrink-0 lg:shadow-none">
-              <ChatPanel peerName={peerName} />
+              <ChatPanel peerName={peerName} onReport={reportPeer} />
             </div>
           ) : null}
         </div>
@@ -323,9 +340,10 @@ export function CallPage() {
           }}
           onEnd={() => (matched ? call.endCall() : ((started.current = false), call.cancelFind(), navigate('/find')))}
           onChat={() => setChatOpen((o) => !o)}
+          onReport={reportPeer}
         />
       </div>
       {showMockPanel() ? <MockPanel /> : null}
-    </div>
+    </div>,
   );
 }

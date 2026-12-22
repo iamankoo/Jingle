@@ -58,7 +58,7 @@ export {
   type RegistrationHook,
   type RegistrationHookContext,
 } from './identity-service.js';
-export { sweepEndedSessions, sweepExpiredGuests, type GuestRetiredHook } from './guests.js';
+export { retireGuest, sweepEndedSessions, sweepExpiredGuests, type GuestRetiredHook } from './guests.js';
 
 // ---- Phase 4: account state transitions, identity facts for other modules
 export {
@@ -70,6 +70,13 @@ export {
   identityFacts,
   RECOVERY_PERIOD_DAYS,
   revokeAllSessions,
+  findStaffSubject,
+  restoreByStaff,
+  deleteByStaff,
+  countIdentities,
+  staffIdentities,
+  type StaffIdentity,
+  type StaffTransitionHooks,
   type IdentityFacts,
   type RevokedSession,
 } from './account-state.js';

@@ -413,6 +413,8 @@ Owners: Social Graph (`saved_users`, `blocked_users`) and Connection Requests (`
 
 > **Closure notes (migration 0012):** adds the owning tab of a participation (OD-17): nullable `owner_page text` (at most 64 characters) and `owner_session uuid` on `matching.match_searches` and `matching.match_reservations`, and `requester_page` and `requester_session` on `social.connection_requests`. NULL means no owner is recorded. They are live state and are removed with their row (a resolved connection request keeps them until it is purged).
 
+> **Phase 8 notes (migration 0014):** creates the `administration` tables of section 7 and `moderation.user_reports`, `report_reviews` and `moderation_events` of section 6, and adds the foreign keys that 0009 left open. One addition to the design: `administration.admin_users.totp_secret_sealed` (`bytea`, the staff TOTP secret encrypted with `ADMIN_SECRET_KEY`) and `totp_last_step` (`bigint`, so a code cannot be used twice); interim until OD-18 decides staff sign-in.
+
 ### 4.1 `social.saved_users`
 
 **Purpose:** permanent saved relationships. **Registered users only, on both sides** (owner decision; [saved-and-recent-users.md](system-design/saved-and-recent-users.md) §8).

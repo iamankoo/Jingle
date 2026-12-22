@@ -11,7 +11,7 @@
 import type { DurableStore, Queryable } from '../../infra/durable/durable-store.js';
 import { writeOutboxEvent } from '../../infra/outbox/outbox-writer.js';
 
-export type GuestEndReason = 'logout' | 'expired' | 'replaced_by_login';
+export type GuestEndReason = 'logout' | 'expired' | 'replaced_by_login' | 'sanction';
 
 /**
  * Retires an active guest inside the caller's transaction. Idempotent: returns null when the

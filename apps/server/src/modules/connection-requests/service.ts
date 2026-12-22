@@ -31,6 +31,8 @@ export interface RequestSettings {
   /** A pending request expires after this long. */
   readonly ttlMs: number;
   /** At most this many requests per requester per window (counted in PostgreSQL, valkey-design.md 4.8). */
+  /** The feature flag `connectionRequests`: false refuses new requests. */
+  readonly isEnabled?: () => boolean;
   readonly perRequesterMax: number;
   readonly perRequesterWindowMs: number;
   /** At most this many requests from one requester to one recipient per window. */
@@ -149,6 +151,7 @@ export function createConnectionRequests(deps: RequestDeps) {
         deps.metrics?.outcome(result.status);
         return result;
       };
+      if (settings.isEnabled?.() === false) return done({ status: 'unavailable' });
 
       const self = (await identityFacts(durable, [requesterId])).get(requesterId);
       if (self?.status !== 'active' || self.kind !== 'registered') throw new RequestError('forbidden'); // guests cannot request

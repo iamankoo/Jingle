@@ -22,6 +22,7 @@ import {
 import { createFileLedger } from '../../infra/aril-ledger/file-ledger.js';
 import { errorClass, OutboxDispatcher } from '../../infra/outbox/outbox-dispatcher.js';
 import { composeServices, iceSettingsOf } from '../compose.js';
+import { startConfigSync } from '../runtime-config.js';
 import { matchingOutboxHandlers } from '../realtime/matching-handlers.js';
 import { realtimeOutboxHandlers } from '../realtime/outbox-handlers.js';
 import { CHANNELS } from '../../infra/bus/event-bus.js';
@@ -83,6 +84,11 @@ await runRole('workers', async (deps) => {
     logger,
     metrics,
   });
+  const configSync = await startConfigSync(
+    services.runtime,
+    () => logger.warn('could not reload the runtime configuration'),
+    bus,
+  );
   const identity = services.identity;
 
   const dispatcher = new OutboxDispatcher(
@@ -242,6 +248,15 @@ await runRole('workers', async (deps) => {
     }
   });
 
+  // Restrictions end by time alone; this only records the end in the case timeline.
+  const sanctionExpiry = every(SESSION_SWEEP_INTERVAL_MS, async () => {
+    try {
+      await services.moderation.sweepExpired();
+    } catch (error) {
+      logger.error({ error: errorClass(error) }, 'sanction expiry record failed');
+    }
+  });
+
   let knownEpoch: string | undefined;
   const epoch = every(EPOCH_CHECK_INTERVAL_MS, async () => {
     try {
@@ -276,6 +291,8 @@ await runRole('workers', async (deps) => {
         matchSweeps.stop(),
         requestExpiry.stop(),
         queueReconcile.stop(),
+        sanctionExpiry.stop(),
+        configSync.stop(),
       ]);
       await closeServer(ops);
     },

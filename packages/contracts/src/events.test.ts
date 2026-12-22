@@ -45,16 +45,19 @@ describe('durable event catalogue', () => {
     }
   });
 
-  it('defines payload schemas only for the events a finished phase publishes (Phases 3 and 4)', () => {
+  it('defines payload schemas only for the events a finished phase publishes (Phases 3, 4 and 8)', () => {
     expect(Object.keys(EVENT_PAYLOAD_SCHEMAS).sort()).toEqual([
       'account.deletion_requested',
       'account.purged',
       'account.restored',
       'block.created',
       'block.removed',
+      'config.changed',
       'identity.created',
       'identity.promoted',
+      'moderation.decided',
       'profile.updated',
+      'report.created',
       'sanction.applied',
       'sanction.lifted',
       'saved.created',

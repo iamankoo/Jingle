@@ -19,10 +19,11 @@ export const CHANNELS = {
   deliverConnection: (connectionId: string) => `bus:deliver:conn:${connectionId}`,
   wakeOutbox: 'bus:wake:outbox',
   broadcastCount: 'bus:broadcast:count',
+  broadcastConfig: 'bus:broadcast:config',
 } as const;
 
 const CHANNEL_RE =
-  /^bus:(deliver:user:\d+|deliver:conn:[A-Za-z0-9-]+|wake:outbox|broadcast:count|test:[A-Za-z0-9:_-]+)$/;
+  /^bus:(deliver:user:\d+|deliver:conn:[A-Za-z0-9-]+|wake:outbox|broadcast:count|broadcast:config|test:[A-Za-z0-9:_-]+)$/;
 
 /** The message published on `bus:deliver:user:<id>`; the gateway turns it into a socket message. */
 export type DeliveryMessage =

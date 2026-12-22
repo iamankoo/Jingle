@@ -10,6 +10,7 @@ import { createArgon2Hasher, createKeyedHash, policyFromConfig } from '../../mod
 import { readVisibility } from '../../modules/profile-preferences/index.js';
 import { sessionCookieName } from '../../http/identity-routes.js';
 import { composeServices, iceSettingsOf } from '../compose.js';
+import { startConfigSync } from '../runtime-config.js';
 import { callHandlers } from './call-handlers.js';
 import { matchHandlers } from './match-handlers.js';
 import { closeServer, Readiness, runRole, startOpsServer } from '../runtime.js';
@@ -31,6 +32,11 @@ await runRole('realtime-gateway', async (deps) => {
     logger,
     metrics,
   });
+  const configSync = await startConfigSync(
+    services.runtime,
+    () => logger.warn('could not reload the runtime configuration'),
+    bus,
+  );
   const gateway = await startGateway(
     {
       host: config.REALTIME_GATEWAY_HOST,
@@ -74,6 +80,7 @@ await runRole('realtime-gateway', async (deps) => {
   return {
     async stop() {
       readiness.startDraining();
+      await configSync.stop();
       await gateway.drain(config.SHUTDOWN_GRACE_MS);
       await closeServer(ops);
     },

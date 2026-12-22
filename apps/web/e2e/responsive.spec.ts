@@ -82,7 +82,33 @@ for (const vp of VIEWPORTS) {
   });
 }
 
-test('admin console shell has 11 modules and no overflow at phone and desktop', async ({ page }) => {
+test('admin console has 11 modules and no overflow at phone and desktop (staff API stubbed)', async ({ page }) => {
+  const permissions = [
+    'overview.view',
+    'users.view',
+    'monitoring.view',
+    'reports.view',
+    'safety.view',
+    'analytics.view',
+    'announcements.send',
+    'config.view',
+    'audit.view',
+  ];
+  await page.route('**/admin/v1/**', (route) => {
+    const path = new URL(route.request().url()).pathname.replace('/admin/v1', '');
+    const body =
+      path === '/session'
+        ? { login: 'boss', displayName: 'Boss', role: 'admin', permissions, csrfToken: 't' }
+        : {
+            accounts: { registered: 3, guests: 2, pendingDeletion: 0 },
+            queue: { waiting: 1, relaxed: 0, oldestWaitS: 5 },
+            calls: { connecting: 0, active: 1, longestActiveS: 60 },
+            reports: { open: 2, underage: 1, oldestOpenS: 300 },
+            activeSanctions: 0,
+            matchmakingPaused: false,
+          };
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  });
   for (const size of [
     { width: 390, height: 844 },
     { width: 1920, height: 1080 },
@@ -90,7 +116,7 @@ test('admin console shell has 11 modules and no overflow at phone and desktop', 
     await page.setViewportSize(size);
     await page.goto('http://127.0.0.1:5174/');
     await expect(page.getByRole('navigation', { name: 'Administration' }).getByRole('link')).toHaveCount(11);
-    await expect(page.getByText('Nothing to show yet')).toBeVisible();
+    await expect(page.getByText('Open reports')).toBeVisible();
     await expectNoHorizontalOverflow(page);
     await page.screenshot({ path: `${SHOTS}/admin-${size.width}.png` });
   }

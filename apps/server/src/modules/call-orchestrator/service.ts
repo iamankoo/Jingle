@@ -345,19 +345,27 @@ export function createCallOrchestrator(deps: CallDeps) {
         const low = Number(row.low);
         const high = Number(row.high);
         await lockParticipants(tx, low, high);
-        const pages = new Map(
-          (
-            await tx.query<{ user_id: string; owner_page: string | null }>(
-              'SELECT user_id::text, owner_page FROM matching.match_reservations WHERE match_id = $1',
-              [matchId],
-            )
-          ).rows.map((r) => [Number(r.user_id), r.owner_page]),
-        );
+        const parts = (
+          await tx.query<{ user_id: string; owner_page: string | null; participant_ref: string }>(
+            'SELECT user_id::text, owner_page, participant_ref FROM matching.match_reservations WHERE match_id = $1',
+            [matchId],
+          )
+        ).rows;
+        const pages = new Map(parts.map((r) => [Number(r.user_id), r.owner_page]));
+        const refs = parts.map((r) => ({ userId: Number(r.user_id), ref: r.participant_ref }));
         const deleted = await tx.query('DELETE FROM matching.matches WHERE match_id = $1', [matchId]);
-        return (deleted.rowCount ?? 0) > 0 ? { low, high, wasActive: row.was_active, pages } : null;
+        return (deleted.rowCount ?? 0) > 0 ? { low, high, wasActive: row.was_active, pages, refs } : null;
       });
       if (ended === null) return false;
       deps.metrics?.callEnded(reason);
+      // A report must stay possible after the other person has gone: each participant's reference to the other is
+      // kept, unreadable to clients, for as long as a recent entry would live. Nothing else about the call is kept.
+      for (const p of ended.refs) {
+        const peer = p.userId === ended.low ? ended.high : ended.low;
+        await ephemeral
+          .setWithTtl(`social:reportref:${p.ref}`, `${p.userId}:${peer}`, RECENT_TTL_MS)
+          .catch(() => logger.warn('report reference not kept'));
+      }
       try {
         await ephemeral.del(callActiveKey(matchId), reservationHintKey(ended.low), reservationHintKey(ended.high));
       } catch (error) {
@@ -652,6 +660,15 @@ export function createCallOrchestrator(deps: CallDeps) {
       return row ? Number(row.peer) : null;
     },
 
+    /** The person a participant reference pointed to, during the call or after it ended. For reports only. */
+    async reportablePeer(userId: number, ref: string): Promise<number | null> {
+      const live = await service.peerOfRef(userId, ref);
+      if (live !== null) return live;
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ref)) return null;
+      const [owner, peer] = ((await ephemeral.get(`social:reportref:${ref.toLowerCase()}`)) ?? '').split(':');
+      return Number(owner) === userId && peer !== undefined ? Number(peer) : null;
+    },
+
     /** Fresh TURN credentials for a long call, over call-scoped signaling (a participant of that call only). */
     async refreshIce(userId: number, callId: string): Promise<IceConfig | null> {
       const me = await service.participantOf(userId, callId);
@@ -692,3 +709,22 @@ export async function purgeCallsOf(tx: Queryable, userId: number): Promise<void>
 }
 
 export type CallOrchestrator = ReturnType<typeof createCallOrchestrator>;
+
+/** Aggregate figures of the calls that exist now, for staff monitoring: counts and durations only. */
+export async function callStats(
+  db: Queryable,
+): Promise<{ connecting: number; active: number; longestActiveS: number }> {
+  const r = (
+    await db.query<{ connecting: string; active: string; longest: string | null }>(
+      `SELECT count(*) FILTER (WHERE state = 'connecting')::text AS connecting,
+              count(*) FILTER (WHERE state = 'active')::text AS active,
+              floor(extract(epoch FROM now() - min(activated_at)))::text AS longest
+         FROM matching.matches`,
+    )
+  ).rows[0];
+  return {
+    connecting: Number(r?.connecting ?? 0),
+    active: Number(r?.active ?? 0),
+    longestActiveS: Number(r?.longest ?? 0),
+  };
+}

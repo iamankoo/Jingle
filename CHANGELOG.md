@@ -4,6 +4,16 @@ All notable changes to Jingle Mingle. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+### Phase 8: safety, moderation and administration (2026-12-21; implemented and verified, not closed)
+
+- **Users:** report a person from the call screen, the chat panel, the ended-call screen or Recent Users in 8 categories with optional details (`POST /v1/reports`). Warnings must be confirmed before use of the site continues; an announcement banner shows system messages.
+- **Staff:** separate API on its own port and origin (`/admin/v1`), password and authenticator-app sign-in, short sessions, password confirmation again for destructive actions, 20 permissions checked on the server, an append-only audit log with a hash chain, and versioned configuration with rollback. `npm run admin:bootstrap` creates the first accounts once.
+- **Admin Console:** all 11 modules are real and read from the staff API; the old placeholder shell is gone.
+- **Enforcement:** a suspension or ban ends the person's call, revokes their sessions and refuses sign-in; a restriction removes their search and cancels their requests; guests are ended the same way. Emergency matchmaking pause, keyword blocklist and rate limits change at runtime in every role.
+- **Database:** migration 0014. Two columns were added to the designed `admin_users`, for the authenticator secret and its last used step.
+- **Not built (owner decisions open):** guest avoidance (OD-11), evidence attachments (OD-10), automatic underage restriction (OD-12), analytics beyond counts (OD-29), retention of reports and audit entries (OD-20).
+- **Tests:** [docs/phase-8-checklist.md](docs/phase-8-checklist.md).
+
 ### Phases 1 to 7 closed (2026-12-20)
 
 - Pull request 1 merged into `main` (`4938a66`). The owner formally closed Phases 1 to 7; open items are in the closure audit, section 12. Entries below that say "not yet on `main`" describe the state when they were written.

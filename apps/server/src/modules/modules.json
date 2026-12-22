@@ -69,6 +69,6 @@
     }
   ],
   "infrastructureTables": ["platform.outbox_events", "platform.consumed_events"],
-  "eventTypeNames": ["identity.created", "identity.promoted"],
+  "eventTypeNames": ["identity.created", "identity.promoted", "moderation.decided"],
   "schemas": ["identity", "profiles", "social", "matching", "moderation", "administration", "platform"]
 }

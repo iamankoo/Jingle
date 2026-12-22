@@ -40,6 +40,11 @@ export interface ActiveSanction {
   readonly endsAt: Date | null;
 }
 
+export interface SanctionRecord extends ActiveSanction {
+  readonly liftedAt: Date | null;
+  readonly active: boolean;
+}
+
 export interface SafetyDeps {
   readonly durable: DurableStore;
   /** Revokes the user's registered sessions in the sanction's transaction; returns their token hashes. */
@@ -64,44 +69,96 @@ export function createSafetyService(deps: SafetyDeps) {
   const lock = (tx: Queryable, userId: number) =>
     tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`participation:${userId}`]);
 
+  function assertApplicable(input: ApplySanctionInput): void {
+    if (!SANCTION_TYPES.includes(input.type)) throw new SafetyError('invalid');
+    const needsEnd = input.type === 'matchmaking_restriction' || input.type === 'temporary_suspension';
+    if (needsEnd !== (input.endsAt !== undefined)) throw new SafetyError('invalid');
+    if (!/^[a-z][a-z0-9_]{1,63}$/.test(input.reasonCode)) throw new SafetyError('invalid');
+  }
+
+  function assertLiftReason(reason: string): void {
+    if (reason.trim() === '' || reason.length > 500) throw new SafetyError('invalid');
+  }
+
+  /**
+   * The application of a sanction on the caller's transaction. The caller commits, then calls `afterApply` with the
+   * returned hashes. Used by the moderation decision, whose review and audit entry share the transaction.
+   */
+  async function applyIn(
+    tx: Queryable,
+    input: ApplySanctionInput,
+  ): Promise<{ readonly sanctionId: number; readonly hashes: readonly Buffer[] }> {
+    assertApplicable(input);
+    const blocksLogin = input.type === 'temporary_suspension' || input.type === 'permanent_ban';
+    await lock(tx, input.userId);
+    const row = (
+      await tx.query<{ sanction_id: string }>(
+        `INSERT INTO moderation.user_sanctions
+           (user_id, sanction_type, reason_code, report_id, issued_by_kind, issued_by_admin_id, ends_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING sanction_id`,
+        [
+          input.userId,
+          input.type,
+          input.reasonCode,
+          input.reportId ?? null,
+          input.issuedBy.kind,
+          input.issuedBy.kind === 'admin' ? input.issuedBy.adminId : null,
+          input.endsAt ?? null,
+        ],
+      )
+    ).rows[0];
+    if (!row) throw new SafetyError('invalid');
+    const hashes = blocksLogin && deps.revokeSessions ? await deps.revokeSessions(tx, input.userId) : [];
+    await writeOutboxEvent(tx, {
+      aggregateType: 'sanction',
+      aggregateId: row.sanction_id,
+      eventType: 'sanction.applied',
+      payload: { sanction_id: row.sanction_id, user_id: String(input.userId), sanction_type: input.type },
+    });
+    return { sanctionId: Number(row.sanction_id), hashes };
+  }
+
+  async function afterApply(hashes: readonly Buffer[]): Promise<void> {
+    if (hashes.length > 0) await deps.evictSessions?.(hashes).catch(() => undefined);
+    await wake();
+  }
+
+  /** Lifts on the caller's transaction. Null when already lifted or unknown; the caller calls `afterApply([])`. */
+  async function liftIn(
+    tx: Queryable,
+    sanctionId: number,
+    lift: { readonly adminId: number; readonly reason: string },
+  ): Promise<{ readonly userId: number; readonly type: SanctionType } | null> {
+    assertLiftReason(lift.reason);
+    const row = (
+      await tx.query<{ user_id: string; sanction_type: SanctionType }>(
+        `UPDATE moderation.user_sanctions
+            SET lifted_at = now(), lifted_by_admin_id = $2, lift_reason = $3
+          WHERE sanction_id = $1 AND lifted_at IS NULL RETURNING user_id, sanction_type`,
+        [sanctionId, lift.adminId, lift.reason],
+      )
+    ).rows[0];
+    if (!row) return null;
+    await lock(tx, Number(row.user_id));
+    await writeOutboxEvent(tx, {
+      aggregateType: 'sanction',
+      aggregateId: String(sanctionId),
+      eventType: 'sanction.lifted',
+      payload: { sanction_id: String(sanctionId), user_id: row.user_id, sanction_type: row.sanction_type },
+    });
+    return { userId: Number(row.user_id), type: row.sanction_type };
+  }
+
   return {
+    applyIn,
+    afterApply,
+    liftIn,
+
     /** Stores a sanction and emits `sanction.applied`. Returns its id. */
     async applySanction(input: ApplySanctionInput): Promise<{ readonly sanctionId: number }> {
-      if (!SANCTION_TYPES.includes(input.type)) throw new SafetyError('invalid');
-      const needsEnd = input.type === 'matchmaking_restriction' || input.type === 'temporary_suspension';
-      if (needsEnd !== (input.endsAt !== undefined)) throw new SafetyError('invalid');
-      if (!/^[a-z][a-z0-9_]{1,63}$/.test(input.reasonCode)) throw new SafetyError('invalid');
-      const blocksLogin = input.type === 'temporary_suspension' || input.type === 'permanent_ban';
-      const done = await durable.transaction(async (tx) => {
-        await lock(tx, input.userId);
-        const row = (
-          await tx.query<{ sanction_id: string }>(
-            `INSERT INTO moderation.user_sanctions
-               (user_id, sanction_type, reason_code, report_id, issued_by_kind, issued_by_admin_id, ends_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING sanction_id`,
-            [
-              input.userId,
-              input.type,
-              input.reasonCode,
-              input.reportId ?? null,
-              input.issuedBy.kind,
-              input.issuedBy.kind === 'admin' ? input.issuedBy.adminId : null,
-              input.endsAt ?? null,
-            ],
-          )
-        ).rows[0];
-        if (!row) throw new SafetyError('invalid');
-        const hashes = blocksLogin && deps.revokeSessions ? await deps.revokeSessions(tx, input.userId) : [];
-        await writeOutboxEvent(tx, {
-          aggregateType: 'sanction',
-          aggregateId: row.sanction_id,
-          eventType: 'sanction.applied',
-          payload: { sanction_id: row.sanction_id, user_id: String(input.userId), sanction_type: input.type },
-        });
-        return { sanctionId: Number(row.sanction_id), hashes };
-      });
-      if (done.hashes.length > 0) await deps.evictSessions?.(done.hashes).catch(() => undefined);
-      await wake();
+      assertApplicable(input); // before any transaction is opened
+      const done = await durable.transaction((tx) => applyIn(tx, input));
+      await afterApply(done.hashes);
       return { sanctionId: done.sanctionId };
     },
 
@@ -110,28 +167,107 @@ export function createSafetyService(deps: SafetyDeps) {
       sanctionId: number,
       lift: { readonly adminId: number; readonly reason: string },
     ): Promise<boolean> {
-      if (lift.reason.trim() === '' || lift.reason.length > 500) throw new SafetyError('invalid');
-      const lifted = await durable.transaction(async (tx) => {
-        const row = (
-          await tx.query<{ user_id: string; sanction_type: SanctionType }>(
-            `UPDATE moderation.user_sanctions
-                SET lifted_at = now(), lifted_by_admin_id = $2, lift_reason = $3
-              WHERE sanction_id = $1 AND lifted_at IS NULL RETURNING user_id, sanction_type`,
-            [sanctionId, lift.adminId, lift.reason],
-          )
-        ).rows[0];
-        if (!row) return false;
-        await lock(tx, Number(row.user_id));
-        await writeOutboxEvent(tx, {
-          aggregateType: 'sanction',
-          aggregateId: String(sanctionId),
-          eventType: 'sanction.lifted',
-          payload: { sanction_id: String(sanctionId), user_id: row.user_id, sanction_type: row.sanction_type },
-        });
-        return true;
-      });
+      assertLiftReason(lift.reason);
+      const lifted = await durable.transaction((tx) => liftIn(tx, sanctionId, lift));
       if (lifted) await wake();
-      return lifted;
+      return lifted !== null;
+    },
+
+    /** Warnings the user has not yet confirmed (shown at the next connection; they restrict nothing). */
+    async pendingWarnings(
+      userId: number,
+    ): Promise<readonly { readonly sanctionId: number; readonly reasonCode: string }[]> {
+      const rows = (
+        await durable.query<{ sanction_id: string; reason_code: string }>(
+          `SELECT sanction_id, reason_code FROM moderation.user_sanctions
+            WHERE user_id = $1 AND sanction_type = 'warning' AND acknowledged_at IS NULL AND lifted_at IS NULL
+            ORDER BY sanction_id`,
+          [userId],
+        )
+      ).rows;
+      return rows.map((r) => ({ sanctionId: Number(r.sanction_id), reasonCode: r.reason_code }));
+    },
+
+    async acknowledgeWarnings(userId: number): Promise<void> {
+      await durable.query(
+        `UPDATE moderation.user_sanctions SET acknowledged_at = now()
+          WHERE user_id = $1 AND sanction_type = 'warning' AND acknowledged_at IS NULL`,
+        [userId],
+      );
+    },
+
+    /** Every sanction of a user, newest first, for staff. */
+    async history(userId: number): Promise<readonly SanctionRecord[]> {
+      const rows = (
+        await durable.query<{
+          sanction_id: string;
+          sanction_type: SanctionType;
+          reason_code: string;
+          starts_at: Date;
+          ends_at: Date | null;
+          lifted_at: Date | null;
+          active: boolean;
+        }>(
+          `SELECT sanction_id, sanction_type, reason_code, starts_at, ends_at, lifted_at, (${IN_EFFECT}) AS active
+             FROM moderation.user_sanctions WHERE user_id = $1 ORDER BY sanction_id DESC LIMIT 100`,
+          [userId],
+        )
+      ).rows;
+      return rows.map((r) => ({
+        sanctionId: Number(r.sanction_id),
+        type: r.sanction_type,
+        reasonCode: r.reason_code,
+        startsAt: r.starts_at,
+        endsAt: r.ends_at,
+        liftedAt: r.lifted_at,
+        active: r.active,
+      }));
+    },
+
+    /** Sanctions that ran out in the last week, for the case timeline. */
+    async recentlyExpired(limit: number): Promise<readonly { readonly sanctionId: number; readonly userId: number }[]> {
+      const rows = (
+        await durable.query<{ sanction_id: string; user_id: string }>(
+          `SELECT sanction_id, user_id FROM moderation.user_sanctions
+            WHERE lifted_at IS NULL AND ends_at <= now() AND ends_at > now() - interval '7 days'
+            ORDER BY ends_at DESC LIMIT $1`,
+          [limit],
+        )
+      ).rows;
+      return rows.map((r) => ({ sanctionId: Number(r.sanction_id), userId: Number(r.user_id) }));
+    },
+
+    /** Restrictions, suspensions and bans in effect now, newest first, for staff. */
+    async activeList(limit = 100): Promise<readonly (ActiveSanction & { readonly userId: number })[]> {
+      const rows = (
+        await durable.query<{
+          sanction_id: string;
+          user_id: string;
+          sanction_type: SanctionType;
+          reason_code: string;
+          starts_at: Date;
+          ends_at: Date | null;
+        }>(
+          `SELECT sanction_id, user_id, sanction_type, reason_code, starts_at, ends_at FROM moderation.user_sanctions
+            WHERE ${IN_EFFECT} AND sanction_type <> 'warning' ORDER BY sanction_id DESC LIMIT $1`,
+          [limit],
+        )
+      ).rows;
+      return rows.map((r) => ({
+        sanctionId: Number(r.sanction_id),
+        userId: Number(r.user_id),
+        type: r.sanction_type,
+        reasonCode: r.reason_code,
+        startsAt: r.starts_at,
+        endsAt: r.ends_at,
+      }));
+    },
+
+    async activeCount(): Promise<number> {
+      const r = await durable.query<{ n: string }>(
+        `SELECT count(*)::text AS n FROM moderation.user_sanctions WHERE ${IN_EFFECT} AND sanction_type <> 'warning'`,
+      );
+      return Number(r.rows[0]?.n ?? 0);
     },
 
     /** Sanctions in effect now (judged by the database clock). */

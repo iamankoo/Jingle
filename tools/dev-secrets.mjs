@@ -31,6 +31,7 @@ const NAMES = [
   'valkey_app_password',
   'keyed_hash_secret',
   'turn_shared_secret',
+  'admin_secret_key',
 ];
 
 const created = [];

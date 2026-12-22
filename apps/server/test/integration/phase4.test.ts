@@ -815,8 +815,15 @@ describe('sanctions registry core (task 4.5)', () => {
     const login = await Browser.adult();
     login.email = a.email;
     expect((await login.login()).body).toEqual({ error: 'account_restricted' });
-    expect(await services.safety.liftSanction(sanctionId, { adminId: 7, reason: 'appeal accepted' })).toBe(true);
-    expect(await services.safety.liftSanction(sanctionId, { adminId: 7, reason: 'again' })).toBe(false);
+    // Phase 8 added the foreign key to staff accounts: the lifting staff member must exist.
+    const staffId = Number(
+      (await one<{ admin_id: string }>(
+        `INSERT INTO administration.admin_users (login_name, login_name_normalized, display_name, role, password_hash, totp_secret_sealed)
+           VALUES ('lifter', 'lifter', 'Lifter', 'admin', '$argon2id$fixture', '\\x00') RETURNING admin_id::text`,
+      ))!.admin_id,
+    );
+    expect(await services.safety.liftSanction(sanctionId, { adminId: staffId, reason: 'appeal accepted' })).toBe(true);
+    expect(await services.safety.liftSanction(sanctionId, { adminId: staffId, reason: 'again' })).toBe(false);
     expect(await events('sanction.lifted', String(sanctionId))).toBe(1);
     expect((await login.login()).status).toBe(200);
   });

@@ -57,6 +57,7 @@ export interface ControlBarProps {
   onNext: () => void;
   onEnd: () => void;
   onChat: () => void;
+  onReport: () => void;
 }
 
 /** Controls: camera, mic, switch camera, fullscreen, Next, End Call, chat toggle, filters, network status (task 2.5). */
@@ -93,6 +94,9 @@ export function ControlBar(p: ControlBarProps) {
           disabled={!matched}
         >
           💬
+        </ToolButton>
+        <ToolButton label="Report user" onClick={p.onReport} disabled={!matched}>
+          🚩
         </ToolButton>
         <Button variant="secondary" onClick={p.onNext} disabled={p.searching && !matched}>
           Next

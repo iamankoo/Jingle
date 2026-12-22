@@ -28,11 +28,21 @@ export default defineConfig({
     },
     permissions: ['camera', 'microphone'],
   },
-  webServer: {
-    command: 'npm run build && npx vite preview --host 127.0.0.1 --port 4173 --strictPort',
-    url: 'http://127.0.0.1:4173',
-    env: { JINGLE_PUBLIC_API_MODE: 'real' },
-    reuseExistingServer: false,
-    timeout: 120_000,
-  },
+  webServer: [
+    {
+      command: 'npm run build && npx vite preview --host 127.0.0.1 --port 4173 --strictPort',
+      url: 'http://127.0.0.1:4173',
+      env: { JINGLE_PUBLIC_API_MODE: 'real' },
+      reuseExistingServer: false,
+      timeout: 120_000,
+    },
+    {
+      // The Admin Console on its own origin (Phase 8); its preview proxies /admin/v1 to the staff API.
+      command: 'npm run build && npx vite preview --host 127.0.0.1 --port 5174 --strictPort',
+      cwd: '../admin',
+      url: 'http://127.0.0.1:5174',
+      reuseExistingServer: false,
+      timeout: 120_000,
+    },
+  ],
 });

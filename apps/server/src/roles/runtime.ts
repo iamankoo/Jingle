@@ -28,21 +28,23 @@ export interface Dependencies {
   readonly bus: EventBus;
 }
 
+export const poolSettings = (config: AppConfig, applicationName: string) => ({
+  host: config.DATABASE_HOST,
+  port: config.DATABASE_PORT,
+  database: config.DATABASE_NAME,
+  user: config.DATABASE_USER,
+  password: config.secrets.DATABASE_PASSWORD,
+  ssl: config.DATABASE_SSL,
+  poolMax: config.DATABASE_POOL_MAX,
+  statementTimeoutMs: config.DATABASE_STATEMENT_TIMEOUT_MS,
+  lockTimeoutMs: config.DATABASE_LOCK_TIMEOUT_MS,
+  idleInTransactionTimeoutMs: config.DATABASE_IDLE_IN_TX_TIMEOUT_MS,
+  applicationName,
+});
+
 export function createDependencies(role: RuntimeRole, config: AppConfig): Dependencies {
   const logger = createLogger({ level: config.LOG_LEVEL, role, instanceId: config.INSTANCE_ID });
-  const durable = createDurableStore({
-    host: config.DATABASE_HOST,
-    port: config.DATABASE_PORT,
-    database: config.DATABASE_NAME,
-    user: config.DATABASE_USER,
-    password: config.secrets.DATABASE_PASSWORD,
-    ssl: config.DATABASE_SSL,
-    poolMax: config.DATABASE_POOL_MAX,
-    statementTimeoutMs: config.DATABASE_STATEMENT_TIMEOUT_MS,
-    lockTimeoutMs: config.DATABASE_LOCK_TIMEOUT_MS,
-    idleInTransactionTimeoutMs: config.DATABASE_IDLE_IN_TX_TIMEOUT_MS,
-    applicationName: `jingle-${role}`,
-  });
+  const durable = createDurableStore(poolSettings(config, `jingle-${role}`));
   const ephemeral = createEphemeralStore({
     host: config.VALKEY_HOST,
     port: config.VALKEY_PORT,

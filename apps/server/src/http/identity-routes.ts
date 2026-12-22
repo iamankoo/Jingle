@@ -36,6 +36,7 @@ import type { PresenceService } from '../modules/presence/index.js';
 import type { SocialService } from '../modules/social-graph/index.js';
 import type { ConnectionRequests } from '../modules/connection-requests/index.js';
 import { accountErrorResponse, accountRoutes } from './account-routes.js';
+import { safetyRoutes, type SafetyRoutesContext } from './safety-routes.js';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -61,6 +62,8 @@ export interface IdentityRoutesOptions {
     readonly calls?: { peerOfRef(userId: number, ref: string): Promise<number | null> };
     readonly lifecycleHooks: MergedHooks;
   };
+  /** Phase 8: reports, warnings and announcements. */
+  readonly safety?: SafetyRoutesContext;
 }
 
 const bodyLimits = { adult: z.strictObject({ adult: z.boolean() }) };
@@ -248,6 +251,7 @@ export async function identityRoutes(app: FastifyInstance, options: IdentityRout
       sessionBody,
     });
   }
+  if (options.safety) await safetyRoutes(app, options.safety);
 }
 
 // ---------------------------------------------------------------------- error mapping

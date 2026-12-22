@@ -41,6 +41,7 @@ export interface HttpApiDeps {
     readonly under18CookieTtlS: number;
     /** Phase 4 services; when absent the account routes are not served. */
     readonly account?: IdentityRoutesOptions['account'];
+    readonly safety?: IdentityRoutesOptions['safety'];
   };
 }
 
@@ -105,6 +106,7 @@ export async function buildHttpApi(deps: HttpApiDeps) {
       cookieSecure: deps.identity.cookieSecure,
       under18CookieTtlS: deps.identity.under18CookieTtlS,
       ...(deps.identity.account ? { account: deps.identity.account } : {}),
+      ...(deps.identity.safety ? { safety: deps.identity.safety } : {}),
     });
   }
 

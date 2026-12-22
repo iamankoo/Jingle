@@ -21,6 +21,7 @@ export function tunablesOf(c: EnvValues) {
         relaxAfterMs: c.MATCH_RELAX_AFTER_S * 1000,
         relaxedFactor: c.MATCH_RELAXED_FACTOR,
         genderWindow: c.MATCH_GENDER_WINDOW,
+        genderMajorShare: 0.6,
       },
     },
     chat: {

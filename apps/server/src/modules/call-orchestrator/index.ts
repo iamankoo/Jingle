@@ -23,6 +23,7 @@ export {
 } from './ice.js';
 export {
   callActiveKey,
+  callStats,
   createCallOrchestrator,
   DEFAULT_CALL_SETTINGS,
   purgeCallsOf,

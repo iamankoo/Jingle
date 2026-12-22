@@ -152,4 +152,22 @@ OD-18 (staff identity, MFA, permission split, future roles, PII access), OD-29 (
 
 ## 14. Implementation Status
 
-**Not implemented.**
+**Built in Phase 8** (verification: [phase-8-checklist.md](../docs/phase-8-checklist.md)). The staff API runs on its own local port and origin with password and TOTP sign-in; nothing is deployed, and no access mechanism for a public environment exists (OD-31).
+
+### 14.1 Permissions as built
+
+Admin permissions marked "No" are the parts OD-18 leaves open; they are held by the Super Admin until the owner decides. The Super Admin can change one Admin's permissions, but never grant `staff.manage`.
+
+| Permission | Super Admin | Admin by default |
+|---|---|---|
+| `overview.view`, `monitoring.view`, `analytics.view` | Yes | Yes |
+| `reports.view`, `reports.decide`, `sanctions.apply`, `sanctions.lift` | Yes | Yes |
+| `users.view`, `users.restore` | Yes | Yes |
+| `users.view_contact`, `users.delete` | Yes | No |
+| `config.view`, `config.update`, `announcements.send` | Yes | Yes |
+| `config.update_safety` | Yes | No |
+| `safety.view` | Yes | Yes |
+| `safety.emergency`, `safety.keywords` | Yes | No |
+| `audit.view` | Yes | Yes |
+| `staff.manage` | Yes | No |
+| Modify or delete audit entries | No one | No one |

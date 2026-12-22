@@ -234,3 +234,13 @@ export function createProfileService(deps: {
 }
 
 export type ProfileService = ReturnType<typeof createProfileService>;
+
+/** Registered users with exactly this username (compared as registration compares it). Staff search only. */
+export async function findUserIdsByUsername(db: Queryable, usernameKey: string): Promise<readonly number[]> {
+  const rows = (
+    await db.query<{ user_id: string }>('SELECT user_id FROM profiles.user_profiles WHERE username_normalized = $1', [
+      usernameKey,
+    ])
+  ).rows;
+  return rows.map((r) => Number(r.user_id));
+}

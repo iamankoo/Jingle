@@ -3,8 +3,8 @@
  * and query interface for warnings, matchmaking restrictions, temporary suspensions and bans,
  * with scope and expiry, and the events `sanction.applied` / `sanction.lifted`.
  *
- * Out of scope here (Phase 8): the staff workflow that decides sanctions, reports, the sanction
- * catalogue of reason codes, and the foreign keys to reports and staff accounts.
+ * The staff workflow that decides sanctions lives in Moderation and Admin (Phase 8). Reason codes are free
+ * lowercase codes: the sanction catalogue is a policy decision that has not been taken.
  * Other modules may import this file and nothing else inside this directory.
  */
 import type { ModuleDescriptor } from '../module.js';
@@ -22,6 +22,7 @@ export {
   type ActiveSanction,
   type ApplySanctionInput,
   type SafetyDeps,
+  type SanctionRecord,
   type SafetyService,
   type SanctionType,
 } from './service.js';

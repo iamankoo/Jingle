@@ -2,7 +2,17 @@
 
 Resume notes for the next working session. Never put secrets here. Updated at the end of every session (see [Phases.md](Phases.md) §5).
 
-**Last updated:** 2026-12-12 (session 8: Phase 2 completed, pushed and verified in CI; Phase 3 not started)
+**Last updated:** 2026-12-20 (Phases 1–7 closed; Phase 8 started)
+
+## Current state (2026-12-20) — authoritative; the sections below are history
+
+- At the start of the Phase 8 task, `main` HEAD was `8f61359`. PR #1 is merged (`4938a66`); CI passed on both commits.
+- Phases 1–7 are formally closed by owner approval. Phases 5–7 carry documented exceptions ([closure audit](docs/closure-audit-phases-5-7.md), section 12).
+- **Phase 8 is authorized and in progress.** Phases 9 and 10 are not started.
+- Unresolved from Phases 1–7: physical-device validation beyond one Android phone; production hosting (OD-31, not approved); real TURN with a trusted certificate; production secrets, backups and restore test, alerting, deployment assets.
+- Rules that still apply: identity `iamankoo <aniketraj00384@gmail.com>` with no AI attribution; never `git add -A`, force-push or rewrite history; EdgeFlow is never modified; containers only in Codespaces or CI; no paid services, no production provisioning, no public deployment; no external AI APIs.
+- Owner's authorization for this task: update `memory.md` and `summary.md`, implement Phase 8, commit and push when verified (a pull request is not merged without approval).
+- **Phase 8 status (2026-12-21):** implemented and verified, not closed. See [docs/phase-8-checklist.md](docs/phase-8-checklist.md). Staff API on port 3010, console on 5174, `npm run admin:bootstrap -- --file people.json` creates the first staff once. Full WebKit and forced-relay runs on the final code were not completed: the Codespace could not start (billing block, HTTP 402); resolve the billing issue and rerun before closing. Open owner decisions: OD-10, 11, 12, 18, 20, 29, 32; permission matrix review.
 
 ## Where we are
 
@@ -27,6 +37,14 @@ Resume notes for the next working session. Never put secrets here. Updated at th
   - the Realtime Gateway refuses all upgrades outside development and test until authentication exists;
   - the EdgeFlow image has no registry digest (built from the pinned commit; base image pinned by digest).
 
+## Repository state (end of session 8)
+
+- Branch `main` on `github.com/iamankoo/Jingle`. Latest pushed commit `f9f4224` (docs: record Phase 2 completion and CI verification); before it `ac7d7da` (UI test timing fix) and `79236da` (Phase 2 feature commit). Phase 1 ended at `5e88700`.
+- CI: run on `f9f4224` passed all four jobs (quality, secret scan, UI tests, integration). The earlier run on `79236da` failed only in the UI job, on test timing races.
+- Approved development environment: **GitHub Codespaces** for anything that needs containers (Docker, Compose, PostgreSQL, Valkey, EdgeFlow), with GitHub Actions CI as verification. Never local Docker Desktop. Frontend work and Playwright run locally (Chromium download, not a container).
+- Phases 1 and 2 are complete. **Phase 3 has not started.**
+- The housekeeping edits made after `f9f4224` (end-of-day documentation updates) are **uncommitted**, awaiting the owner's separate permission to commit and push.
+
 ## Phase 2 result (details: [Phases.md](Phases.md) Phase 2, section I)
 
 - Web Client: React 19, Vite, Tailwind 4, Radix, React Router, Zustand (no persistence). Admin Console: a separate build on port 5174 with 11 empty modules. Shared tokens only: `packages/design-tokens`.
@@ -38,8 +56,11 @@ Resume notes for the next working session. Never put secrets here. Updated at th
 
 ## Next steps
 
-1. The owner reviews the Phase 2 report, and decides whether to start Phase 3. Do not start Phase 3 automatically.
-2. Before Phase 3: raise the conflict between requirement 3.3's ARIL continuation (`ARIL0A…`) and OD-01 (rollover unresolved).
+1. **Next session: Phase 3 (Authentication, Guest Sessions and ARIL Identity), review first, no code yet.** Read [Phases.md](Phases.md) Phase 3, [authentication.md](system-design/authentication.md) and [identity-and-aril-id.md](system-design/identity-and-aril-id.md). Then bring the decisions below to the owner and wait for answers; do not invent any.
+   - **Blocking per Phases.md Phase 3, section B:** OD-02 (guest ARIL allocation and promotion), OD-03 (username rules), OD-21 (the open parts: password policy, lockout, email normalization, duplicate-email message).
+   - **Raised by the owner for review:** OD-01 (ARIL continuation after `ARIL99999999`). Phases.md lists it as non-blocking, because it only blocks allocation beyond the numeric range and the allocator must refuse rather than guess; the conflict with requirement 3.3 (`ARIL0A…`) still needs the owner's ruling. OD-43 (authorization, credentials and security requirements for accounts on reserved IDs `ARIL00000001` to `…10`) is also listed as non-blocking: until decided, Phase 3 creates no account on a reserved ID and the trigger `trg_users_reserved_ids` refuses them. Ask whether the owner wants either decided first.
+   - Other non-blocking items to mention: OD-12 (retry after an under-18 declaration), OD-34 (account recovery; reset stays disabled).
+2. Start Phase 3 only on the owner's explicit instruction, then update `Phases.md` status. Phase 3 replaces the Phase 2 mocks for the age gate, session, username prompt, registration, login and logout; keep the recovery-unavailable notice.
 3. Component documents that still describe the earlier store split (C-3, C-4, C-5, C-9 in [database-decisions.md §8](database-decisions.md#8-conflicts-found-and-how-they-were-reconciled)) are corrected in the phase that implements them.
 
 ## Waiting on the owner

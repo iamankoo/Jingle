@@ -32,9 +32,13 @@ export const SECRET_NAMES = [
   'VALKEY_PASSWORD',
   'KEYED_HASH_SECRET',
   'TURN_SHARED_SECRET',
+  'ADMIN_SECRET_KEY',
 ] as const;
 /** Secrets that may be absent: without TURN_SHARED_SECRET no TURN credential is issued (STUN-only ICE, Phase 7). */
-export const OPTIONAL_SECRET_NAMES: readonly (typeof SECRET_NAMES)[number][] = ['TURN_SHARED_SECRET'];
+export const OPTIONAL_SECRET_NAMES: readonly (typeof SECRET_NAMES)[number][] = [
+  'TURN_SHARED_SECRET',
+  'ADMIN_SECRET_KEY',
+];
 export type SecretName = (typeof SECRET_NAMES)[number];
 
 /** The development-only online-count placeholder value (AD-22). */
@@ -105,6 +109,26 @@ const EnvSchema = z.object({
   OUTBOX_RETENTION_S: int(3_600, 7_776_000),
 
   ARIL_LEDGER_PATH: z.string().min(1),
+
+  /**
+   * The staff surface (Phase 8): a separate listener with its own origins and sessions, never routed through EdgeFlow
+   * and not for the public internet. It starts only when the optional secret ADMIN_SECRET_KEY is supplied.
+   * Lifetimes are PROVISIONAL (OD-18).
+   */
+  ADMIN_API_HOST: z.string().min(1),
+  ADMIN_API_PORT: port,
+  ADMIN_ORIGINS: z
+    .string()
+    .transform((s) =>
+      s
+        .split(',')
+        .map((o) => o.trim())
+        .filter(Boolean),
+    )
+    .pipe(z.array(z.url())),
+  ADMIN_SESSION_IDLE_S: int(60, 3_600),
+  ADMIN_SESSION_ABSOLUTE_S: int(300, 86_400),
+  ADMIN_STEP_UP_S: int(30, 900),
 
   /**
    * Identity and sessions (Phase 3). Lifetimes are configuration (DBD-37); every
@@ -258,6 +282,12 @@ const CODE_DEFAULTS: Record<string, string> = {
   REQUEST_MAX_PER_PAIR_PER_HOUR: '3',
   REQUEST_DECLINE_COOLDOWN_S: '600',
   ENHANCEMENT_DEFAULT_INTENSITY: '50',
+  ADMIN_API_HOST: '127.0.0.1',
+  ADMIN_API_PORT: '3010',
+  ADMIN_ORIGINS: '',
+  ADMIN_SESSION_IDLE_S: '900',
+  ADMIN_SESSION_ABSOLUTE_S: '28800',
+  ADMIN_STEP_UP_S: '300',
 };
 
 const PROFILE_DEFAULTS: Record<AppEnv, Record<string, string>> = {
@@ -272,6 +302,7 @@ const PROFILE_DEFAULTS: Record<AppEnv, Record<string, string>> = {
     VALKEY_TLS: 'false',
     CLIENT_IP_XFF_POSITION: '0',
     PUBLIC_ORIGINS: 'http://localhost:5173,http://127.0.0.1:5173',
+    ADMIN_ORIGINS: 'http://localhost:5174,http://127.0.0.1:5174',
     ARIL_LEDGER_PATH: '.data/aril-ledger.jsonl',
     SESSION_COOKIE_SECURE: 'false',
   },
@@ -286,6 +317,7 @@ const PROFILE_DEFAULTS: Record<AppEnv, Record<string, string>> = {
     VALKEY_TLS: 'false',
     CLIENT_IP_XFF_POSITION: '0',
     PUBLIC_ORIGINS: 'http://localhost:5173',
+    ADMIN_ORIGINS: 'http://localhost:5174',
     ARIL_LEDGER_PATH: '.data/aril-ledger.test.jsonl',
     SESSION_COOKIE_SECURE: 'false',
   },
@@ -400,6 +432,13 @@ function profileGuards(c: EnvValues): string[] {
     problems.push('REQUEST_MAX_PER_PAIR_PER_HOUR: must not exceed REQUEST_MAX_PER_SENDER_PER_HOUR');
   }
   if (c.APP_ENV === 'staging' || c.APP_ENV === 'production') {
+    for (const origin of c.ADMIN_ORIGINS) {
+      if (!origin.startsWith('https://')) problems.push(`ADMIN_ORIGINS: every origin must use https in ${c.APP_ENV}`);
+      const host = URL.parse(origin)?.hostname;
+      if (c.PUBLIC_ORIGINS.some((o) => URL.parse(o)?.hostname === host)) {
+        problems.push('ADMIN_ORIGINS: the staff origin must use a host separate from the public site');
+      }
+    }
     if (c.DATABASE_SSL === 'disable') problems.push(`DATABASE_SSL: must not be "disable" in ${c.APP_ENV}`);
     if (!c.VALKEY_TLS) problems.push(`VALKEY_TLS: must be true in ${c.APP_ENV}`);
     if (!c.SESSION_COOKIE_SECURE) problems.push(`SESSION_COOKIE_SECURE: must be true in ${c.APP_ENV}`);

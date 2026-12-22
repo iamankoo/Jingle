@@ -56,6 +56,17 @@ Other commands:
 | `npm run check:boundaries` | Module-boundary check (fails on a same-layer or upward import, a deep import, or another module's table) |
 | `npm run audit:deps` | Dependency vulnerability scan |
 
+### Admin Console (Phase 8)
+
+Staff accounts are created once, on an empty staff table, from a file you write yourself and delete afterwards: a list of `{"login", "displayName", "role": "super_admin" | "admin", "password"}` with exactly one `super_admin`. The command prints each person's authenticator link once.
+
+```bash
+npm run admin:bootstrap -- --file people.json
+npm run dev --workspace @jingle/admin   # http://127.0.0.1:5174, proxies /admin/v1 to the staff API
+```
+
+The HTTP API role serves the staff API only when `ADMIN_SECRET_KEY` and `ADMIN_ORIGINS` are set. It is not routed through EdgeFlow.
+
 ### Local endpoints
 
 | Port (loopback) | Service |
@@ -65,6 +76,7 @@ Other commands:
 | 9100, 9101, 9102 | Internal ops endpoints of the three roles: `/livez`, `/readyz`, `/metrics` |
 | 8080 | EdgeFlow (`/proxy/api/...`); its `/services`, `/metrics`, `/health` are internal |
 | 5432, 6379 | PostgreSQL, Valkey |
+| 3010 | Staff API (separate origin from users; Phase 8) |
 
 ## Configuration and secrets
 

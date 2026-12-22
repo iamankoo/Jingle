@@ -119,3 +119,4 @@ export {
   type MatchmakingPreferences,
   type VisibilityMode,
 } from './validation.js';
+export { findUserIdsByUsername } from './service.js';

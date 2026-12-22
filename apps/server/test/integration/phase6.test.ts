@@ -1062,6 +1062,27 @@ describe('enforcement', () => {
     await eventually(matchesTotal, (n) => n === 0);
   });
 
+  it('a sanction cancels the pending requests of the sanctioned user, telling the other side nothing', async () => {
+    const a = await online();
+    const b = await online();
+    await saveEach(a.b, b.b);
+    const sent = await reqs().send(a.b.userId, (await primary.services.social.listSaved(a.b.userId))[0]!.ref);
+    expect(sent.status).toBe('sent');
+    await primary.services.safety.applySanction({
+      userId: a.b.userId,
+      type: 'matchmaking_restriction',
+      reasonCode: 'test_reason',
+      endsAt: new Date(Date.now() + 3_600_000),
+      issuedBy: { kind: 'system' },
+    });
+    await eventually(
+      () => requestsOf(a.b.userId, 'pending'),
+      (n) => n === 0,
+    );
+    await b.c.waitFor('request.received');
+    expect(b.c.count('request.updated')).toBe(0);
+  });
+
   it('account deletion request removes the search, ends the call and cancels pending requests', async () => {
     const a = await online();
     const b = await online();
