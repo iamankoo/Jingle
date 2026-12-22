@@ -61,7 +61,7 @@ The skipped tests are the ones the suite skips by design in that mode.
 
 Faults found by these runs and fixed: the Phase 4 lifting test used a staff id that no longer has a row (the foreign key now requires one); a suspension test reused a password confirmation from an earlier test; report intake failed until the contracts package was rebuilt in the test clone; the mock admin responsive test described the old shell; scrollable tables without focusable content failed the axe rule `scrollable-region-focusable`, and every table is now a focusable named region.
 
-GitHub Actions results are recorded in [summary.md](../summary.md).
+GitHub Actions on commit `09fbd9d` (run 51063292862): quality, secret scan, UI tests and integration tests all passed. The integration job ran on the final code, so the integration result above is also confirmed there.
 
 ## Provisional choices to confirm
 
