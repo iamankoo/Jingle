@@ -343,3 +343,11 @@ Codespace `jingle-phase4` is shut down. Local branch `phase5-7-closure-audit`. N
 - **Not verified:** the Codespace suites (it cannot be started: HTTP 402), the full WebKit and forced-relay runs on this code, manual tests, a real founder bootstrap (no founder accounts were created). Operational-log and backup retention are policy only.
 - **Still open:** OD-09, OD-18, OD-19, OD-26, OD-42, the permission-matrix review, and the third-party age-assurance review.
 - **Phase 8 is not formally closed.** Phases 9 and 10 are not started. EdgeFlow is unchanged.
+
+## 2026-12-22 — Closure review of pull request 2
+
+- Reviewed the permission matrix route by route, retention (migration 0015, triggers, functions, grants), keyword rules, analytics privacy, underage decisions, report intake and guest protections. Fixed: the sanctions-in-effect count is now withheld below 5; documents and a migration comment no longer claim the audit log is immune to the table owner (the hash chain detects it). Added tests: every route refused to staff with only `overview.view`, Super-Admin-only operations refused to an Admin, and a deleted audit entry shown by the chain check.
+- CI on `ab1c454` (run 51080277068): unit and web 576 passed, 1 skipped; integration 362 of 362; real-backend Chromium 38 passed, 3 skipped; mock UI 24 passed; secret scan passed. Not a Codespace run.
+- The Codespace still returns HTTP 402 (billing); it was not bypassed. No WebKit, Firefox or relay runs and no manual device checks happened on this code.
+- Founder accounts do not exist. Instructions for the owner: [docs/founder-bootstrap.md](docs/founder-bootstrap.md).
+- **Phase 8 remains implemented, not formally closed.** Owner actions: create the founder accounts; sign off the permission matrix (OD-18); decide OD-09, OD-19, OD-26, OD-42; restore Codespace billing and run the full WebKit, Firefox and forced-relay suites plus manual device checks; the third-party age-assurance review.

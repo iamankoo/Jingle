@@ -17,7 +17,7 @@ Status values: **Verified**, **Unverified** (built, no passing evidence), **Not 
 | 8.4 | Guest sanctions and avoidance | **OD-11, decided 2026-12-22:** sanctions on the original guest identity; rate limits; no address, device or fingerprint linkage; evasion by a new guest identity is accepted and documented | `roles/compose.ts` | P8 "OD-11" and "a ban of a guest"; unit schema scan | **Verified in CI** |
 | 8.5 | Separate admin API and origin, staff sign-in, short sessions, re-authentication, RBAC | Own port and origin; password and TOTP; 15 minute idle, 8 hour limit; step-up for destructive actions; 20 permissions checked on the server | `modules/admin`, `http/admin-app.ts`, `roles/compose-admin.ts` | P8 "staff sign-in", "RBAC"; admin; E2E J12 | **Verified** |
 | 8.6 | One-time audited founder bootstrap | `npm run admin:bootstrap`; refuses if any staff exists | `roles/admin-bootstrap.ts` | P8; E2E `beforeAll` runs the command | **Verified** |
-| 8.6a | Creating the three named founder accounts | Not done: the operator runs the command with their own passwords | — | — | Owner action |
+| 8.6a | Creating the three named founder accounts | **Not done.** Exact instructions: [founder-bootstrap.md](founder-bootstrap.md). The operator runs the command with their own passwords; automated bootstrap tests do not count as the real accounts | — | — | **Owner action, outstanding** |
 | 8.7 | Append-only audit, denied attempts, tamper evidence, action fails if the audit write fails | Database trigger and grants; hash chain; audit in the action's transaction | `modules/admin/audit.ts`, migration 0014 | P8 "audit"; E2E J12 | **Verified** |
 | 8.8 | Versioned validated configuration, `config.changed`, rollback, audit | 7 keys; optimistic versions; applied by every role within 2 seconds | `modules/admin/config-store.ts`, `roles/runtime-config.ts` | P8 "configuration" | **Verified** |
 | 8.9 | 11 modules, monitoring by metadata only | All 11 wired to `/admin/v1` | `apps/admin/src` | admin; E2E J12 (all modules, axe, 360 px) | **Verified** |
@@ -36,9 +36,15 @@ Status values: **Verified**, **Unverified** (built, no passing evidence), **Not 
 | RBAC enforced on the server; only the Super Admin manages staff | **Verified** |
 | All 11 modules exist; monitoring shows metadata only | **Verified** |
 
+## Closure review of 2026-12-22 (pull request 2)
+
+- **Permission matrix, engineering review:** every `/admin/v1` route was compared with its server-side permission (reports.view/decide, sanctions.apply/lift, users.view/restore/delete/view_contact, config.view/update/update_safety, safety.view/emergency/keywords, announcements.send, audit.view, staff.manage, analytics.view, monitoring.view, overview.view). Each route authorizes on the server before reading or writing; the Admin Console only hides what the server would refuse. Two integration tests now try every route as staff holding only `overview.view` (all 403) and the Super-Admin-only operations as an Admin (403, e-mail withheld). **The owner's own sign-off on the matrix (OD-18) is still outstanding.**
+- **Findings fixed:** the sanctions-in-effect count in analytics was not withheld when 1 to 4 (now withheld); documents and a migration comment overstated the audit log's protection (the table owner or a superuser can switch the trigger off; the hash chain makes that detectable, tested). No critical or high finding was open at merge.
+- **Known and accepted, not defects:** staff can apply a sanction to a user directly (`POST /users/:id/sanctions`, with a written reason and, for a ban or suspension, password confirmation) without going through a report, so the credible-finding rule binds the report path only; the old report analytics method in the moderation module is unused.
+
 ## Manual checks still open
 
-- The owner reviews the permission matrix in [admin-dashboard.md](../system-design/admin-dashboard.md).
+- The owner signs off the permission matrix in [admin-dashboard.md](../system-design/admin-dashboard.md).
 - **Not done:** manual testing of the new Admin Console analytics page and the underage finding on a real device or browser; the founder bootstrap run for real (the operator creates the three founder accounts with their own passwords; none were created); the full WebKit and forced-relay runs on the final code (the Codespace cannot be started: HTTP 402, billing).
 - **Still open owner decisions that touch Phase 8:** OD-09, OD-18, OD-19, OD-26, OD-42 (and the third-party age-assurance review of OD-12).
 
@@ -53,6 +59,8 @@ Run on GitHub-hosted runners against real PostgreSQL, Valkey and EdgeFlow, on th
 | Real-backend Chromium journeys (Phase 3 to 8 specs, with the Admin Console) | 38 passed, 3 skipped |
 | Mock Playwright (axe, responsive), Admin Console included | 24 passed |
 | Secret scan | passed |
+
+After the closure review (commit `ab1c454`, run 51080277068): unit and web 576 passed, 1 skipped; integration 362 of 362; real-backend Chromium 38 passed, 3 skipped; mock UI 24 passed; secret scan passed. The three new tests are the permission-matrix and audit-chain tests.
 | Real-backend Firefox and WebKit (full), forced relay, manual device checks | **not run on this code** |
 
 ## Test results before the owner decisions (2026-12-21)
