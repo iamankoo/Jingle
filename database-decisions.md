@@ -188,7 +188,7 @@ All existing OD numbers are preserved. **No OD item was closed by inference.** T
 | OD-23 | Camera enhancement settings | `enhancement_preferences` is an unconstrained object | Open |
 | OD-25 | Geography reference data | Continent and country codes unconstrained | Open |
 | OD-26 | Jurisdiction, data residency, legal records | Provider regions, legal holds and separate legal-record storage not designed | Open. **Policy 2026-12-22:** pre-launch gate; no jurisdiction chosen; no legal hold promised |
-| OD-27 | SLOs, RPO, RTO | No recovery target claimed | Open |
+| OD-27 | SLOs, RPO, RTO | **Partially decided 2026-12-23; provisional RPO ≤ 15 minutes and RTO ≤ 4 hours approved; availability, time-to-match and call-setup-success targets remain unspecified; validation pending.** No recovery capability is claimed ([docs/phase-9-od27-decision.md](docs/phase-9-od27-decision.md)) | Partially decided |
 | OD-28 | Reservation state machine and Valkey failure recovery | **Design approved with G3** ([database-design.md §8](database-design.md#8-matchmaking-reservation-design)); closes only after the Phase 6 concurrency and recovery tests | Open (design approved) |
 | OD-29 | Analytics | `administration.metrics_hourly` holds counts only (migration 0015) | **Decided 2026-12-22 (DBD-80)** |
 | OD-30 | Topology | Single database instance and single Valkey instance assumed for the initial target | Open |

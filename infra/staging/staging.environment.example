@@ -1,0 +1,23 @@
+# Jingle Mingle staging: NON-SECRET deployment values for infra/staging/docker-compose.yml.
+# Copy to infra/staging/.env (git-ignored) and edit. Secrets are NOT here: `npm run staging:secrets` creates them as files.
+# Nothing below has a working default on purpose: an unset value stops `docker compose up`.
+
+# The https origin of the site (also the Caddy site address). A staging host name the owner controls.
+JINGLE_PUBLIC_ORIGIN=https://staging.example.org
+# The staff origin: https, on a host separate from the site. Not routed by Caddy: reach it through an SSH tunnel or an
+# access-controlled path (G-10 is open).
+JINGLE_ADMIN_ORIGIN=https://admin-staging.example.org
+
+# STUN and TURN: the TURN host is separate from the site (OD-30). Port 443 over TLS.
+JINGLE_STUN_URLS=stun:turn.example.org:443
+JINGLE_TURN_URLS=turns:turn.example.org:443?transport=tcp
+
+# Cloudflare proxy address ranges, space separated, copied from Cloudflare's published list by the owner. Leave the default
+# when no proxy sits in front (then no forwarding header is trusted).
+# JINGLE_TRUSTED_PROXIES=
+# Address the entry proxy ports are published on (default all addresses).
+# JINGLE_PUBLIC_BIND=0.0.0.0
+
+# Only with `--profile turn`, on the TURN host:
+# JINGLE_TURN_HOST_IP=
+# JINGLE_TURN_REALM=turn.example.org

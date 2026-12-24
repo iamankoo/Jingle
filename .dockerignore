@@ -1,0 +1,14 @@
+# Keeps the image build context small and keeps secrets and local data out of every image.
+.git
+.data
+**/node_modules
+**/dist
+**/test-results
+**/secrets
+**/*.pem
+**/*.key
+assests
+docs/screenshots
+apps/web/e2e*
+.env
+.env.*

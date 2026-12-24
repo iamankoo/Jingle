@@ -578,7 +578,7 @@ The full procedure is in [system-design/data-lifecycle.md §6.7](system-design/d
 
 1. Back up every table except the data of the `matching` schema, which holds only live state (DBD-57). Do not back up Valkey. If the chosen method cannot exclude the `matching` data, the owner decides under OD-42.
 2. Encrypt backups and store them outside the database provider's failure domain.
-3. Meet the RPO and RTO set in OD-27. Until they are set, no recovery target is claimed.
+3. Meet the RPO and RTO objectives provisionally approved under OD-27 on 2026-12-23 (RPO ≤ 15 minutes, RTO ≤ 4 hours; [system-design/observability-and-recovery.md §10.3](system-design/observability-and-recovery.md), [docs/phase-9-od27-decision.md](docs/phase-9-od27-decision.md)). These are objectives, not capability: **no backup or recovery capability is claimed** until the provider, backup method, storage and restore process are implemented and verified. OD-41 and OD-42 remain open, and Phase 9 (task 9.7) must validate the objectives through a real backup and restore drill.
 4. After any restore, **set `identity.aril_counter` from the ARIL high-water-mark ledger**, which lives outside the database and its backups, never below 11, check the reserved IDs against the ledger's reserved range, and record every source value in the audit log, so an ARIL ID is never reissued and a reserved ID is never issued (DBD-62, DBD-68).
 5. After any restore, flush Valkey, re-run the purge sweep, and record that deletion requests made after the restore point were lost ([data-lifecycle.md §6.7](system-design/data-lifecycle.md#67-backup-and-restoration)).
 6. Expire backups so that purged personal data disappears from them within a documented period (OD-20, OD-26, OD-42).

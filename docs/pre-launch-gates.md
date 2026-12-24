@@ -9,7 +9,7 @@ These must be passed **before the first public user**. They are not code. Docume
 | G-3 | **Age-assurance review** (self-attestation is the only mechanism; no third-party provider, no documents) | OD-12 | Revisit within G-1 |
 | G-4 | **Provider and backup capability and cost review** | OD-41, OD-42 | Not started |
 | G-5 | **Backup restore test** passes on a separate database | OD-42 | Not run |
-| G-6 | **RPO and RTO defined** from the provider's real capabilities | OD-27, OD-42 | Not defined |
+| G-6 | **RPO and RTO validated** against the selected provider's real capabilities. RPO and RTO objectives were provisionally approved under OD-27 on 2026-12-23 (RPO ≤ 15 minutes; RTO ≤ 4 hours) ([phase-9-od27-decision.md](phase-9-od27-decision.md)). They are not validated: OD-41 and OD-42 remain open, no backup infrastructure exists, and a successful restore drill is still required | OD-27, OD-41, OD-42 | **OPEN.** Objectives provisionally approved 2026-12-23; not validated |
 | G-7 | **Founder bootstrap run by the owner**, with the passwords chosen by each person | OD-18 | Not done |
 | G-8 | **Permission matrix signed by the owner** ([permission-matrix.md](permission-matrix.md)) | OD-18 | Not signed |
 | G-9 | **External ARIL ledger location** chosen, before the first production identity | OD-42, DBD-62 | Not chosen |

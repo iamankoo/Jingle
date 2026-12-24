@@ -1,0 +1,39 @@
+# Jingle Mingle staging image: ONE codebase, three roles (AD-01). The role is chosen by the command, not by the image:
+#   node apps/server/dist/roles/http-api/main.js | realtime-gateway/main.js | workers/main.js
+# Build context: the repository root (see .dockerignore). Multi-architecture (linux/amd64 and linux/arm64): the base image
+# is multi-arch and argon2 ships prebuilt binaries for both glibc targets (Oracle Always Free Ampere A1 is arm64, UNVERIFIED).
+# The base image tag is not yet pinned by digest: pin it when the image is published (OD-38 supply-chain rule).
+FROM node:24-bookworm-slim AS build
+# A flaky registry connection should be retried, not fail the build.
+ENV NPM_CONFIG_FETCH_RETRIES=6 NPM_CONFIG_FETCH_RETRY_MINTIMEOUT=3000 NPM_CONFIG_FETCH_RETRY_MAXTIMEOUT=60000
+WORKDIR /repo
+COPY package.json package-lock.json tsconfig.base.json ./
+COPY packages/contracts/package.json packages/contracts/
+COPY packages/design-tokens/package.json packages/design-tokens/
+COPY apps/server/package.json apps/server/
+COPY apps/web/package.json apps/web/
+COPY apps/admin/package.json apps/admin/
+RUN npm ci --ignore-scripts=false
+COPY packages/contracts packages/contracts
+COPY apps/server apps/server
+RUN npm run build -w @jingle/contracts && npm run build -w @jingle/server
+
+FROM node:24-bookworm-slim AS runtime
+ENV NODE_ENV=production NPM_CONFIG_FETCH_RETRIES=6 NPM_CONFIG_FETCH_RETRY_MINTIMEOUT=3000 NPM_CONFIG_FETCH_RETRY_MAXTIMEOUT=60000
+WORKDIR /app
+COPY package.json package-lock.json ./
+COPY packages/contracts/package.json packages/contracts/
+COPY packages/design-tokens/package.json packages/design-tokens/
+COPY apps/server/package.json apps/server/
+COPY apps/web/package.json apps/web/
+COPY apps/admin/package.json apps/admin/
+RUN npm ci --omit=dev -w @jingle/server -w @jingle/contracts && npm cache clean --force
+COPY --from=build /repo/packages/contracts/dist packages/contracts/dist
+COPY --from=build /repo/apps/server/dist apps/server/dist
+COPY apps/server/migrations apps/server/migrations
+# Registration helper for the EdgeFlow registry (a one-shot Compose service); it reads no repository file.
+COPY tools/edgeflow-registry.mjs tools/edgeflow-registry.mjs
+COPY tools/lib tools/lib
+COPY infra/staging/register-api.mjs infra/staging/register-api.mjs
+USER node
+CMD ["node", "apps/server/dist/roles/http-api/main.js"]

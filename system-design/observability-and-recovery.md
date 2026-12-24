@@ -95,6 +95,40 @@ Operational telemetry is accessible to authorized operators only. Logs containin
 - Presence leases or queue entries for accounts that are not `ACTIVE` or that are sanctioned: remove.
 - Pending connection requests past expiry: expire.
 
+### 10.3 Provisional objectives (OD-27, owner-approved 2026-12-23)
+
+These are **objectives to validate in Phase 9, not measurements and not production guarantees.** OD-27 is **partially decided**: the targets below are approved; availability, time to match and call setup success have **no approved target** and none is inferred; validation is pending. Full record: [../docs/phase-9-od27-decision.md](../docs/phase-9-od27-decision.md).
+
+| Metric | Approved target |
+|---|---|
+| API latency p50 | ≤ 100 ms |
+| API latency p95 | ≤ 250 ms |
+| API latency p99 | ≤ 500 ms |
+| Realtime delivery latency p95 | ≤ 200 ms |
+| Presence propagation | ≤ 2 seconds |
+| Concurrent connected users | 1,000 |
+| Sustained API throughput | 100 requests/second |
+| Process recovery | 30–60 seconds |
+| Outbox backlog drainage after recovery | ≤ 5 minutes |
+| Recovery Point Objective (RPO) | ≤ 15 minutes |
+| Recovery Time Objective (RTO) | ≤ 4 hours |
+| Open critical security findings at acceptance | 0 |
+| Open high security findings at acceptance | 0 |
+
+Measurement definitions:
+
+1. API percentiles are measured under a documented workload (request mix, data volume, duration, host).
+2. Realtime delivery is measured at the server boundary, excluding client internet latency and WebRTC media latency.
+3. Presence propagation is measured from the originating change to visibility for a subscriber.
+4. The concurrent-user and throughput targets count only with a documented test configuration.
+5. Process recovery is measured separately for the HTTP API, the Realtime Gateway and the Background Workers.
+6. Outbox drainage is measured after the affected services recover.
+7. RPO is the maximum acceptable loss of committed durable data.
+8. RTO is the maximum acceptable time to restore service.
+9. Security acceptance requires zero unresolved critical and high findings.
+
+Approving RPO and RTO does not mean backup or disaster-recovery capability exists; the method and location are open under OD-42, and the hosting provider under OD-41.
+
 ## 11. Scalability Considerations
 
 - Telemetry volume scales with traffic. High-volume metrics are sampled, and traces are sampled.
@@ -121,7 +155,7 @@ AD-03, AD-14, AD-16. In addition:
 
 ## 13. Open Questions
 
-OD-20 (telemetry retention), OD-27 (SLOs, RPO, RTO), OD-28 (ephemeral durability), OD-29 (client telemetry and analytics), OD-30 (multi-region), OD-31 (tooling).
+OD-20 (telemetry retention), OD-27 (SLOs, RPO, RTO: partially decided on 2026-12-23, see section 10.3; availability, time-to-match and call-setup-success targets unspecified; validation pending), OD-28 (ephemeral durability), OD-29 (client telemetry and analytics), OD-30 (multi-region), OD-31 (tooling).
 
 ## 14. Implementation Status
 

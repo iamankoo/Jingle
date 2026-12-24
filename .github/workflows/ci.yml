@@ -140,3 +140,87 @@ jobs:
       - name: container logs on failure
         if: failure()
         run: docker compose -f infra/local/docker-compose.yml logs --no-color
+
+  # Phase 9, task 9.1: the staging topology (infra/staging) is built and verified on a Linux runner. Synthetic, throw-away
+  # secrets are generated on the runner by `npm run staging:secrets` and never leave it; no repository secret is used.
+  staging-edge:
+    name: staging entry proxy (build, module check, routes, limits, security)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: build the entry proxy image (pinned Caddy, xcaddy and rate-limit module; fails if the module is missing)
+        run: npm run staging:build-edge
+      - name: verify the entry proxy against fake upstreams
+        run: npm run staging:verify-edge
+
+  staging-stack:
+    name: staging stack (build all images, run the full Compose topology, verify)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      JINGLE_PUBLIC_BIND: 127.0.0.1
+      JINGLE_STAGING_HOST: staging.example.org
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: generate throw-away secrets and internal certificates (synthetic, runner-only)
+        run: npm run staging:secrets
+      - name: write the deployment values and a self-issued entry certificate (staging.example.org)
+        run: |
+          cp infra/staging/staging.environment.example infra/staging/.env
+          mkdir -p infra/staging/tls
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=staging.example.org" \
+            -addext "subjectAltName=DNS:staging.example.org" \
+            -keyout infra/staging/tls/origin.key -out infra/staging/tls/origin.pem
+          chmod 644 infra/staging/tls/origin.key infra/staging/tls/origin.pem
+      - name: validate the Compose file
+        run: docker compose -f infra/staging/docker-compose.yml config -q
+      - name: build every staging image (server, entry proxy with the web build, EdgeFlow from its pinned commit)
+        run: docker compose -f infra/staging/docker-compose.yml build
+      - name: start the full topology and wait for health
+        run: docker compose -f infra/staging/docker-compose.yml -p jingle-staging up -d --wait --wait-timeout 300
+      - name: verify the running stack
+        run: npm run staging:verify-stack
+      - name: container status and logs on failure
+        if: failure()
+        run: |
+          docker compose -f infra/staging/docker-compose.yml -p jingle-staging ps -a
+          docker compose -f infra/staging/docker-compose.yml -p jingle-staging logs --no-color --tail 200
+      - name: tear down
+        if: always()
+        run: docker compose -f infra/staging/docker-compose.yml -p jingle-staging down -v
+
+  # Compatibility check for the Oracle Always Free Ampere A1 (arm64) target: the images must build and the entry proxy binary
+  # must run under emulation. This does not prove performance or capacity on real arm64 hardware.
+  staging-arm64:
+    name: staging images on arm64 (build and smoke run under emulation)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: build the entry proxy for arm64 and load it
+        run: docker buildx build --platform linux/arm64 -f infra/staging/Dockerfile.edge --target caddy --load -t jingle-staging/caddy:arm64 .
+      - name: the arm64 entry proxy runs, has the pinned version and the rate-limit module
+        run: |
+          docker run --rm --platform linux/arm64 --entrypoint caddy jingle-staging/caddy:arm64 version | tee caddy-version.txt
+          grep -q '^v2\.10\.0' caddy-version.txt
+          docker run --rm --platform linux/arm64 --entrypoint caddy jingle-staging/caddy:arm64 list-modules --versions | grep '^http.handlers.rate_limit'
+          docker run --rm --platform linux/arm64 --entrypoint uname jingle-staging/caddy:arm64 -m | grep -q aarch64
+      - name: build the server image for arm64 (all three roles) and check that Node starts
+        run: |
+          docker buildx build --platform linux/arm64 -f infra/staging/Dockerfile.server --load -t jingle-staging/server:arm64 .
+          docker run --rm --platform linux/arm64 --entrypoint node jingle-staging/server:arm64 -e "console.log(process.arch)" | grep -q arm64
