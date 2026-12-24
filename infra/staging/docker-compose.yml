@@ -320,11 +320,7 @@ services:
       realtime-gateway:
         condition: service_healthy
     healthcheck:
-      test:
-        [
-          'CMD-SHELL',
-          'wget -q --spider --no-check-certificate https://127.0.0.1/ -O /dev/null --header "Host: $${JINGLE_SITE_ADDRESS#https://}" || exit 1',
-        ]
+      test: ['CMD-SHELL', 'wget -q --spider http://127.0.0.1:8081/healthz || exit 1']
       interval: 10s
       timeout: 5s
       retries: 10
