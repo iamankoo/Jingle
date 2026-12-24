@@ -49,4 +49,16 @@ Repeat on a schedule the owner sets after launch (suggested: at least every quar
 
 ## Not decided
 
-RPO and RTO (OD-27), provider and storage (OD-41), the ARIL ledger location, the snapshot-or-dump choice, who the designated administrators are.
+The provider and storage (OD-41), the backup method and location (OD-42), the ARIL ledger location, the snapshot-or-dump choice, who the designated administrators are.
+
+RPO and RTO were provisionally approved under OD-27 on 2026-12-23 ([phase-9-od27-decision.md](phase-9-od27-decision.md)). Approval is not capability:
+
+| Item | Status |
+|---|---|
+| RPO objective (≤ 15 minutes) | Provisionally approved 2026-12-23 |
+| RTO objective (≤ 4 hours) | Provisionally approved 2026-12-23 |
+| Hosting provider | Open (OD-41) |
+| Backup method and location | Open (OD-42) |
+| Actual backup capability | Not implemented, not verified |
+| Restore drill | Pending (Phase 9, task 9.7) |
+| RPO/RTO achievement | Not yet demonstrated |
