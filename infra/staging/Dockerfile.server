@@ -35,5 +35,7 @@ COPY apps/server/migrations apps/server/migrations
 COPY tools/edgeflow-registry.mjs tools/edgeflow-registry.mjs
 COPY tools/lib tools/lib
 COPY infra/staging/register-api.mjs infra/staging/register-api.mjs
+# The ARIL ledger volume mounts here; creating the directory owned by the unprivileged user makes a new named volume writable.
+RUN mkdir -p /var/lib/jingle && chown node:node /var/lib/jingle
 USER node
 CMD ["node", "apps/server/dist/roles/http-api/main.js"]
