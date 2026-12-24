@@ -4,6 +4,25 @@ All notable changes to Jingle Mingle. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+### Phase 9, task 9.1: staging definition (2026-12-23; not deployed, task not complete)
+
+- **OD-41 (owner direction, not a closure):** Cloudflare Free (domain, DNS, SSL, proxy, security) and Oracle Cloud Always Free as the preferred staging infrastructure, conditional on provisioning and free capacity; ₹0 a month; no paid service without approval. Nothing was provisioned and no account was created. Compatibility and free limits are unverified, so OD-41 stays open.
+- **Follow-up (2026-12-24, owner-approved):** CI jobs `staging-edge`, `staging-stack` and `staging-arm64` were written (existing jobs unchanged) and the entry proxy build is pinned (Caddy v2.10.0, xcaddy v0.4.4 via the builder image digest, rate-limit module commit 5625512f, runtime image digest); the build fails if the module is missing; `staging:verify-edge` now checks the version and module (22 checks) and `staging:verify-stack` checks the whole topology when it is up. **The CI jobs have not run (nothing pushed); the Caddy module is not accepted as production-ready until the dependency scan and the owner review are done.** Licence and upgrade procedure: [infra/staging/README.md](infra/staging/README.md).
+- **Added (`infra/staging/`):** a Compose topology (entry proxy, EdgeFlow, HTTP API, Realtime Gateway, Background Workers, PostgreSQL and Valkey with TLS, a TURN profile) on an internal private network where only the proxy publishes ports; the staging Caddyfile (TLS from files, `/v1` rewrite to EdgeFlow, `/ws` straight to the gateway, `/services` `/metrics` `/health` `/echo` and other internal paths answer 404, client address set rather than appended, trusted proxies only by configuration, per-source rate limits); an EdgeFlow staging configuration; server and edge images (Caddy built with the rate-limit module); a one-shot EdgeFlow registration; `.dockerignore`.
+- **Added tooling:** `npm run staging:secrets` (random secrets and internal TLS, git-ignored), `staging:build-edge`, `staging:verify-edge`, `staging:verify-stack`.
+- **Tests:** unit and web 610 passed, 1 skipped (24 new in `staging-config.test.ts`); entry proxy against fake upstreams 20 of 20 (real TLS, HTTP and WebSocket, including a proxy reload with an open WebSocket); running stack 18 of 18 (PostgreSQL, Valkey, migrations, the three roles). The integration suite was not re-run: no application code changed.
+- **Found by running it:** the Valkey container needs the SETUID and SETGID capabilities with all others dropped (fixed); `docker kill` disables the restart policy, so the restart test makes the process exit instead.
+- **Not verified:** EdgeFlow built from its pinned commit inside the stack, the `register` job, the proxy container with the web build and the whole topology together (the EdgeFlow and web-build image builds did not complete here: network stalls); TURN; arm64; a Linux host; Oracle Cloud; Cloudflare. Not run in CI.
+- No application code, schema, migration, dependency or EdgeFlow change.
+
+### OD-27 provisional objectives approved for Phase 9 (2026-12-23; documentation only)
+
+- The owner approved the OD-27 decision record as drafted: API latency p50 ≤ 100 ms, p95 ≤ 250 ms, p99 ≤ 500 ms; realtime delivery p95 ≤ 200 ms; presence propagation ≤ 2 seconds; 1,000 concurrent connected users; 100 requests/second sustained; process recovery 30–60 seconds; outbox drainage ≤ 5 minutes; RPO ≤ 15 minutes; RTO ≤ 4 hours; zero open critical and zero open high security findings. Record: [docs/phase-9-od27-decision.md](docs/phase-9-od27-decision.md).
+- These are objectives to validate, not measurements. **Validation is pending.** No objective is claimed as met.
+- **Still unspecified:** availability, time to match and call setup success have no approved target. OD-27 is partially decided, not closed. **OD-41 and OD-42 remain open**; approving RPO and RTO does not mean backups exist.
+- Phase 9 is marked In Progress (baseline audit done, implementation not started).
+- Changed: documentation only. No application code, schema, migration, dependency, infrastructure or EdgeFlow change.
+
 ### Phase 8 formally closed by the owner (2026-12-23)
 
 - Closed on the owner's instruction after pull request 4 (`042faaa`). Exceptions carried forward and not verified: the founder bootstrap, real-backend Firefox, WebKit and relay runs on the final code, the 16 manual device checks and the pre-launch gates. No code changed.

@@ -1,0 +1,38 @@
+# Jingle Mingle staging entry proxy (OD-35): Caddy with the per-source rate-limit module, and the built web app.
+#   --target caddy   Caddy only (used by tools/verify-staging-edge.mjs)
+#   (default)        Caddy plus the web build in /srv/jingle
+# Build context: the repository root. Caddy has no built-in rate limiting; github.com/mholt/caddy-ratelimit is compiled in
+# with xcaddy. It is a build-time dependency of the edge image only (Apache-2.0); the owner reviews it before launch (OD-38).
+# Pins: the builder image (Caddy 2.10.0, xcaddy v0.4.4) and the runtime image are fixed by digest; the rate-limit module is fixed
+# by commit (the repository has only an old v0.1.0 tag). Licence: Apache-2.0. Upgrade procedure: docs in infra/staging/README.md.
+ARG CADDY_VERSION=v2.10.0
+ARG RATELIMIT_COMMIT=5625512f24f6f59d6f64fb3aafe5eecff0b286db
+FROM caddy:2.10.0-builder@sha256:fe8d0d6cdbfd382197c4d715ffd5b41210165e2f64a81ce546ae63eeef35873a AS caddy-build
+ARG CADDY_VERSION
+ARG RATELIMIT_COMMIT
+RUN xcaddy build ${CADDY_VERSION} --with github.com/mholt/caddy-ratelimit@${RATELIMIT_COMMIT} --output /usr/bin/caddy \
+ && /usr/bin/caddy list-modules --versions | grep -E '^http.handlers.rate_limit' \
+ && /usr/bin/caddy version
+
+FROM caddy:2.10.0-alpine@sha256:ae4458638da8e1a91aafffb231c5f8778e964bca650c8a8cb23a7e8ac557aa3c AS caddy
+COPY --from=caddy-build /usr/bin/caddy /usr/bin/caddy
+COPY infra/staging/Caddyfile /etc/caddy/Caddyfile
+
+FROM node:24-bookworm-slim AS web-build
+# A flaky registry connection should be retried, not stall the build.
+ENV NPM_CONFIG_FETCH_RETRIES=6 NPM_CONFIG_FETCH_RETRY_MINTIMEOUT=3000 NPM_CONFIG_FETCH_RETRY_MAXTIMEOUT=60000
+WORKDIR /repo
+COPY package.json package-lock.json tsconfig.base.json ./
+COPY packages/contracts/package.json packages/contracts/
+COPY packages/design-tokens/package.json packages/design-tokens/
+COPY apps/server/package.json apps/server/
+COPY apps/web/package.json apps/web/
+COPY apps/admin/package.json apps/admin/
+RUN npm ci
+COPY packages packages
+COPY apps/web apps/web
+ENV JINGLE_PUBLIC_API_MODE=real
+RUN npm run build -w @jingle/contracts --if-present && npm run build -w @jingle/design-tokens --if-present && npm run build -w @jingle/web
+
+FROM caddy AS edge
+COPY --from=web-build /repo/apps/web/dist /srv/jingle

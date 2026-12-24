@@ -1,0 +1,407 @@
+# Jingle Mingle: STAGING topology (Phases.md task 9.1). Production configuration semantics, synthetic data only.
+#
+# STATUS: defined and statically validated; NOT deployed to any cloud. Running it on a Linux host the owner controls is
+# the staging environment. A run on a developer machine is a local test of the definition, not cloud staging.
+#
+# Layout:
+#   internet -> [Cloudflare, optional] -> caddy (443, 80) -+-> edgeflow -> http-api            (HTTP API only)
+#                                                          +-> realtime-gateway (/ws, WebSocket bypasses EdgeFlow)
+#   workers: never routed, never registered.   postgres, valkey: private network only.
+#   turn (profile `turn`): its own host in a real staging (OD-30); media and TURN never pass through caddy or edgeflow.
+#
+# Only caddy publishes ports. The `backend` network is `internal`: no published port and no route to the internet.
+# Usage (see infra/staging/README.md):  npm run staging:secrets  &&  cp infra/staging/staging.environment.example infra/staging/.env
+#   docker compose -f infra/staging/docker-compose.yml up -d --build --wait
+# Every value without a default below must be set in infra/staging/.env (git-ignored); a missing one stops `compose up`.
+
+name: jingle-staging
+
+x-hardening: &hardening
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ['no-new-privileges:true']
+  networks: [backend]
+
+x-server-env: &server-env
+  APP_ENV: staging
+  LOG_LEVEL: info
+  HTTP_API_HOST: 0.0.0.0
+  HTTP_API_PORT: '3000'
+  REALTIME_GATEWAY_HOST: 0.0.0.0
+  REALTIME_GATEWAY_PORT: '3001'
+  OPS_HOST: 0.0.0.0 # /livez /readyz /metrics: reachable on the private network only
+  HTTP_API_OPS_PORT: '9100'
+  REALTIME_GATEWAY_OPS_PORT: '9101'
+  WORKERS_OPS_PORT: '9102'
+  PUBLIC_ORIGINS: ${JINGLE_PUBLIC_ORIGIN:?set JINGLE_PUBLIC_ORIGIN (https origin of the site) in infra/staging/.env}
+  ADMIN_ORIGINS: ${JINGLE_ADMIN_ORIGIN:?set JINGLE_ADMIN_ORIGIN (https origin on a host separate from the site) in infra/staging/.env}
+  CLIENT_IP_XFF_POSITION: '1'
+  DATABASE_HOST: postgres
+  DATABASE_PORT: '5432'
+  DATABASE_NAME: jingle
+  DATABASE_USER: jingle_app
+  DATABASE_PASSWORD_FILE: /run/secrets/jingle_app_password
+  DATABASE_SSL: require
+  DATABASE_MIGRATION_USER: jingle_owner
+  DATABASE_MIGRATION_PASSWORD_FILE: /run/secrets/jingle_owner_password
+  VALKEY_HOST: valkey
+  VALKEY_PORT: '6379'
+  VALKEY_USERNAME: jingle_app
+  VALKEY_PASSWORD_FILE: /run/secrets/valkey_app_password
+  VALKEY_TLS: 'true'
+  NODE_EXTRA_CA_CERTS: /run/secrets/internal_ca
+  KEYED_HASH_SECRET_FILE: /run/secrets/keyed_hash_secret
+  STUN_URLS: ${JINGLE_STUN_URLS:?set JINGLE_STUN_URLS in infra/staging/.env}
+  TURN_URLS: ${JINGLE_TURN_URLS:?set JINGLE_TURN_URLS (turns:HOST:443?transport=tcp, a host separate from the site) in infra/staging/.env}
+  TURN_SHARED_SECRET_FILE: /run/secrets/turn_shared_secret
+  ICE_RELAY_ONLY: 'true'
+  ADMIN_SECRET_KEY_FILE: /run/secrets/admin_secret_key
+  ADMIN_API_HOST: 0.0.0.0 # the staff API: private network only, never routed by caddy
+  ADMIN_API_PORT: '3010'
+  SESSION_COOKIE_SECURE: 'true'
+  ARIL_LEDGER_PATH: /var/lib/jingle/aril-ledger.jsonl # a file on a volume: synthetic IDs only; the production ledger location is OD-42
+  DEV_ONLINE_COUNT_PLACEHOLDER: 'false'
+
+x-server: &server
+  <<: *hardening
+  image: jingle-staging/server:local
+  build:
+    context: ../..
+    dockerfile: infra/staging/Dockerfile.server
+  environment: *server-env
+  secrets:
+    - jingle_app_password
+    - jingle_owner_password
+    - valkey_app_password
+    - keyed_hash_secret
+    - turn_shared_secret
+    - admin_secret_key
+    - internal_ca
+  tmpfs:
+    - /tmp
+
+services:
+  postgres:
+    # postgres:17.6-alpine, the same digest as the local stack. TLS on; the key is copied so that it is owned by the postgres user.
+    image: postgres@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94
+    restart: unless-stopped
+    networks: [backend]
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_superuser_password
+      POSTGRES_DB: postgres
+    secrets:
+      - postgres_superuser_password
+      - jingle_owner_password
+      - jingle_app_password
+      - edgeflow_db_password
+      - postgres_tls_cert
+      - postgres_tls_key
+    volumes:
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
+      - postgres-data:/var/lib/postgresql/data
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        cp /run/secrets/postgres_tls_key /tmp/server.key && chown postgres:postgres /tmp/server.key && chmod 600 /tmp/server.key &&
+        exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/run/secrets/postgres_tls_cert -c ssl_key_file=/tmp/server.key
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d jingle']
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    security_opt: ['no-new-privileges:true']
+
+  valkey:
+    # valkey/valkey:8.1-alpine, the same digest as the local stack. TLS only (port 0 disables plain TCP), ACL file, no
+    # persistence, noeviction (DBD-43). Valkey is never backed up as durable data (OD-42).
+    image: valkey/valkey@sha256:bed06242130285d540e3ab29a3a4128b72a05aeef0753d89320d5c1bd9a3998f
+    <<: *hardening
+    # The image entrypoint starts as root and drops to the valkey user with setpriv, which needs exactly these two capabilities.
+    cap_add: [SETUID, SETGID]
+    command:
+      - valkey-server
+      - --port
+      - '0'
+      - --tls-port
+      - '6379'
+      - --tls-cert-file
+      - /run/secrets/valkey_tls_cert
+      - --tls-key-file
+      - /run/secrets/valkey_tls_key
+      - --tls-ca-cert-file
+      - /run/secrets/internal_ca
+      - --tls-auth-clients
+      - 'no'
+      - --save
+      - ''
+      - --appendonly
+      - 'no'
+      - --maxmemory
+      - 128mb
+      - --maxmemory-policy
+      - noeviction
+      - --aclfile
+      - /run/secrets/valkey_users_acl
+    secrets:
+      - valkey_tls_cert
+      - valkey_tls_key
+      - internal_ca
+      - valkey_users_acl
+      - valkey_healthcheck_password
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - valkey-cli --tls --cacert /run/secrets/internal_ca --user healthcheck --pass "$$(cat /run/secrets/valkey_healthcheck_password)" --no-auth-warning ping | grep -q PONG
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  edgeflow:
+    # Built from the public EdgeFlow repository at the pinned commit (read-only; EdgeFlow is never modified). Listens on the
+    # private network only. The registry lives in its own database with its own least-privilege user.
+    <<: *hardening
+    build:
+      context: https://github.com/iamankoo/EdgeFlow.git#169b4c885787514b56558f54f8cdfb35b87f1933
+    image: jingle-staging/edgeflow:169b4c8
+    depends_on:
+      postgres:
+        condition: service_healthy
+    secrets:
+      - edgeflow_db_password
+      - edgeflow_admin_token
+    volumes:
+      - ./edgeflow.config.yaml:/etc/jingle-edgeflow/config.yaml:ro
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        EDGEFLOW_DB_PASSWORD="$$(cat /run/secrets/edgeflow_db_password)"
+        EDGEFLOW_ADMIN_TOKEN="$$(cat /run/secrets/edgeflow_admin_token)"
+        exec /usr/local/bin/edgeflow --config /etc/jingle-edgeflow/config.yaml
+    healthcheck:
+      test:
+        [
+          'CMD',
+          '/bin/bash',
+          '-c',
+          'exec 3<>/dev/tcp/127.0.0.1/8080 && printf "GET /health HTTP/1.0\r\n\r\n" >&3 && head -1 <&3 | grep -q " 200 "',
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    # One-shot: applies pending migrations as the schema owner. Services start only after it succeeds. Additive migrations only.
+    <<: *server
+    restart: 'no'
+    command: ['node', 'apps/server/dist/infra/durable/migrate-cli.js']
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  http-api:
+    <<: *server
+    command: ['node', 'apps/server/dist/roles/http-api/main.js']
+    volumes:
+      - aril-ledger:/var/lib/jingle
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      valkey:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:9100/readyz').then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  realtime-gateway:
+    <<: *server
+    command: ['node', 'apps/server/dist/roles/realtime-gateway/main.js']
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      valkey:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:9101/readyz').then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  workers:
+    # Background Workers: not routed, not registered with EdgeFlow.
+    <<: *server
+    command: ['node', 'apps/server/dist/roles/workers/main.js']
+    volumes:
+      - aril-ledger:/var/lib/jingle
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      valkey:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:9102/readyz').then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  register:
+    # One-shot: registers the HTTP API instance (and only it) with EdgeFlow once both are healthy. Re-run after a registry reset.
+    <<: *hardening
+    image: jingle-staging/server:local
+    restart: 'no'
+    command: ['node', 'infra/staging/register-api.mjs']
+    environment:
+      EDGEFLOW_URL: http://edgeflow:8080
+      EDGEFLOW_ADMIN_TOKEN_FILE: /run/secrets/edgeflow_admin_token
+      API_INSTANCE_HOST: http-api
+      API_INSTANCE_PORT: '3000'
+    secrets:
+      - edgeflow_admin_token
+    depends_on:
+      edgeflow:
+        condition: service_healthy
+      http-api:
+        condition: service_healthy
+
+  caddy:
+    # The only service that publishes ports. TLS ends here (EdgeFlow has no TLS). In front of it may sit Cloudflare (OD-41
+    # direction, not provisioned). The certificate and key (for example a Cloudflare Origin CA certificate) are mounted from
+    # ./tls, which is git-ignored.
+    image: jingle-staging/edge:local
+    build:
+      context: ../..
+      dockerfile: infra/staging/Dockerfile.edge
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ['no-new-privileges:true']
+    networks: [public, backend]
+    tmpfs:
+      - /tmp
+    environment:
+      JINGLE_SITE_ADDRESS: ${JINGLE_PUBLIC_ORIGIN:?set JINGLE_PUBLIC_ORIGIN in infra/staging/.env}
+      JINGLE_TRUSTED_PROXIES: ${JINGLE_TRUSTED_PROXIES:-127.0.0.1/32}
+      JINGLE_TLS_CERT: /etc/caddy/tls/origin.pem
+      JINGLE_TLS_KEY: /etc/caddy/tls/origin.key
+    ports:
+      - '${JINGLE_PUBLIC_BIND:-0.0.0.0}:443:443'
+      - '${JINGLE_PUBLIC_BIND:-0.0.0.0}:80:80'
+    volumes:
+      - ./tls:/etc/caddy/tls:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      edgeflow:
+        condition: service_healthy
+      realtime-gateway:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'wget -q --spider --no-check-certificate https://127.0.0.1/ -O /dev/null --header "Host: $${JINGLE_SITE_ADDRESS#https://}" || exit 1',
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  turn:
+    # coturn (AD-11) for relay-only calls (OD-08), TLS on 443 (OD-30). Meant for a SEPARATE host: bring it up there with
+    # `--profile turn`. Needs a certificate for the TURN host name. Shares nothing with the other services. Peers in private
+    # ranges are denied, so the relay cannot reach the private network.
+    profiles: [turn]
+    image: coturn/coturn@sha256:e2bca2f79a4269d7240de5872ab60a9305013ad37296d2acf14f9510874346be
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      TURN_HOST_IP: ${JINGLE_TURN_HOST_IP:-} # required when this profile runs: the entrypoint refuses an empty value
+      TURN_REALM: ${JINGLE_TURN_REALM:-}
+    secrets:
+      - turn_shared_secret
+    volumes:
+      - ./turn-tls:/etc/turn:ro
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        : "$${TURN_HOST_IP:?set JINGLE_TURN_HOST_IP}" "$${TURN_REALM:?set JINGLE_TURN_REALM}" &&
+        exec turnserver -n --log-file=stdout --simple-log --no-cli --fingerprint
+        --tls-listening-port=443 --cert=/etc/turn/fullchain.pem --pkey=/etc/turn/privkey.pem --no-tlsv1 --no-tlsv1_1 --no-udp --no-tcp --no-dtls
+        --listening-ip=$$TURN_HOST_IP --relay-ip=$$TURN_HOST_IP --min-port=49160 --max-port=65535 --realm=$$TURN_REALM
+        --use-auth-secret --static-auth-secret="$$(cat /run/secrets/turn_shared_secret)" --max-allocate-lifetime=600
+        --no-multicast-peers --allowed-peer-ip=$$TURN_HOST_IP
+        --denied-peer-ip=0.0.0.0-0.255.255.255 --denied-peer-ip=10.0.0.0-10.255.255.255 --denied-peer-ip=100.64.0.0-100.127.255.255
+        --denied-peer-ip=127.0.0.0-127.255.255.255 --denied-peer-ip=169.254.0.0-169.254.255.255 --denied-peer-ip=172.16.0.0-172.31.255.255
+        --denied-peer-ip=192.168.0.0-192.168.255.255
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ['no-new-privileges:true']
+
+networks:
+  public: {}
+  backend:
+    internal: true # no published ports and no route to the internet for any service on it
+
+volumes:
+  postgres-data:
+  aril-ledger:
+  caddy-data:
+  caddy-config:
+
+secrets:
+  postgres_superuser_password:
+    file: ./secrets/postgres_superuser_password
+  jingle_owner_password:
+    file: ./secrets/jingle_owner_password
+  jingle_app_password:
+    file: ./secrets/jingle_app_password
+  edgeflow_db_password:
+    file: ./secrets/edgeflow_db_password
+  edgeflow_admin_token:
+    file: ./secrets/edgeflow_admin_token
+  valkey_app_password:
+    file: ./secrets/valkey_app_password
+  valkey_healthcheck_password:
+    file: ./secrets/valkey_healthcheck_password
+  valkey_users_acl:
+    file: ./secrets/valkey-users.acl
+  keyed_hash_secret:
+    file: ./secrets/keyed_hash_secret
+  turn_shared_secret:
+    file: ./secrets/turn_shared_secret
+  admin_secret_key:
+    file: ./secrets/admin_secret_key
+  internal_ca:
+    file: ./secrets/internal-ca.pem
+  postgres_tls_cert:
+    file: ./secrets/postgres-tls.pem
+  postgres_tls_key:
+    file: ./secrets/postgres-tls.key
+  valkey_tls_cert:
+    file: ./secrets/valkey-tls.pem
+  valkey_tls_key:
+    file: ./secrets/valkey-tls.key

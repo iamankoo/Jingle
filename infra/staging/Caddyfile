@@ -1,0 +1,82 @@
+# Jingle Mingle: the STAGING / production entry proxy (OD-35, Phases.md task 9.1). NOT deployed anywhere yet.
+#
+#   /v1/*  -> EdgeFlow (/proxy/api/v1/*) -> HTTP API          (HTTP only)
+#   /ws    -> Realtime Gateway directly, never through EdgeFlow (AD-26)
+#   other  -> the built web app
+#
+# Media, STUN and TURN never pass through here: browsers reach the TURN host themselves (infra/staging, profile `turn`).
+# Needs the rate-limit module: build it with infra/staging/Dockerfile.edge (xcaddy).
+#
+# Client address. In front of this proxy may sit Cloudflare (approved OD-41 direction). Caddy trusts the forwarding headers
+# of the proxies listed in JINGLE_TRUSTED_PROXIES ONLY (for Cloudflare: its published address ranges, which the owner copies
+# from Cloudflare). Every other client's X-Forwarded-For is discarded. The address Caddy determined is then SET (not appended)
+# as X-Forwarded-For toward EdgeFlow, so the HTTP API reads it with CLIENT_IP_XFF_POSITION=1.
+#
+# Per-source limits below are PROVISIONAL launch values (D8); the application has its own layered limits (security.md 3.3).
+{
+	# The admin API is a unix socket inside the container, never a network port: it exists so that `caddy reload` works
+	# (task 9.11 reloads the proxy with open WebSockets). Nothing outside the container can reach it.
+	admin unix//tmp/caddy-admin.sock
+	order rate_limit before basicauth
+	servers {
+		trusted_proxies static {$JINGLE_TRUSTED_PROXIES:127.0.0.1/32}
+		client_ip_headers CF-Connecting-IP
+	}
+}
+
+{$JINGLE_SITE_ADDRESS:https://staging.jingle.invalid} {
+	bind {$JINGLE_BIND_ADDRESS:0.0.0.0}
+	tls {$JINGLE_TLS_CERT:/etc/caddy/tls/origin.pem} {$JINGLE_TLS_KEY:/etc/caddy/tls/origin.key}
+	encode gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(self), microphone=(self), geolocation=()"
+		-Server
+	}
+
+	# EdgeFlow's own paths and the internal ops endpoints are never public (security.md 3.2).
+	@internal path /services /services/* /metrics /metrics/* /health /health/* /echo /echo/* /proxy /proxy/* /api /api/* /livez /livez/* /readyz /readyz/*
+	handle @internal {
+		respond "not found" 404
+	}
+
+	handle /ws {
+		rate_limit {
+			zone websocket_per_source {
+				key {client_ip}
+				events 30
+				window 1m
+			}
+		}
+		reverse_proxy {$JINGLE_GATEWAY_UPSTREAMS:realtime-gateway:3001} {
+			stream_close_delay 5m
+		}
+	}
+
+	handle /v1/* {
+		rate_limit {
+			zone api_per_source {
+				key {client_ip}
+				events 200
+				window 10s
+			}
+		}
+		rewrite * /proxy/api{uri}
+		reverse_proxy {$JINGLE_EDGEFLOW_UPSTREAM:edgeflow:8080} {
+			header_up X-Forwarded-For {client_ip}
+			header_up -Forwarded
+			header_up -X-Real-IP
+			header_up -CF-Connecting-IP
+		}
+	}
+
+	handle {
+		root * {$JINGLE_WEB_ROOT:/srv/jingle}
+		try_files {path} /index.html
+		file_server
+	}
+}

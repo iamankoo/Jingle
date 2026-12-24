@@ -1393,7 +1393,9 @@ Requirement by requirement, with files, tests and exact results: [docs/phase-8-c
 
 ## Phase 9 — Integration, Data Lifecycle, Security and Comprehensive Testing
 
-**Status:** Not Started · **Started:** — · **Completed:** —
+**Status:** In Progress · **Started:** 2026-12-23 · **Completed:** —
+
+- **Milestones:** the baseline audit (requirements cross-check and current-state review, read-only) was completed on 2026-12-23. **Implementation has not started.** No task or acceptance criterion below is complete. The OD-27 provisional targets were approved on 2026-12-23 ([docs/phase-9-od27-decision.md](docs/phase-9-od27-decision.md)).
 
 ### A. Phase overview
 
@@ -1407,8 +1409,10 @@ Requirement by requirement, with files, tests and exact results: [docs/phase-8-c
 - **Previous phases:** 1–8 completed and verified.
 - **Architecture:** all ADs, especially AD-03, AD-12, AD-14, AD-16, AD-17, AD-21.
 - **External:** a staging environment built from the approved technology stack, a TURN service reachable from test networks, a load-generation capability.
-- **Blocking decisions:** OD-20 (retention periods), OD-27 (SLOs, RPO, RTO), OD-42 (backup method, needed for the restore drill). OD-35 was decided at G2 (Caddy); staging must use the production edge.
-- **Related:** OD-28 (ephemeral durability behaviour under failover), OD-38 (EdgeFlow maintenance).
+- **Blocking decisions:** OD-20 (retention periods; decided 2026-12-22), OD-27 (SLOs, RPO, RTO), OD-42 (backup method, needed for the restore drill). OD-35 was decided at G2 (Caddy); staging must use the production edge.
+  - **OD-27 (2026-12-23): partially decided.** Provisional targets are approved (see 9.5 to 9.7 and [docs/phase-9-od27-decision.md](docs/phase-9-od27-decision.md)); **validation is pending**. Availability, time to match and call setup success have **no approved target** and none is inferred.
+  - **OD-42** (backup method and location) stays open and remains a dependency of the disaster-recovery drill (9.7). **OD-41** (hosting provider) stays open.
+- **Related:** OD-28 (ephemeral durability behaviour under failover), OD-38 (EdgeFlow maintenance); both remain open.
 
 ### C. Detailed implementation tasks
 
@@ -1417,6 +1421,11 @@ Requirement by requirement, with files, tests and exact results: [docs/phase-8-c
 - the entry proxy (OD-35) with TLS, the API-path rewrite to EdgeFlow, overwriting of `X-Forwarded-For`, per-source limits, and **blocking of `/services`, `/metrics`, `/health` and `/echo`**;
 - one EdgeFlow instance with the production configuration;
 - the WebSocket path straight to the Realtime Gateway.
+
+- **Follow-up (2026-12-24):** staging CI jobs (entry proxy, full Compose stack on Linux, arm64 build and smoke run) are written but have not run; the entry proxy build is pinned and the module check is part of the build. Nothing is ticked.
+- **Progress (2026-12-23, first batch; not complete, no acceptance item ticked):**
+  - Done in the repository: the staging definition [infra/staging](infra/staging/README.md) (Compose topology, Caddy entry proxy with the rules above, EdgeFlow staging configuration, server and edge images, secrets and internal-TLS tooling); 24 unit tests (`staging-config.test.ts`, in CI); a live entry-proxy check (`npm run staging:verify-edge`, 20 checks passed locally against fake upstreams, not in CI); a running-stack check (`npm run staging:verify-stack`, 18 checks passed locally for PostgreSQL, Valkey, migrations and the three roles, not in CI).
+  - **Not done:** no staging environment exists. Nothing is deployed or provisioned (Cloudflare Free and Oracle Cloud Always Free are the approved preferred direction, OD-41 still open); EdgeFlow, the `register` job and the proxy container were not run in the stack (the EdgeFlow and web-build image builds did not complete on the development machine: network stalls); TURN, arm64 and a Linux host have not been exercised; restricting the admin surface behind a real staff path is gate G-10.
 
 **9.2 Data retention and lifecycle jobs**
 - **What:** retention jobs for every data class in [data-lifecycle.md §3.1](system-design/data-lifecycle.md) per OD-20 (reset tokens only if reset has been enabled under OD-34; expired sessions, resolved requests, reports, moderation records, audit logs, operational logs, analytics); backup ageing consistent with deletion; the deletion reconciliation job.
@@ -1430,12 +1439,19 @@ Requirement by requirement, with files, tests and exact results: [docs/phase-8-c
 
 **9.5 Performance and load testing**
 - **What:** concurrent connections per gateway, matchmaking under target queue sizes with multiple workers, the reservation conflict rate, chat and signaling throughput, notification fan-out, TURN relay throughput, and login throughput, against the OD-27 targets.
+- **Approved OD-27 objectives to validate (2026-12-23, provisional):** API latency p50 ≤ 100 ms, p95 ≤ 250 ms, p99 ≤ 500 ms; realtime delivery latency p95 ≤ 200 ms (server boundary, excluding client internet and WebRTC media); presence propagation ≤ 2 seconds; 1,000 concurrent connected users; 100 requests/second sustained API throughput.
+- **Record for every run:** workload, infrastructure, duration, percentiles, throughput, errors and resource utilization.
+- **Not targets:** availability, time to match and call setup success have no approved objective and none is invented here.
 
 **9.6 Failure, chaos and recovery testing**
 - **What:** every row of the failure-mode catalogue in [observability-and-recovery.md §10.1](system-design/observability-and-recovery.md): instance crashes, ephemeral-store failover with `session.resync`, durable-store failover, bus outage, TURN outage, outbox lag (no email provider exists in the initial release, AD-25); reconciliation jobs repairing drift.
+- **Approved OD-27 objectives to validate (2026-12-23, provisional):** process recovery in 30–60 seconds (measured separately for the HTTP API, the Realtime Gateway and the Background Workers); outbox backlog drained within 5 minutes after the affected services recover.
+- **Record:** actual recovery times, data loss and duplicate side effects.
 
 **9.7 Backup and disaster-recovery drill**
 - **What:** a durable-store point-in-time restore in staging measured against RPO and RTO; restore of configuration and audit log integrity; runbooks validated.
+- **Approved OD-27 objectives to validate (2026-12-23, provisional):** RPO ≤ 15 minutes (maximum acceptable loss of committed durable data); RTO ≤ 4 hours (maximum acceptable time to restore service). Also validate durable-store restoration, configuration restoration, audit-log integrity and the purge reconciliation after a restore.
+- **Blocked** until the backup method and location exist under OD-42. Approving the objectives does not mean any backup or restore capability exists.
 
 **9.8 Cross-device, browser and accessibility testing**
 - **What:** the device and browser matrix for calls, layouts, enhancement tiers and the responsive UI; an accessibility audit.
@@ -1508,8 +1524,8 @@ Staging environment; EdgeFlow integration, load and failure test report; retenti
 
 ### H. Risks and unresolved decisions
 
-- **Blocking:** OD-20, OD-27, OD-42.
-- **Related:** OD-28.
+- **Blocking:** OD-20 (decided 2026-12-22), OD-27 (partially decided 2026-12-23; validation pending), OD-42 (open).
+- **Related:** OD-28 (open), OD-38 (open), OD-41 (open).
 - **Risk:** defects that need architecture changes. Mitigation: policy rule 8 (stop and propose).
 - **Risk:** staging differs from production. Mitigation: the same configuration semantics and infrastructure definitions.
 
@@ -1530,7 +1546,10 @@ Staging environment; EdgeFlow integration, load and failure test report; retenti
 
 - **Previous phases:** 9 completed and verified.
 - **External:** production hosting, the TURN fleet, secrets handling and monitoring, all per the approved `techstack.md`. No email delivery in the initial release (AD-25). The entry proxy (OD-35) and one EdgeFlow instance (AD-26).
-- **Must be resolved before launch:** OD-08 (IP exposure policy), OD-12 (age-assurance safeguards; required by product requirement 3.1 before public launch), OD-21 (the parts still open, including the squatting effects of unverified email), OD-24 (recording wording), OD-26 (jurisdiction, residency, legal reporting obligations), OD-27 (targets), OD-30 (topology and TURN placement, including whether the reduced availability of the initial free-tier deployment is acceptable for launch), OD-34 (account recovery: approve a method or explicitly accept launching without one), OD-38 (who maintains EdgeFlow and applies its security updates), OD-41 (hosting providers verified against the ₹0 target and the stack's needs), OD-42 (backups). The pre-launch privacy and safety set named in [open-decisions.md §9](system-design/open-decisions.md) must be closed.
+- **Must be resolved before launch:** OD-08 (IP exposure policy), OD-12 (age-assurance safeguards; required by product requirement 3.1 before public launch), OD-21 (the parts still open, including the squatting effects of unverified email), OD-24 (recording wording), OD-26 (jurisdiction, residency, legal reporting obligations), OD-27 (partially decided; see the two categories below), OD-30 (topology and TURN placement, including whether the reduced availability of the initial free-tier deployment is acceptable for launch), OD-34 (account recovery: approve a method or explicitly accept launching without one), OD-38 (who maintains EdgeFlow and applies its security updates), OD-41 (hosting providers verified against the ₹0 target and the stack's needs), OD-42 (backups). The pre-launch privacy and safety set named in [open-decisions.md §9](system-design/open-decisions.md) must be closed.
+- **OD-27 is partially decided.** Its 13 provisional objectives approved on 2026-12-23 must be validated during Phase 9 before Phase 10 launch readiness. Service availability, time-to-match and call-setup-success targets remain unspecified; the Product Owner / Founder must explicitly decide these before Phase 10 launch-readiness approval. OD-41 and OD-42 must also be resolved sufficiently to implement and verify production backup and restore capability. Two categories:
+  - **Category 1, approved provisional objectives (awaiting Phase 9 validation):** API latency p50 ≤ 100 ms, p95 ≤ 250 ms, p99 ≤ 500 ms; realtime delivery p95 ≤ 200 ms; presence propagation ≤ 2 seconds; 1,000 concurrent connected users; 100 requests/second sustained; process recovery 30–60 seconds; outbox drainage ≤ 5 minutes; RPO ≤ 15 minutes; RTO ≤ 4 hours; zero open critical and zero open high security findings. Phase 10 must not treat approval alone as successful validation ([docs/phase-9-od27-decision.md](docs/phase-9-od27-decision.md)).
+  - **Category 2, outstanding owner decisions:** service availability, time-to-match and call-setup-success rate have no approved target. **Decision owner: Product Owner / Founder. Decision deadline: before Phase 10 launch-readiness approval.** No value or default threshold is proposed or assumed here.
 
 ### C. Detailed implementation tasks
 
@@ -1622,7 +1641,7 @@ Production environment; deployment pipeline; production secrets and configuratio
 
 ### H. Risks and unresolved decisions
 
-- **Blocking:** OD-08, OD-12, OD-21, OD-24, OD-26, OD-27, OD-30, OD-34, OD-38, OD-41, OD-42.
+- **Blocking:** OD-08, OD-12, OD-21, OD-24, OD-26, OD-27 (13 objectives to validate in Phase 9; availability, time-to-match and call-setup-success to be decided by the Product Owner / Founder before launch-readiness approval), OD-30, OD-34, OD-38, OD-41, OD-42.
 - **Risk:** the single EdgeFlow instance is a single point of failure for HTTP API traffic. Mitigation: restart policy, alerts, runbooks, and the WebSocket path kept independent (AD-26). Host-level availability remains OD-30.
 - **Risk:** TURN costs exceed expectations, especially if OD-08 chooses relay-only. Mitigation: capacity monitoring and the cost model from Phase 9.
 - **Risk:** launch traffic spikes. Mitigation: horizontal scaling and the matchmaking pause control.

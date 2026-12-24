@@ -398,7 +398,29 @@ See [Phases.md](../Phases.md) for the current implementation status.
 #### OD-27 — Availability, latency and recovery targets
 
 - **Question:** What are the service-level objectives (availability, time to match, call setup success), the recovery point objective (RPO) and the recovery time objective (RTO)?
-- **Affects:** [observability-and-recovery.md](observability-and-recovery.md), [deployment-and-scalability.md](deployment-and-scalability.md).
+- **Status (2026-12-23): partially decided. Provisional targets approved by the owner; availability, time to match and call setup success remain unspecified; validation pending.** Full record: [../docs/phase-9-od27-decision.md](../docs/phase-9-od27-decision.md).
+- **Approved by the owner (2026-12-23) as provisional Phase 9 acceptance objectives** (objectives to validate, not measurements and not production guarantees):
+
+  | Metric | Approved target |
+  |---|---|
+  | API latency p50 | ≤ 100 ms |
+  | API latency p95 | ≤ 250 ms |
+  | API latency p99 | ≤ 500 ms |
+  | Realtime delivery latency p95 | ≤ 200 ms |
+  | Presence propagation | ≤ 2 seconds |
+  | Concurrent connected users | 1,000 |
+  | Sustained API throughput | 100 requests/second |
+  | Process recovery | 30–60 seconds |
+  | Outbox backlog drainage after recovery | ≤ 5 minutes |
+  | Recovery Point Objective (RPO) | ≤ 15 minutes |
+  | Recovery Time Objective (RTO) | ≤ 4 hours |
+  | Open critical security findings at acceptance | 0 |
+  | Open high security findings at acceptance | 0 |
+
+- **Measurement and acceptance conditions:** API percentiles are measured under a documented workload. Realtime delivery is measured at the server boundary and excludes client internet and WebRTC media latency. Presence propagation runs from the originating change to visibility for an eligible subscriber. The user and throughput targets need a documented test configuration. Process recovery is measured separately for the HTTP API, the Realtime Gateway and the Background Workers. Outbox drainage is measured after the affected services recover. Security acceptance means zero unresolved critical and high findings. Details: [observability-and-recovery.md §10.3](observability-and-recovery.md).
+- **Unspecified (no number approved, none to be inferred):** service availability, time to match, call setup success rate. **OD-27 is not closed.**
+- **Limits:** approving RPO and RTO as objectives does not mean backups, a restore procedure or disaster-recovery capability exist. **OD-41** (hosting providers) and **OD-42** (backup method and location) stay open; **OD-28** and **OD-38** keep their status. No objective is achieved until test evidence exists (Phase 9, tasks 9.5 to 9.7).
+- **Affects:** [observability-and-recovery.md](observability-and-recovery.md), [deployment-and-scalability.md](deployment-and-scalability.md), [../Phases.md](../Phases.md) (Phase 9).
 
 #### OD-28 — Ephemeral state durability and partitioning
 
@@ -494,6 +516,9 @@ See [Phases.md](../Phases.md) for the current implementation status.
 - **Must be verified for each candidate** [verify]: PostgreSQL persistence and expiry of free databases, connection limits, triggers and foreign keys on generated columns, several roles and a **separate database for the EdgeFlow registry** (unlogged tables are no longer used, DBD-57); Valkey availability, Pub/Sub, persistence settings and limits; WebSocket support and idle timeouts; Docker and C++ (EdgeFlow) support; whether the platform already terminates TLS in front of Caddy; UDP ports for TURN and TURN bandwidth costs; backup features; sleeping or cold starts; data-residency regions (OD-26).
 - **Rule (owner, G2):** do not claim the ₹0 target is guaranteed until compatibility and limits are verified. If an approved component cannot run on the chosen providers, the evidence goes to the owner before the approved direction changes. No new external service is used without owner approval.
 - **Status:** open.
+- **Preferred hosting direction approved by the owner (2026-12-23); not a closure.** Cloudflare Free for the domain, DNS, SSL, proxy and security; Oracle Cloud Always Free as the preferred staging infrastructure, **conditional on successful provisioning and available free capacity**; infrastructure budget ₹0 a month, excluding the domain purchase; no paid service, upgrade, subscription or billable resource without explicit owner approval. **No account was created, no resource was provisioned, and nothing is deployed.**
+- **Still to verify with evidence before OD-41 can close:** whether Oracle Always Free capacity (Ampere A1, arm64) can be provisioned; arm64 compatibility of every image (PostgreSQL, Valkey, EdgeFlow built from source, coturn, Caddy with its rate-limit module, the Node server image); the free limits for bandwidth, storage and the TURN host (port 443 and relay traffic); UDP/TCP ports; backup features (OD-42); data-residency region (OD-26). If an approved component cannot run, the evidence goes to the owner before the direction changes.
+- **Staging definition (Phase 9, task 9.1):** [../infra/staging/README.md](../infra/staging/README.md). A local Compose run of it is a test of the definition, not cloud staging.
 - **Affects:** [deployment-and-scalability.md](deployment-and-scalability.md), [../database-design.md](../database-design.md), [../valkey-design.md](../valkey-design.md), [../techstack.md](../techstack.md).
 
 #### OD-42 — Backup method, storage location and retention under free-tier hosting

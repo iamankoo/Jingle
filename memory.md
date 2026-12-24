@@ -2,9 +2,19 @@
 
 Resume notes for the next working session. Never put secrets here. Updated at the end of every session (see [Phases.md](Phases.md) §5).
 
-**Last updated:** 2026-12-20 (Phases 1–7 closed; Phase 8 started)
+**Last updated:** 2026-12-23 (Phases 1–8 closed; Phase 9 active, baseline audit done, implementation not started)
 
-## Current state (2026-12-20) — authoritative; the sections below are history
+## Current state (2026-12-23) — authoritative; everything below this block is history
+
+- **Phases 1–8 are formally closed** (Phase 8 on 2026-12-23, with exceptions carried forward and unverified: founder bootstrap, real-backend Firefox/WebKit/relay runs on the final code, the 16 manual device checks, the pre-launch gates in [docs/pre-launch-gates.md](docs/pre-launch-gates.md)).
+- **Phase 9 is active.** The baseline audit is completed. **No Phase 9 implementation has started.** Phase 10 is not started. `main` was `23f0f10` at the start of this work.
+- **OD-27 (2026-12-23): provisional targets approved, validation pending**, recorded in [docs/phase-9-od27-decision.md](docs/phase-9-od27-decision.md): API p50 ≤ 100 ms, p95 ≤ 250 ms, p99 ≤ 500 ms; realtime delivery p95 ≤ 200 ms; presence ≤ 2 seconds; 1,000 concurrent users; 100 requests/second; process recovery 30–60 seconds; outbox drainage ≤ 5 minutes; RPO ≤ 15 minutes; RTO ≤ 4 hours; zero open critical and high security findings. These are objectives, not results. **Availability, time to match and call setup success have no approved target.** OD-27 is not closed.
+- **Phase 9.1 (2026-12-23), first batch:** the staging definition is in `infra/staging/` (README has the honest status table). Hosting direction recorded in OD-41: Cloudflare Free plus Oracle Cloud Always Free (preferred, conditional), ₹0, nothing provisioned. Verified locally: entry proxy 20/20 (`npm run staging:verify-edge`), PostgreSQL/Valkey/migrations/three roles 18/18 (`npm run staging:verify-stack`). **Not verified:** EdgeFlow and the `register` job in the stack, the proxy container with the web build (image builds stalled on the network), TURN, arm64, Linux, Oracle, Cloudflare, CI. 9.2 not started; wait for owner review.
+- **Local testing notes:** on Windows `docker compose` cannot build the EdgeFlow git-URL context (use Linux or CI); `docker kill` disables restart policies (make the process exit instead); stop only containers of the `jingle-staging` project (`docker compose -f infra/staging/docker-compose.yml -p jingle-staging down -v`).
+- **Unchanged status:** OD-41 (hosting), OD-42 (backups, ARIL ledger location), OD-28 and OD-38 are open. No backup, staging or restore capability exists.
+- **Next steps (Phase 9 sequence, on the owner's instruction only):** staging edge and its tests (9.1), retention and the missing deletion reconciliation job (9.2), journey suite and Linux browser runs (9.3, 9.8), security assessment (9.4), observability dashboards and alerts (9.9), load, chaos and EdgeFlow tests against the OD-27 targets (9.5, 9.6, 9.11), the restore drill once OD-42 gives a backup method (9.7), documentation reconciliation (9.10).
+
+### Earlier current state (2026-12-20), kept as history; superseded by the block above
 
 - At the start of the Phase 8 task, `main` HEAD was `8f61359`. PR #1 is merged (`4938a66`); CI passed on both commits.
 - Phases 1–7 are formally closed by owner approval. Phases 5–7 carry documented exceptions ([closure audit](docs/closure-audit-phases-5-7.md), section 12).

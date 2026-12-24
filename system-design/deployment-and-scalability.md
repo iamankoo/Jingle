@@ -193,7 +193,7 @@ OD-08, OD-26, OD-27, OD-28, OD-30, OD-31, OD-35 (entry proxy), OD-37 (WebSocket 
 
 ## 14. Implementation Status
 
-**Not implemented.**
+**Not implemented as a deployment.** Phase 9, task 9.1 (2026-12-23) added a reproducible **staging definition** in [../infra/staging/](../infra/staging/README.md): Caddy entry proxy, EdgeFlow, the three runtime roles, PostgreSQL, Valkey and a TURN profile on a private network. Its README states, element by element, what is implemented, locally tested, cloud-provisioned and still unverified. Nothing is provisioned in any cloud (OD-41, OD-42 open), and the two-instance launch shape of section 10 is not met by it.
 
 
 ## Production Valkey ACL requirements (Phases 4 and 5)
