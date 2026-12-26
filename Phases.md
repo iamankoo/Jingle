@@ -1476,6 +1476,7 @@ Requirement by requirement, with files, tests and exact results: [docs/phase-8-c
     - a rolling API deploy with `draining`: zero failed requests;
     - entry-proxy reload with open WebSockets.
   - **Supply chain:** EdgeFlow image digest pinned and scanned; EdgeFlow's test suite passing for the pinned version.
+- **Image scanning (owner decision 2026-12-26):** the server, PostgreSQL, Valkey and EdgeFlow images are scanned for vulnerabilities in CI, as the staging entry proxy image already is (Trivy gate in the staging-edge job, infra/staging/README.md), before production readiness. The web application's npm audit stays a separate dependency check.
 - **Why:** AD-26. EdgeFlow's published benchmarks were measured on a different machine and workload, so they are not Jingle capacity figures.
 
 ### D. Testing and verification

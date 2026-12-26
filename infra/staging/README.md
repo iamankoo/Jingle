@@ -124,3 +124,28 @@ pinned SHA-256; `actions/upload-artifact` is pinned by commit SHA).
   - The database is only as current as upstream; a vulnerability published after the scan is not seen until the next run.
   - The image is scanned on amd64 only. The scan is not scheduled, so an image can age until the next push or pull request.
   - `apk upgrade` makes builds depend on the package repository at build time.
+
+### Dependency review: `go-jose/v3` (CVE-2026-116587), status: exception NOT approved, gate still red
+
+The gate fails on one HIGH finding with no fix available: `github.com/go-jose/go-jose/v3 v3.0.5`, denial of service through crafted RSA
+parameters in a JWK (fixed only in the separate `go-jose/v4` module). Review of 2026-12-26 (evidence, not a decision):
+
+- **How it gets in:** Caddy v2.11.9 → `modules/caddypki` → `smallstep/certificates` and `go.step.sm/crypto/jose` → `go-jose/v3`
+  (`go mod why`). No newer v3 release exists, and v4 is a different import path that those libraries do not use.
+- **Where it can be called:** `govulncheck` in source mode on the same build (Caddy standard modules, the rate-limit module and the
+  two overrides) reports the go-jose findings (GO-2026-6810 to 6813) as reachable. All 7 example traces start at
+  `caddypki/acmeserver.Handler.Provision` (Caddy's built-in ACME server and local CA); the attacker-input paths run through
+  `smallstep/certificates/acme/api` (`parseJWS`, `validateJWS`, `extractJWK`), which only serves requests when an `acme_server`
+  handler exists. The traces were not found through the reverse proxy, TLS, rate-limit or file-server handlers.
+- **The deployed configuration:** `caddy adapt` on [Caddyfile](Caddyfile) gives only the `http` and `tls` apps. The `tls` app only
+  loads the given certificate files: no `pki` app, no ACME issuer, no `internal` issuer, no on-demand TLS, no `acme_server`.
+  Automatic certificate management is skipped (the logs say so). A unit test fails if any of these is added to the Caddyfile.
+- **Can attacker-controlled RSA or JWK input reach it?** In this configuration no listener parses a JWK or JWS: `/ws`, `/v1/*` and
+  the static site do not, and the admin endpoint is a unix socket inside the container. A party who could change the
+  configuration (the admin socket or the file) could enable `acme_server`, but that party already controls the proxy.
+- **Mitigations available:** keep the features above off (enforced by the test); do not publish the admin endpoint; build Caddy from
+  its own `main` without `caddypki` (not attempted: the TLS app may depend on it, and it needs its own verification); wait for
+  a Caddy or `smallstep` release that uses go-jose v4; run `govulncheck` against the built binary in CI as a second opinion.
+- **Limits of this review:** `govulncheck` here ran on source with the same module versions, not on the CI-built binary; its traces
+  are examples from a static call graph; it does not prove that no other path exists, and the library code is still in the binary.
+- **Decision still needed from the owner:** whether to accept a time-limited exception. None is recorded; the gate stays strict.

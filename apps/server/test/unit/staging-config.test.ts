@@ -305,6 +305,17 @@ describe('staging image vulnerability scan (CI job staging-edge)', () => {
     expect(raw('infra/staging/Dockerfile.edge')).toContain('RUN apk upgrade --no-cache');
   });
 
+  it('keeps the Caddy features that reach go-jose v3 (CVE-2026-116587 review) switched off', () => {
+    // go-jose/v3 is compiled into Caddy only through the built-in ACME server and local CA (caddypki). The dependency review
+    // (infra/staging/README.md) rests on the entry proxy never configuring them.
+    const caddy = raw('infra/staging/Caddyfile')
+      .split('\n')
+      .filter((line) => !line.trim().startsWith('#'))
+      .join('\n');
+    expect(caddy).not.toMatch(/\bacme_server\b|\bpki\b|\btls\s+internal\b|\bon_demand_tls\b|\bissuer\b|\bacme_ca\b/);
+    expect(caddy).toContain('admin unix//tmp/caddy-admin.sock');
+  });
+
   it('keeps the vulnerable fixture out of the staging image and out of the Compose build', () => {
     expect(raw('infra/staging/docker-compose.yml')).not.toContain('fixtures');
     expect(raw('infra/staging/Dockerfile.edge')).not.toContain('fixtures');
