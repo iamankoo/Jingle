@@ -96,7 +96,8 @@ jobs:
         run: npm run db:migrate
         env:
           APP_ENV: development
-      - run: npm run test:integration
+      - name: integration tests (retention, reconciliation and the deletion audit run here against real PostgreSQL and Valkey)
+        run: npm run test:integration -- --reporter=default --reporter=junit --outputFile.junit=test-reports/integration-junit.xml
       - name: reset local data and re-apply migrations (dev:reset, task 1.10)
         run: npm run dev:reset
       - name: real-backend browser tests (Phase 3, web through EdgeFlow to the API, PostgreSQL and Valkey)
@@ -121,6 +122,16 @@ jobs:
           kill -INT "$dev_pid" || true
           timeout 40 tail --pid="$dev_pid" -f /dev/null || true
           exit $status
+      - name: keep the integration and journey test reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: integration-and-journey-reports
+          path: |
+            test-reports/
+            apps/web/test-results/
+          if-no-files-found: warn
+          retention-days: 30
       - name: one-command start (npm run dev) serves the API through EdgeFlow, then stops cleanly (task 1.10)
         env:
           APP_ENV: development
