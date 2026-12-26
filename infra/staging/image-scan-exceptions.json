@@ -1,4 +1,12 @@
 {
-  "_comment": "Documented exceptions to the image-scan gate. Each needs id, package, reason, approvedBy (a named owner decision), and expires (ISO date). Empty means nothing is suppressed.",
-  "exceptions": []
+  "_comment": "Documented exceptions to the image-scan gate. Each needs id, package, reason, approvedBy (a named owner decision), and expires (ISO date). An exception only hides one finding in the gate; it is still printed in every report.",
+  "exceptions": [
+    {
+      "id": "CVE-2026-116587",
+      "package": "github.com/go-jose/go-jose/v3",
+      "reason": "No fixed v3 release exists (the fix is only in go-jose/v4, a different module path that Caddy's dependencies cannot use). The code is compiled in through Caddy's caddytls -> caddypki -> smallstep chain and cannot be removed without forking Caddy (infra/staging/README.md, dependency review). govulncheck traces reach it only through the built-in ACME server and local CA (caddypki/acmeserver), which the staging Caddyfile never configures; a unit test fails if acme_server, pki, tls internal, on-demand TLS or an ACME issuer is added. No listener parses a JWK or JWS, and the admin API is a unix socket. Review again when it expires or when Caddy or smallstep move to go-jose v4.",
+      "approvedBy": "Project owner (iamankoo), decision on the PR #9 review of 2026-12-26",
+      "expires": "2027-01-25"
+    }
+  ]
 }

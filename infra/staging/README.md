@@ -125,7 +125,7 @@ pinned SHA-256; `actions/upload-artifact` is pinned by commit SHA).
   - The image is scanned on amd64 only. The scan is not scheduled, so an image can age until the next push or pull request.
   - `apk upgrade` makes builds depend on the package repository at build time.
 
-### Dependency review: `go-jose/v3` (CVE-2026-116587), status: exception NOT approved, gate still red
+### Dependency review: `go-jose/v3` (CVE-2026-116587), status: time-limited exception approved by the owner (2026-12-26), expires 2027-01-25
 
 The gate fails on one HIGH finding with no fix available: `github.com/go-jose/go-jose/v3 v3.0.5`, denial of service through crafted RSA
 parameters in a JWK (fixed only in the separate `go-jose/v4` module). Review of 2026-12-26 (evidence, not a decision):
@@ -146,7 +146,7 @@ parameters in a JWK (fixed only in the separate `go-jose/v4` module). Review of 
 - **Mitigations available:** keep the features above off (enforced by the test); do not publish the admin endpoint; wait for a Caddy or `smallstep` release that uses go-jose v4; run `govulncheck` against the built binary in CI as a second opinion.
 - **Limits of this review:** `govulncheck` here ran on source with the same module versions, not on the CI-built binary; its traces
   are examples from a static call graph; it does not prove that no other path exists, and the library code is still in the binary.
-- **Decision still needed from the owner:** whether to accept a time-limited exception. None is recorded; the gate stays strict.
+- **Decision (2026-12-26):** the owner approved a time-limited exception, recorded in [image-scan-exceptions.json](image-scan-exceptions.json) and printed in every scan report. It expires on **2027-01-25**, after which the gate fails again unless the review is repeated and the exception renewed by the owner. It covers this one finding only; any other CRITICAL or HIGH finding still fails the gate.
 
 **Removing `caddypki` from the build was investigated (2026-12-26) and is not possible without forking Caddy.** A custom `main` that
 imports only `caddyhttp` and `caddytls` (the minimum for HTTPS routing with certificate files) still pulls in `caddypki`:
@@ -154,5 +154,4 @@ imports only `caddyhttp` and `caddytls` (the minimum for HTTPS routing with cert
 on both packages lists `smallstep/certificates` and `go-jose/v3`. xcaddy can only add modules, not remove Caddy's own imports, and
 `go-jose/v3` cannot be replaced by v4 (a different module path). The only ways to make the finding disappear are a maintained patch
 or fork of Caddy that drops those imports (not recommended: it has to be re-verified at every Caddy upgrade) or an upstream change.
-So the finding stays open, the gate stays red, and the owner decision is between a time-limited, documented exception and waiting
-for upstream.
+So the finding stays open as an unfixed upstream issue, and the owner chose the documented, time-limited exception above rather than a fork.
