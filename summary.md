@@ -376,3 +376,8 @@ Codespace `jingle-phase4` is shut down. Local branch `phase5-7-closure-audit`. N
 - **Evidence (local, Windows Docker Desktop, amd64):** unit and web 610 passed, 1 skipped; format, lint, typecheck and boundaries clean; entry proxy 20 of 20 against fake upstreams; stack (PostgreSQL, Valkey, migrations 1 to 16, three roles) 18 of 18. One defect found and fixed: Valkey needs SETUID and SETGID under `cap_drop: ALL`.
 - **Not verified:** EdgeFlow and the `register` job in the stack, the proxy container with the web build, TURN, arm64, Linux, Oracle, Cloudflare, CI. The EdgeFlow and web-build image builds stalled on network downloads and were stopped.
 - **Remaining:** OD-41 (verify the free limits and arm64) and OD-42 (backups) stay open. Phase 9 is In Progress; **9.2 has not started**, Phase 10 has not started. No application code, schema, migration, dependency or EdgeFlow change. Nothing committed or pushed.
+
+## 2026-12-26 — Phase 9, tasks 9.2 and 9.3 (implemented, not closed)
+
+- Added the deletion and lifecycle reconciliation job and lifecycle job metrics to the Workers; 13 new integration tests; real-backend journey specs for J2 (guests), J7 and J10, J11 (purge after an accelerated 30 days) and J13; a J1 to J13 traceability matrix and a per-class retention audit under `docs/testing/`.
+- Operational-log and backup retention are policy only (OD-41, OD-42). Nothing was verified on a real staging environment. No acceptance box was ticked.
