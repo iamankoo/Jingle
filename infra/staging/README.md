@@ -65,18 +65,18 @@ official Caddy project module and is not yet accepted as production-ready (OD-38
 
 | Item | Pin |
 |---|---|
-| Caddy | `v2.10.0` (`ARG CADDY_VERSION` in [Dockerfile.edge](Dockerfile.edge)) |
-| xcaddy | v0.4.4, fixed by the builder image `caddy:2.10.0-builder@sha256:fe8d0d6c�` |
+| Caddy | `v2.11.9` (`ARG CADDY_VERSION` in [Dockerfile.edge](Dockerfile.edge)); raised from v2.10.0 because the image scan found fixable HIGH vulnerabilities in it |
+| xcaddy | v0.4.7, fixed by the builder image `caddy:2.11.9-builder@sha256:409a9e51…` |
 | Rate-limit module | commit `5625512f24f6f59d6f64fb3aafe5eecff0b286db` (`ARG RATELIMIT_COMMIT`; the repository's only tag, v0.1.0, is older than the current code) |
-| Runtime base | `caddy:2.10.0-alpine@sha256:ae445863�` |
+| Runtime base | `caddy:2.11.9-alpine@sha256:003a9780…`, then `apk upgrade` at build time (operating-system fixes newer than the pinned base are included, so the image is not bit-for-bit reproducible) |
+| Go module overrides | `golang.org/x/net v0.64.0`, `github.com/klauspost/compress v1.20.2` (`--replace` in the build; remove when Caddy's own pin reaches them) |
 | Licence | Apache-2.0 (module and Caddy) |
 
 Checks: the image build fails if `http.handlers.rate_limit` is missing from the binary; `npm run staging:verify-edge` checks the
 Caddy version and the module in the built image, then the routes, limits and security behaviour; the unit test checks that every pin is
 present; the CI jobs `staging-edge`, `staging-stack` and `staging-arm64` run them on Linux. Dependency check: the module and the Go
 modules it pulls in are resolved at build time from the Go module proxy; review the resolved list with
-`docker run --rm --entrypoint caddy jingle-staging/caddy:test build-info` and scan it (for example with `govulncheck` against the
-binary) before accepting the module as production-ready. **That scan has not been run yet.**
+`docker run --rm --entrypoint caddy jingle-staging/caddy:test build-info`; the image scan below covers the same list.
 
 Upgrade procedure: (1) read the module's commit log and release notes since the pinned commit; (2) change `RATELIMIT_COMMIT` (and
 `CADDY_VERSION` plus both image digests together if Caddy changes); (3) `npm run staging:build-edge && npm run staging:verify-edge`;
@@ -89,3 +89,69 @@ proxy, `npm run staging:verify-edge`), `staging-stack` (generate synthetic throw
 run the full Compose topology, `npm run staging:verify-stack`) and `staging-arm64` (build the entry proxy and the server image for
 arm64 under QEMU emulation and run a smoke check; it proves buildability and startup, not performance or capacity). They run on
 pull requests and on pushes to `main`. No repository secret is used.
+
+## Image vulnerability scan
+
+CI job `staging-edge` scans the built entry proxy image (`jingle-staging/caddy:test`, the `caddy` target) with
+[Trivy](https://github.com/aquasecurity/trivy) **0.77.0** (Apache-2.0, free; downloaded from its GitHub release and verified against a
+pinned SHA-256; `actions/upload-artifact` is pinned by commit SHA).
+
+- **What is scanned:** the complete image: Alpine operating-system packages and the Go modules embedded in `usr/bin/caddy`
+  (Trivy reads the Go build information, including Caddy itself and the rate-limit module). Coverage is **verified, not assumed**:
+  the gate fails unless the scan listed OS packages, the `usr/bin/caddy` binary, `github.com/caddyserver/caddy/v2` at the pinned
+  version and `github.com/mholt/caddy-ratelimit`.
+- **Database:** downloaded fresh in every run (`trivy image --download-db-only`, up to 3 attempts); if it cannot be retrieved the job
+  fails with "the image was NOT scanned". The gate also fails when the database is older than 3 days. The scans then use
+  `--skip-db-update`, so every scan in the job uses the database whose timestamp is recorded in `scan/db-metadata.json`.
+- **Gate:** `tools/check-image-scan.mjs` fails on any unresolved CRITICAL or HIGH finding, fixable or not. The report counts
+  fixable and unfixed findings separately for every severity. Nothing is suppressed except by an entry in
+  [image-scan-exceptions.json](image-scan-exceptions.json), which needs the identifier, the package, a reason, a named owner approval
+  and an expiry date; every exception is printed in the report.
+- **Test fixture:** `tools/fixtures/vulnerable-go` builds a tiny image whose Go binary embeds a deliberately old
+  `golang.org/x/crypto`. CI scans it and requires CRITICAL or HIGH findings in that module, which proves the scanner detects
+  embedded Go module vulnerabilities. The fixture is never part of the staging image or the Compose build.
+- **Artifact:** `staging-edge-image-scan` (90 days): `caddy-image.json` (machine-readable), `caddy-image.txt` (table), `summary.md`,
+  `fixture.json`, `db-metadata.json`, `image-id.txt`, `trivy-version.txt`. The summary is also shown in the job summary.
+- **Upgrade procedure:** (1) pick the new Trivy release and copy the SHA-256 of `trivy_<version>_Linux-64bit.tar.gz` from its
+  `checksums.txt`; (2) change the version, URL and checksum in `ci.yml`, and the `--expect-package` pins if Caddy changed; (3) run the
+  job; (4) review new findings before touching exceptions.
+- **Known limitations:**
+  - It detects *known* vulnerabilities in package metadata (CVE and GHSA databases); it does not prove reachability and finds no
+    unknown flaws. Findings in code that Caddy never calls still count.
+  - Only the `caddy` target is scanned. The full `edge` image adds only static web files (`/srv/jingle`); the web build's npm
+    dependencies are covered by `npm audit` in the `quality` job, not by this scan. The server image and the data-store images
+    (PostgreSQL, Valkey, EdgeFlow) are **not** scanned yet.
+  - The database is only as current as upstream; a vulnerability published after the scan is not seen until the next run.
+  - The image is scanned on amd64 only. The scan is not scheduled, so an image can age until the next push or pull request.
+  - `apk upgrade` makes builds depend on the package repository at build time.
+
+### Dependency review: `go-jose/v3` (CVE-2026-116587), status: time-limited exception approved by the owner (2026-12-26), expires 2027-01-25
+
+The gate fails on one HIGH finding with no fix available: `github.com/go-jose/go-jose/v3 v3.0.5`, denial of service through crafted RSA
+parameters in a JWK (fixed only in the separate `go-jose/v4` module). Review of 2026-12-26 (evidence, not a decision):
+
+- **How it gets in:** Caddy v2.11.9 → `modules/caddypki` → `smallstep/certificates` and `go.step.sm/crypto/jose` → `go-jose/v3`
+  (`go mod why`). No newer v3 release exists, and v4 is a different import path that those libraries do not use.
+- **Where it can be called:** `govulncheck` in source mode on the same build (Caddy standard modules, the rate-limit module and the
+  two overrides) reports the go-jose findings (GO-2026-6810 to 6813) as reachable. All 7 example traces start at
+  `caddypki/acmeserver.Handler.Provision` (Caddy's built-in ACME server and local CA); the attacker-input paths run through
+  `smallstep/certificates/acme/api` (`parseJWS`, `validateJWS`, `extractJWK`), which only serves requests when an `acme_server`
+  handler exists. The traces were not found through the reverse proxy, TLS, rate-limit or file-server handlers.
+- **The deployed configuration:** `caddy adapt` on [Caddyfile](Caddyfile) gives only the `http` and `tls` apps. The `tls` app only
+  loads the given certificate files: no `pki` app, no ACME issuer, no `internal` issuer, no on-demand TLS, no `acme_server`.
+  Automatic certificate management is skipped (the logs say so). A unit test fails if any of these is added to the Caddyfile.
+- **Can attacker-controlled RSA or JWK input reach it?** In this configuration no listener parses a JWK or JWS: `/ws`, `/v1/*` and
+  the static site do not, and the admin endpoint is a unix socket inside the container. A party who could change the
+  configuration (the admin socket or the file) could enable `acme_server`, but that party already controls the proxy.
+- **Mitigations available:** keep the features above off (enforced by the test); do not publish the admin endpoint; wait for a Caddy or `smallstep` release that uses go-jose v4; run `govulncheck` against the built binary in CI as a second opinion.
+- **Limits of this review:** `govulncheck` here ran on source with the same module versions, not on the CI-built binary; its traces
+  are examples from a static call graph; it does not prove that no other path exists, and the library code is still in the binary.
+- **Decision (2026-12-26):** the owner approved a time-limited exception, recorded in [image-scan-exceptions.json](image-scan-exceptions.json) and printed in every scan report. It expires on **2027-01-25**, after which the gate fails again unless the review is repeated and the exception renewed by the owner. It covers this one finding only; any other CRITICAL or HIGH finding still fails the gate.
+
+**Removing `caddypki` from the build was investigated (2026-12-26) and is not possible without forking Caddy.** A custom `main` that
+imports only `caddyhttp` and `caddytls` (the minimum for HTTPS routing with certificate files) still pulls in `caddypki`:
+`go mod why` shows `caddytls` imports it directly (`internalissuer.go`, `capools.go`) and `caddyhttp` imports `caddytls`; `go list -deps`
+on both packages lists `smallstep/certificates` and `go-jose/v3`. xcaddy can only add modules, not remove Caddy's own imports, and
+`go-jose/v3` cannot be replaced by v4 (a different module path). The only ways to make the finding disappear are a maintained patch
+or fork of Caddy that drops those imports (not recommended: it has to be re-verified at every Caddy upgrade) or an upstream change.
+So the finding stays open as an unfixed upstream issue, and the owner chose the documented, time-limited exception above rather than a fork.

@@ -158,6 +158,53 @@ jobs:
         run: npm run staging:build-edge
       - name: verify the entry proxy against fake upstreams
         run: npm run staging:verify-edge
+      # Image vulnerability scan (Trivy, Apache-2.0, free). The whole image is scanned: operating-system packages and the Go modules
+      # embedded in the Caddy binary (including the rate-limit module). The database is downloaded fresh and the job fails if that
+      # does not work; unresolved CRITICAL or HIGH findings fail the job. See infra/staging/README.md, "Image vulnerability scan".
+      - name: install Trivy 0.77.0 (checksum verified)
+        run: |
+          curl -sSfL -o trivy.tar.gz https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz
+          echo "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  trivy.tar.gz" | sha256sum -c -
+          mkdir -p "$HOME/bin" && tar -xzf trivy.tar.gz -C "$HOME/bin" trivy && echo "$HOME/bin" >> "$GITHUB_PATH"
+      - name: download a fresh vulnerability database (fails if it cannot be retrieved)
+        run: |
+          ok=0
+          for i in 1 2 3; do
+            if trivy image --download-db-only --quiet; then ok=1; break; fi
+            echo "database download failed (attempt $i)"; sleep 15
+          done
+          [ "$ok" = 1 ] || { echo "::error::the vulnerability database could not be retrieved; the image was NOT scanned"; exit 1; }
+          cat "$HOME/.cache/trivy/db/metadata.json"
+      - name: scan the staging entry proxy image
+        run: |
+          mkdir -p scan
+          echo "Image id scanned: $(docker image inspect jingle-staging/caddy:test --format '{{.Id}}')" | tee scan/image-id.txt
+          trivy --version | tee scan/trivy-version.txt
+          cp "$HOME/.cache/trivy/db/metadata.json" scan/db-metadata.json
+          trivy image --skip-db-update --scanners vuln --list-all-pkgs --format json --output scan/caddy-image.json jingle-staging/caddy:test
+          trivy convert --format table --output scan/caddy-image.txt scan/caddy-image.json
+      - name: scan a deliberately vulnerable test fixture (proves the scanner detects embedded Go module vulnerabilities)
+        run: |
+          docker build -t jingle-fixture/vulnerable:test tools/fixtures/vulnerable-go
+          trivy image --skip-db-update --scanners vuln --list-all-pkgs --format json --output scan/fixture.json jingle-fixture/vulnerable:test
+          node tools/check-image-scan.mjs scan/fixture.json --db scan/db-metadata.json --expect-go-binary usr/local/bin/fixture --fixture-expect golang.org/x/crypto
+      - name: gate - coverage, database age, and unresolved CRITICAL or HIGH findings
+        run: |
+          set -o pipefail
+          node tools/check-image-scan.mjs scan/caddy-image.json --db scan/db-metadata.json --summary scan/summary.md \
+            --expect-os --expect-go-binary usr/bin/caddy \
+            --expect-package github.com/caddyserver/caddy/v2@v2.11.9 --expect-package github.com/mholt/caddy-ratelimit@v0.1.1 \
+            || status=$?
+          cat scan/summary.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+          exit "${status:-0}"
+      - name: keep the machine-readable scan report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: staging-edge-image-scan
+          path: scan/
+          if-no-files-found: warn
+          retention-days: 90
 
   staging-stack:
     name: staging stack (build all images, run the full Compose topology, verify)
@@ -232,7 +279,7 @@ jobs:
       - name: the arm64 entry proxy runs, has the pinned version and the rate-limit module
         run: |
           docker run --rm --platform linux/arm64 --entrypoint caddy jingle-staging/caddy:arm64 version | tee caddy-version.txt
-          grep -q '^v2\.10\.0' caddy-version.txt
+          grep -q '^v2\.11\.9' caddy-version.txt
           docker run --rm --platform linux/arm64 --entrypoint caddy jingle-staging/caddy:arm64 list-modules --versions | grep '^http.handlers.rate_limit'
           docker run --rm --platform linux/arm64 --entrypoint uname jingle-staging/caddy:arm64 -m | grep -q aarch64
       - name: build the server image for arm64 (all three roles) and check that Node starts
