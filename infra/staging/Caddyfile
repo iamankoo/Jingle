@@ -80,3 +80,10 @@
 		file_server
 	}
 }
+
+# Container health check only: loopback inside the container, plain HTTP, no route to any upstream, never published.
+http://127.0.0.1:8081 {
+	bind 127.0.0.1
+	respond /healthz "ok" 200
+	respond 404
+}
