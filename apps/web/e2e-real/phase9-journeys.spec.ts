@@ -219,7 +219,8 @@ test('J13: closing a tab ends the call for the partner; logout empties Recent Us
   await expect(b.getByText(`${nameA} left the call`)).toBeVisible({ timeout: 40_000 });
   await b.getByRole('button', { name: 'Home' }).click();
   await b.getByRole('link', { name: 'Recent', exact: true }).click();
-  await expect(b.getByText(nameA, { exact: true })).toBeVisible();
+  // The 'left the call' screen can appear before the server's `call.ended` carries the Recent Users entry: wait for the entry.
+  await expect(b.getByText(nameA, { exact: true })).toBeVisible({ timeout: 30_000 });
   await b.getByRole('button', { name: `Save ${nameA}` }).click();
   await expect(b.getByText(`${nameA} was saved.`)).toBeVisible({ timeout: 10_000 });
 
