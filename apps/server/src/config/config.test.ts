@@ -218,3 +218,11 @@ describe('launch call policy (OD-08, OD-30)', () => {
     expect(problems).toEqual([expect.stringMatching(/^TURN_URLS/)]);
   });
 });
+
+describe('OD-20 retention periods (Phase 9.2)', () => {
+  it('ships the approved defaults for the periods that are configuration: sessions 30 days, outbox 7 days', () => {
+    const config = loadConfig(devEnv(), { readFile });
+    expect(config.SESSION_RETENTION_S).toBe(30 * 86_400);
+    expect(config.OUTBOX_RETENTION_S).toBe(7 * 86_400);
+  });
+});

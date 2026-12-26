@@ -155,6 +155,11 @@ export function createSocialService(deps: SocialDeps) {
       }
     },
 
+    /** Drops a user's cached block set (it is rebuilt from PostgreSQL on the next read). Used by the lifecycle reconciliation. */
+    async evictBlockCache(userId: number): Promise<void> {
+      await deps.ephemeral.del(blockSetKey(userId));
+    },
+
     // ------------------------------------------------------------------ outbox consumers (task 4.8)
 
     /** Repairs the cached block sets from the committed events, then removes a purged user's cache entry. */

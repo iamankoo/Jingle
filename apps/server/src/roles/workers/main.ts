@@ -31,6 +31,8 @@ import { closeServer, Readiness, runRole, startOpsServer } from '../runtime.js';
 import { tunablesOf } from '../tunables.js';
 import { releaseGoneUsers } from './gone-users.js';
 import { createRebuildGuard } from './rebuild-guard.js';
+import { runInstrumented } from './job-runner.js';
+import { reconcileLifecycle } from './lifecycle-reconciler.js';
 
 const ARIL_CHECK_INTERVAL_MS = 5_000;
 const EPOCH_CHECK_INTERVAL_MS = 10_000;
@@ -54,6 +56,10 @@ const RELAX_INTERVAL_MS = 2_000;
 const MATCH_SWEEP_INTERVAL_MS = 5_000;
 const REQUEST_EXPIRY_INTERVAL_MS = 10_000;
 const QUEUE_RECONCILE_INTERVAL_MS = 30_000;
+/** Deletion and lifecycle reconciliation (Phase 9.2): repairs cache and live-state drift of non-active accounts. */
+const LIFECYCLE_RECONCILE_INTERVAL_MS = 300_000;
+const LIFECYCLE_RECONCILE_BATCH = 100;
+const LIFECYCLE_RECONCILE_MAX_BATCHES = 10;
 
 function every(intervalMs: number, task: () => Promise<void>): { stop(): Promise<void> } {
   let running = true;
@@ -150,33 +156,29 @@ await runRole('workers', async (deps) => {
     }
   });
 
+  const jobDeps = { logger, metrics };
   const guests = every(GUEST_SWEEP_INTERVAL_MS, async () => {
-    try {
+    await runInstrumented('guest_expiry', jobDeps, async () => {
       const result = await identity.sweepGuests();
-      if (result.retired > 0) logger.info({ retired: result.retired }, 'expired guest identities retired');
-    } catch (error) {
-      logger.error({ error: errorClass(error) }, 'guest expiry sweep failed');
-    }
+      return { items: { guests_retired: result.retired } };
+    });
   });
   const endedSessions = every(SESSION_SWEEP_INTERVAL_MS, async () => {
-    try {
-      await identity.sweepSessions();
-    } catch (error) {
-      logger.error({ error: errorClass(error) }, 'ended-session cleanup failed');
-    }
+    await runInstrumented('session_cleanup', jobDeps, async () => {
+      const result = await identity.sweepSessions();
+      return { items: { sessions_deleted: typeof result === 'number' ? result : 0 } };
+    });
   });
 
   // Delivered and dead outbox events hold internal user ids, including of accounts purged since: they are kept only briefly.
   const outboxRetention = every(SESSION_SWEEP_INTERVAL_MS, async () => {
-    try {
+    await runInstrumented('outbox_retention', jobDeps, async () => {
       const deleted = await dispatcher.purgeDispatched(config.OUTBOX_RETENTION_S);
-      if (deleted > 0) logger.info({ deleted }, 'delivered outbox events deleted');
       const dead = await dispatcher.purgeDead(config.OUTBOX_RETENTION_S);
       // Their effects never happened: say how many of which type, and nothing about whom.
       if (Object.keys(dead).length > 0) logger.warn({ deleted: dead }, 'expired dead outbox events deleted');
-    } catch (error) {
-      logger.error({ error: errorClass(error) }, 'outbox retention failed');
-    }
+      return { items: { delivered: deleted, dead: Object.values(dead).reduce((a, b) => a + b, 0) } };
+    });
   });
 
   // Retention (OD-20). Each step deletes only what the schedule allows, in bounded batches, and logs counts only.
@@ -190,17 +192,17 @@ await runRole('workers', async (deps) => {
       ['metrics', () => services.aggregateMetrics.purgeExpired(RETENTION_BATCH)],
     ];
     for (const [name, step] of steps) {
-      try {
+      await runInstrumented(`retention_${name}`, jobDeps, async () => {
         let deleted = 0;
+        let last = 0;
         for (let i = 0; i < RETENTION_MAX_BATCHES; i += 1) {
-          const n = await step();
-          deleted += n;
-          if (n < 1) break;
+          last = await step();
+          deleted += last;
+          if (last < 1) break;
         }
-        if (deleted > 0) logger.info({ deleted, kind: name }, 'expired records deleted by the retention schedule');
-      } catch (error) {
-        logger.error({ error: errorClass(error), kind: name }, 'retention step failed');
-      }
+        // A full last batch means more may be due: it is picked up by the next run (bounded work per run).
+        return { items: { deleted }, backlog: last >= RETENTION_BATCH ? 1 : 0 };
+      });
     }
   });
 
@@ -217,12 +219,25 @@ await runRole('workers', async (deps) => {
 
   // The purge job (task 4.6): idempotent and resumable; each account is its own transaction.
   const purge = every(PURGE_SWEEP_INTERVAL_MS, async () => {
-    try {
+    await runInstrumented('account_purge', jobDeps, async () => {
       const purged = await identity.purgeDueAccounts(PURGE_BATCH, services.lifecycleHooks);
-      if (purged.length > 0) logger.info({ purged: purged.length }, 'accounts purged after the recovery period');
-    } catch (error) {
-      logger.error({ error: errorClass(error) }, 'account purge sweep failed');
-    }
+      return { items: { accounts_purged: purged.length }, backlog: purged.length >= PURGE_BATCH ? 1 : 0 };
+    });
+  });
+
+  // Deletion and lifecycle reconciliation (Phase 9.2): repairs what the deletion events, sweeps and TTLs left behind.
+  let reconcileAfter = 0; // where the previous bounded run stopped, so a large backlog is worked through over several runs
+  const lifecycleReconcile = every(LIFECYCLE_RECONCILE_INTERVAL_MS, async () => {
+    await runInstrumented('lifecycle_reconcile', jobDeps, async () => {
+      const result = await reconcileLifecycle(services, durable, {
+        batch: LIFECYCLE_RECONCILE_BATCH,
+        maxBatches: LIFECYCLE_RECONCILE_MAX_BATCHES,
+        after: reconcileAfter,
+      });
+      reconcileAfter = result.nextCursor;
+      if (result.failures > 0) throw new Error('some accounts could not be reconciled'); // counted as an error run; repeated next time
+      return { items: result.items ?? {}, backlog: result.backlog ?? 0 };
+    });
   });
 
   // The Counter Aggregator (task 5.5): distinct identities with a live lease, cached and broadcast to every gateway.
@@ -328,6 +343,7 @@ await runRole('workers', async (deps) => {
         endedSessions.stop(),
         outboxRetention.stop(),
         purge.stop(),
+        lifecycleReconcile.stop(),
         retention.stop(),
         metricsRollup.stop(),
         counter.stop(),

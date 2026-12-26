@@ -43,6 +43,12 @@ export interface Metrics {
   readonly enhancementTiers: Counter<'tier'>;
   readonly chatMessages: Counter<'outcome'>;
   readonly requestOutcomes: Counter<'outcome'>;
+  /** Lifecycle and retention jobs (Phase 9.2): counts and times only, never a row or an identifier. */
+  readonly lifecycleRuns: Counter<'job' | 'result'>;
+  readonly lifecycleDuration: Histogram<'job'>;
+  readonly lifecycleItems: Counter<'job' | 'kind'>;
+  readonly lifecycleLastSuccess: Gauge<'job'>;
+  readonly lifecycleBacklog: Gauge<'job'>;
 }
 
 export function createMetrics(role: string): Metrics {
@@ -224,6 +230,37 @@ export function createMetrics(role: string): Metrics {
       name: 'jingle_connection_request_outcomes_total',
       help: 'Connection request outcomes',
       labelNames: ['outcome'],
+      registers: [registry],
+    }),
+    lifecycleRuns: new Counter({
+      name: 'jingle_lifecycle_job_runs_total',
+      help: 'Runs of retention, purge and reconciliation jobs, by job and result (ok or error)',
+      labelNames: ['job', 'result'],
+      registers: [registry],
+    }),
+    lifecycleDuration: new Histogram({
+      name: 'jingle_lifecycle_job_duration_seconds',
+      help: 'Duration of a retention, purge or reconciliation run',
+      labelNames: ['job'],
+      buckets: [0.01, 0.05, 0.25, 1, 5, 15, 60, 300],
+      registers: [registry],
+    }),
+    lifecycleItems: new Counter({
+      name: 'jingle_lifecycle_job_items_total',
+      help: 'Records deleted or repaired by a job, by job and kind; counts only',
+      labelNames: ['job', 'kind'],
+      registers: [registry],
+    }),
+    lifecycleLastSuccess: new Gauge({
+      name: 'jingle_lifecycle_job_last_success_timestamp_seconds',
+      help: 'Unix time of the last successful run of a job (alert when it stops advancing)',
+      labelNames: ['job'],
+      registers: [registry],
+    }),
+    lifecycleBacklog: new Gauge({
+      name: 'jingle_lifecycle_job_backlog',
+      help: 'Candidates a job could not reach in its last run (bounded batches)',
+      labelNames: ['job'],
       registers: [registry],
     }),
     notificationsDelivered: new Counter({
