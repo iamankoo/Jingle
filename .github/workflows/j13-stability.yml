@@ -1,0 +1,74 @@
+# Phase 9.4/9.5 carry-forward: repeated-run stability of the J13 journey (tab exit and logout), which failed once for timing in
+# the 9.3 work. Every repetition is an independent test with its own browser contexts and its own synthetic users. Runs on
+# demand and on a pull request that changes this file; kept apart from the fast CI checks.
+name: j13-stability
+
+on:
+  workflow_dispatch:
+    inputs:
+      repeat:
+        description: 'repetitions of the J13 scenario'
+        default: '30'
+  pull_request:
+    paths:
+      - '.github/workflows/j13-stability.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  repeat:
+    name: J13 repeated-run stability (real backend)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      APP_ENV: test
+      REPEAT: ${{ github.event.inputs.repeat || '30' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build --workspace @jingle/contracts
+      - name: start PostgreSQL, Valkey and EdgeFlow
+        run: npm run dev:deps
+      - name: apply migrations and reset local data
+        run: npm run dev:reset
+        env:
+          APP_ENV: development
+      - name: run the J13 scenario repeatedly against the real backend
+        env:
+          APP_ENV: development
+          PUBLIC_ORIGINS: http://127.0.0.1:4173
+          LIMIT_REGISTER_PER_SOURCE_HOUR: '5000'
+          LIMIT_GUEST_PER_SOURCE_HOUR: '5000'
+          LIMIT_AGE_PER_SOURCE_10MIN: '5000'
+        run: |
+          npx playwright install --with-deps chromium
+          npm run dev > dev-real.log 2>&1 &
+          dev_pid=$!
+          ok=0
+          for i in $(seq 1 120); do
+            if curl -fsS http://127.0.0.1:8080/proxy/api/v1/session 2>/dev/null | grep -q ageConfirmed; then ok=1; break; fi
+            sleep 2
+          done
+          if [ "$ok" != 1 ]; then echo "API never became reachable through EdgeFlow"; tail -n 80 dev-real.log; kill -TERM "$dev_pid" || true; exit 1; fi
+          status=0
+          mkdir -p test-reports
+          (cd apps/web && PLAYWRIGHT_JUNIT_OUTPUT_NAME=../../test-reports/j13-junit.xml npx playwright test -c playwright.real.config.ts e2e-real/phase9-journeys.spec.ts -g "J13" --repeat-each="$REPEAT" --reporter=list,junit) > test-reports/j13-repeat.log 2>&1 || status=$?
+          cat test-reports/j13-repeat.log | tail -n 60
+          kill -INT "$dev_pid" || true
+          timeout 40 tail --pid="$dev_pid" -f /dev/null || true
+          exit $status
+      - name: keep the repetition log and traces
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: j13-stability
+          path: |
+            test-reports/
+            apps/web/test-results/
+          if-no-files-found: warn
+          retention-days: 30

@@ -1,0 +1,8 @@
+# coturn for the staging TURN profile (Phase 9.4): the official Alpine image pinned by digest, with the operating-system packages
+# upgraded at build time so that the image scan has no fixable CRITICAL or HIGH finding. The previous pin (4.6.3 on Alpine 3.21)
+# carried 8 CRITICAL and 137 HIGH findings. The TURN profile has NOT been run in this stack (it needs a separate host with a
+# public address, OD-41): re-test the relay configuration before relying on this image.
+FROM coturn/coturn@sha256:974824bdefa8759b7aa4508daf5066fdd9f5411e925055b6132fb2904aecca01
+USER root
+RUN apk upgrade --no-cache
+USER nobody:nogroup

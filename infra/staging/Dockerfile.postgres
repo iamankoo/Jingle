@@ -1,0 +1,16 @@
+# PostgreSQL for the staging stack (Phase 9.4). The official image, pinned by digest, with two changes that remove every CRITICAL
+# and HIGH finding of the image scan:
+#   1. `apk upgrade` brings the operating-system packages (busybox) to their fixed versions;
+#   2. the `gosu` helper that the entrypoint uses to drop privileges is rebuilt from its pinned upstream release (tag 1.20) with a
+#      current Go toolchain, because the binary shipped in the image embeds an old Go standard library with HIGH findings.
+# PostgreSQL itself is unchanged (17.x). Re-scan whenever a digest is refreshed.
+FROM golang:alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS gosu
+RUN apk add --no-cache git \
+    && git clone --depth 1 --branch 1.20 https://github.com/tianon/gosu /src \
+    && cd /src && CGO_ENABLED=0 go build -trimpath -ldflags '-s -w' -o /gosu . \
+    && /gosu --version
+
+FROM postgres@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+RUN apk upgrade --no-cache
+COPY --from=gosu /gosu /usr/local/bin/gosu
+RUN gosu nobody true

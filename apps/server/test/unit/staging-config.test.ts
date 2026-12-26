@@ -209,9 +209,20 @@ describe('staging Compose topology (infra/staging/docker-compose.yml)', () => {
   });
 
   it('pins the data-store images by digest and EdgeFlow to its public commit', () => {
-    expect(compose).toMatch(/image: postgres@sha256:[0-9a-f]{64}/);
     expect(compose).toMatch(/image: valkey\/valkey@sha256:[0-9a-f]{64}/);
-    expect(compose).toMatch(/image: coturn\/coturn@sha256:[0-9a-f]{64}/);
+    // PostgreSQL and coturn are built from the official images, pinned by digest, with their packages upgraded (Phase 9.4).
+    expect(compose).toContain('dockerfile: Dockerfile.postgres');
+    expect(compose).toContain('dockerfile: Dockerfile.turn');
+    expect(raw('infra/staging/Dockerfile.postgres')).toMatch(/^FROM postgres@sha256:[0-9a-f]{64}$/m);
+    expect(raw('infra/staging/Dockerfile.postgres')).toContain('apk upgrade');
+    expect(raw('infra/staging/Dockerfile.turn')).toMatch(/^FROM coturn\/coturn@sha256:[0-9a-f]{64}$/m);
+    expect(raw('infra/staging/Dockerfile.turn')).toContain('apk upgrade');
+    expect(raw('infra/staging/Dockerfile.turn')).toMatch(/^USER nobody:nogroup$/m);
+    // The server runtime is digest-pinned, upgraded, and ships no package manager (npm is not used at run time).
+    const server = raw('infra/staging/Dockerfile.server');
+    expect(server).toMatch(/^FROM node:24-alpine@sha256:[0-9a-f]{64} AS runtime$/m);
+    expect(server).toContain('apk upgrade');
+    expect(server).toContain('rm -rf /usr/local/lib/node_modules/npm');
     expect(compose).toContain('EdgeFlow.git#169b4c885787514b56558f54f8cdfb35b87f1933');
   });
 });

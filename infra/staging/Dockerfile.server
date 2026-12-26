@@ -2,7 +2,10 @@
 #   node apps/server/dist/roles/http-api/main.js | realtime-gateway/main.js | workers/main.js
 # Build context: the repository root (see .dockerignore). Multi-architecture (linux/amd64 and linux/arm64): the base image
 # is multi-arch and argon2 ships prebuilt binaries for both glibc targets (Oracle Always Free Ampere A1 is arm64, UNVERIFIED).
-# The base image tag is not yet pinned by digest: pin it when the image is published (OD-38 supply-chain rule).
+# Phase 9.4: the runtime stage is Alpine (musl; argon2 ships a musl prebuild for both architectures), pinned by digest, upgraded at build
+# time, and carries no npm, corepack or yarn: they are not used at run time and their bundled packages (tar, promzard) were the
+# source of the HIGH findings in the Debian-based image. The Debian base also carried unfixed CRITICAL and HIGH operating-system
+# findings that no upgrade could remove. The build stage is not shipped.
 FROM node:24-bookworm-slim AS build
 # A flaky registry connection should be retried, not fail the build.
 ENV NPM_CONFIG_FETCH_RETRIES=6 NPM_CONFIG_FETCH_RETRY_MINTIMEOUT=3000 NPM_CONFIG_FETCH_RETRY_MAXTIMEOUT=60000
@@ -18,7 +21,8 @@ COPY packages/contracts packages/contracts
 COPY apps/server apps/server
 RUN npm run build -w @jingle/contracts && npm run build -w @jingle/server
 
-FROM node:24-bookworm-slim AS runtime
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS runtime
+RUN apk upgrade --no-cache
 ENV NODE_ENV=production NPM_CONFIG_FETCH_RETRIES=6 NPM_CONFIG_FETCH_RETRY_MINTIMEOUT=3000 NPM_CONFIG_FETCH_RETRY_MAXTIMEOUT=60000
 WORKDIR /app
 COPY package.json package-lock.json ./
@@ -27,7 +31,9 @@ COPY packages/design-tokens/package.json packages/design-tokens/
 COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
 COPY apps/admin/package.json apps/admin/
-RUN npm ci --omit=dev -w @jingle/server -w @jingle/contracts && npm cache clean --force
+RUN npm ci --omit=dev -w @jingle/server -w @jingle/contracts && npm cache clean --force \
+    && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /usr/local/bin/npm /usr/local/bin/npx \
+              /usr/local/bin/corepack /opt/yarn* /usr/local/bin/yarn /usr/local/bin/yarnpkg
 COPY --from=build /repo/packages/contracts/dist packages/contracts/dist
 COPY --from=build /repo/apps/server/dist apps/server/dist
 COPY apps/server/migrations apps/server/migrations
