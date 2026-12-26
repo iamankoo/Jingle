@@ -56,9 +56,10 @@ async function guest(page: Page, label: string) {
   return name;
 }
 
-async function registerFresh(page: Page, email: string, label: string) {
+/** Usernames are at most 20 characters: keep the label short. `needsAgeGate` is false when the browser already has a session. */
+async function registerFresh(page: Page, email: string, label: string, needsAgeGate = true) {
   const name = `P9 ${label} ${unique()}`;
-  await adult(page);
+  if (needsAgeGate) await adult(page);
   await page.goto('/register');
   await page.getByLabel('Username', { exact: true }).fill(name);
   await page.getByLabel('Email').fill(email);
@@ -95,8 +96,8 @@ test('J2: two guests are matched through the real queue and the call carries liv
       ws.on('framereceived', (f) => frames.push(String(f.payload)));
       ws.on('framesent', (f) => frames.push(String(f.payload)));
     });
-  const nameA = await guest(a, 'guest-a');
-  const nameB = await guest(b, 'guest-b');
+  const nameA = await guest(a, 'ga');
+  const nameB = await guest(b, 'gb');
   const keyword = `kw${unique()}`;
   await startFinding(a, keyword);
   await expect(a.getByTestId('searching-panel')).toBeVisible();
@@ -131,7 +132,14 @@ test('J7 and J10: a recent user saved from the UI is announced once when they co
   await a.getByRole('link', { name: 'Recent', exact: true }).click();
   await a.getByRole('button', { name: `Save ${nameB}` }).click();
   await expect(a.getByText(`${nameB} was saved.`)).toBeVisible({ timeout: 10_000 });
-  await setSwitch(a, /Saved user comes online/, '/v1/profile/notifications', true);
+  await setSwitch(a, /Saved user comes online/, '/v1/profile/notifications', true); // the account-wide opt-in
+  await a.getByRole('link', { name: 'Saved', exact: true }).click(); // and the per-person opt-in (client navigation: the socket stays up)
+  const notify = a.getByRole('button', { name: `Notify me when ${nameB} is online` });
+  await expect(notify).toBeVisible();
+  const toggled = a.waitForResponse((r) => r.url().includes('/v1/saved') && r.request().method() !== 'GET' && r.ok());
+  await notify.click();
+  await toggled;
+  await expect(notify).toHaveAttribute('aria-pressed', 'true');
 
   // B is Invisible by default: nothing is announced. Then B chooses to appear online: A is told, once.
   await a.waitForTimeout(2000); // negative check: there is no event to await for "nothing happens"
@@ -153,8 +161,9 @@ test('J7 and J10: a recent user saved from the UI is announced once when they co
 test('J11: a deleted account is restorable inside 30 days and purged after them; the identity is retired, never reused', async ({
   page,
 }) => {
+  test.setTimeout(240_000); // the Workers' purge sweep runs once a minute
   const email = `p9.${unique()}@example.com`;
-  const name = await registerFresh(page, email, 'leaver');
+  const name = await registerFresh(page, email, 'gone');
   const userId = sql(`SELECT user_id FROM profiles.user_profiles WHERE username = '${name}'`);
   expect(userId).toMatch(/^\d+$/);
   const aril = sql(`SELECT aril_id FROM identity.users WHERE user_id = ${userId}`);
@@ -194,7 +203,7 @@ test('J11: a deleted account is restorable inside 30 days and purged after them;
   await expect(page.getByText('Deletion is pending')).toHaveCount(0);
 
   // The address is free again, and registering it creates a NEW identity: the retired number is not reused.
-  const second = await registerFresh(page, email, 'returning');
+  const second = await registerFresh(page, email, 'back', false);
   const newId = sql(`SELECT user_id FROM profiles.user_profiles WHERE username = '${second}'`);
   expect(newId).not.toBe(userId);
   expect(sql(`SELECT aril_id FROM identity.users WHERE user_id = ${newId}`)).not.toBe(aril);
