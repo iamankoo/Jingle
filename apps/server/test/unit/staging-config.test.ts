@@ -267,6 +267,51 @@ describe('staging image definitions', () => {
   });
 });
 
+describe('staging image vulnerability scan (CI job staging-edge)', () => {
+  const ci = raw('.github/workflows/ci.yml');
+  const job = ci.slice(ci.indexOf('  staging-edge:'), ci.indexOf('  staging-stack:'));
+
+  it('pins the scanner by version and checksum, and every action in the job by commit', () => {
+    expect(job).toMatch(/trivy_0\.\d+\.\d+_Linux-64bit\.tar\.gz/);
+    expect(job).toMatch(/[0-9a-f]{64} {2}trivy\.tar\.gz/);
+    expect(job).toContain('sha256sum -c -');
+    for (const use of job.match(/uses: \S+/g) ?? []) expect(use).toMatch(/@[0-9a-f]{40}$/);
+  });
+
+  it('downloads a fresh database and fails loudly when it cannot, scans the whole image, and gates on CRITICAL and HIGH', () => {
+    expect(job).toContain('--download-db-only');
+    expect(job).toContain('the image was NOT scanned');
+    expect(job).toContain('--list-all-pkgs');
+    expect(job).toContain('--expect-go-binary usr/bin/caddy');
+    expect(job).toContain('github.com/mholt/caddy-ratelimit@');
+    expect(job).toContain('--fixture-expect golang.org/x/crypto');
+    expect(job).not.toMatch(/--ignore-unfixed|--skip-db-update=false|continue-on-error/);
+  });
+
+  it('keeps the machine-readable report as an artifact even when the gate fails', () => {
+    const upload = job.slice(job.indexOf('keep the machine-readable scan report'));
+    expect(upload).toContain('if: always()');
+    expect(upload).toContain('path: scan/');
+  });
+
+  it('suppresses nothing without a documented, approved, expiring exception', () => {
+    const exceptions = JSON.parse(raw('infra/staging/image-scan-exceptions.json')) as {
+      exceptions: Array<Record<string, string>>;
+    };
+    for (const e of exceptions.exceptions) {
+      for (const key of ['id', 'package', 'reason', 'approvedBy', 'expires']) expect(e[key]).toBeTruthy();
+      expect(Date.parse(e['expires'] ?? '')).toBeGreaterThan(Date.now());
+    }
+    expect(raw('infra/staging/Dockerfile.edge')).toContain('RUN apk upgrade --no-cache');
+  });
+
+  it('keeps the vulnerable fixture out of the staging image and out of the Compose build', () => {
+    expect(raw('infra/staging/docker-compose.yml')).not.toContain('fixtures');
+    expect(raw('infra/staging/Dockerfile.edge')).not.toContain('fixtures');
+    expect(raw('tools/fixtures/vulnerable-go/Dockerfile')).toMatch(/TEST FIXTURE ONLY/);
+  });
+});
+
 describe('staging runtime configuration semantics', () => {
   /** The `x-server-env` block of the Compose file, with the required deployment values filled in. */
   const compose = raw('infra/staging/docker-compose.yml');

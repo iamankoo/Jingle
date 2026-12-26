@@ -149,7 +149,7 @@ async function main() {
   // 0. The binary: the pinned Caddy version and the rate-limit module are really in the image.
   const modules = docker('run', '--rm', '--entrypoint', 'caddy', IMAGE, 'list-modules', '--versions');
   const version = docker('run', '--rm', '--entrypoint', 'caddy', IMAGE, 'version');
-  check('the Caddy binary is the pinned version (v2.10.0)', /^v2\.10\.0\b/.test(version.trim()), version.trim());
+  check('the Caddy binary is the pinned version (v2.11.9)', /^v2\.11\.9\b/.test(version.trim()), version.trim());
   check(
     'the rate-limit module (http.handlers.rate_limit) is compiled into the Caddy binary',
     /^http\.handlers\.rate_limit\b/m.test(modules),

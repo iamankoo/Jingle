@@ -65,18 +65,18 @@ official Caddy project module and is not yet accepted as production-ready (OD-38
 
 | Item | Pin |
 |---|---|
-| Caddy | `v2.10.0` (`ARG CADDY_VERSION` in [Dockerfile.edge](Dockerfile.edge)) |
-| xcaddy | v0.4.4, fixed by the builder image `caddy:2.10.0-builder@sha256:fe8d0d6c…` |
+| Caddy | `v2.11.9` (`ARG CADDY_VERSION` in [Dockerfile.edge](Dockerfile.edge)); raised from v2.10.0 because the image scan found fixable HIGH vulnerabilities in it |
+| xcaddy | v0.4.7, fixed by the builder image `caddy:2.11.9-builder@sha256:409a9e51â€¦` |
 | Rate-limit module | commit `5625512f24f6f59d6f64fb3aafe5eecff0b286db` (`ARG RATELIMIT_COMMIT`; the repository's only tag, v0.1.0, is older than the current code) |
-| Runtime base | `caddy:2.10.0-alpine@sha256:ae445863…` |
+| Runtime base | `caddy:2.11.9-alpine@sha256:003a9780â€¦`, then `apk upgrade` at build time (operating-system fixes newer than the pinned base are included, so the image is not bit-for-bit reproducible) |
+| Go module overrides | `golang.org/x/net v0.64.0`, `github.com/klauspost/compress v1.20.2` (`--replace` in the build; remove when Caddy's own pin reaches them) |
 | Licence | Apache-2.0 (module and Caddy) |
 
 Checks: the image build fails if `http.handlers.rate_limit` is missing from the binary; `npm run staging:verify-edge` checks the
 Caddy version and the module in the built image, then the routes, limits and security behaviour; the unit test checks that every pin is
 present; the CI jobs `staging-edge`, `staging-stack` and `staging-arm64` run them on Linux. Dependency check: the module and the Go
 modules it pulls in are resolved at build time from the Go module proxy; review the resolved list with
-`docker run --rm --entrypoint caddy jingle-staging/caddy:test build-info` and scan it (for example with `govulncheck` against the
-binary) before accepting the module as production-ready. **That scan has not been run yet.**
+`docker run --rm --entrypoint caddy jingle-staging/caddy:test build-info`; the image scan below covers the same list.
 
 Upgrade procedure: (1) read the module's commit log and release notes since the pinned commit; (2) change `RATELIMIT_COMMIT` (and
 `CADDY_VERSION` plus both image digests together if Caddy changes); (3) `npm run staging:build-edge && npm run staging:verify-edge`;
@@ -89,3 +89,38 @@ proxy, `npm run staging:verify-edge`), `staging-stack` (generate synthetic throw
 run the full Compose topology, `npm run staging:verify-stack`) and `staging-arm64` (build the entry proxy and the server image for
 arm64 under QEMU emulation and run a smoke check; it proves buildability and startup, not performance or capacity). They run on
 pull requests and on pushes to `main`. No repository secret is used.
+
+## Image vulnerability scan
+
+CI job `staging-edge` scans the built entry proxy image (`jingle-staging/caddy:test`, the `caddy` target) with
+[Trivy](https://github.com/aquasecurity/trivy) **0.77.0** (Apache-2.0, free; downloaded from its GitHub release and verified against a
+pinned SHA-256; `actions/upload-artifact` is pinned by commit SHA).
+
+- **What is scanned:** the complete image: Alpine operating-system packages and the Go modules embedded in `usr/bin/caddy`
+  (Trivy reads the Go build information, including Caddy itself and the rate-limit module). Coverage is **verified, not assumed**:
+  the gate fails unless the scan listed OS packages, the `usr/bin/caddy` binary, `github.com/caddyserver/caddy/v2` at the pinned
+  version and `github.com/mholt/caddy-ratelimit`.
+- **Database:** downloaded fresh in every run (`trivy image --download-db-only`, up to 3 attempts); if it cannot be retrieved the job
+  fails with "the image was NOT scanned". The gate also fails when the database is older than 3 days. The scans then use
+  `--skip-db-update`, so every scan in the job uses the database whose timestamp is recorded in `scan/db-metadata.json`.
+- **Gate:** `tools/check-image-scan.mjs` fails on any unresolved CRITICAL or HIGH finding, fixable or not. The report counts
+  fixable and unfixed findings separately for every severity. Nothing is suppressed except by an entry in
+  [image-scan-exceptions.json](image-scan-exceptions.json), which needs the identifier, the package, a reason, a named owner approval
+  and an expiry date; every exception is printed in the report.
+- **Test fixture:** `tools/fixtures/vulnerable-go` builds a tiny image whose Go binary embeds a deliberately old
+  `golang.org/x/crypto`. CI scans it and requires CRITICAL or HIGH findings in that module, which proves the scanner detects
+  embedded Go module vulnerabilities. The fixture is never part of the staging image or the Compose build.
+- **Artifact:** `staging-edge-image-scan` (90 days): `caddy-image.json` (machine-readable), `caddy-image.txt` (table), `summary.md`,
+  `fixture.json`, `db-metadata.json`, `image-id.txt`, `trivy-version.txt`. The summary is also shown in the job summary.
+- **Upgrade procedure:** (1) pick the new Trivy release and copy the SHA-256 of `trivy_<version>_Linux-64bit.tar.gz` from its
+  `checksums.txt`; (2) change the version, URL and checksum in `ci.yml`, and the `--expect-package` pins if Caddy changed; (3) run the
+  job; (4) review new findings before touching exceptions.
+- **Known limitations:**
+  - It detects *known* vulnerabilities in package metadata (CVE and GHSA databases); it does not prove reachability and finds no
+    unknown flaws. Findings in code that Caddy never calls still count.
+  - Only the `caddy` target is scanned. The full `edge` image adds only static web files (`/srv/jingle`); the web build's npm
+    dependencies are covered by `npm audit` in the `quality` job, not by this scan. The server image and the data-store images
+    (PostgreSQL, Valkey, EdgeFlow) are **not** scanned yet.
+  - The database is only as current as upstream; a vulnerability published after the scan is not seen until the next run.
+  - The image is scanned on amd64 only. The scan is not scheduled, so an image can age until the next push or pull request.
+  - `apk upgrade` makes builds depend on the package repository at build time.

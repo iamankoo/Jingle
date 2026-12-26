@@ -1,0 +1,4 @@
+{
+  "_comment": "Documented exceptions to the image-scan gate. Each needs id, package, reason, approvedBy (a named owner decision), and expires (ISO date). Empty means nothing is suppressed.",
+  "exceptions": []
+}
