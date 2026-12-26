@@ -143,9 +143,16 @@ parameters in a JWK (fixed only in the separate `go-jose/v4` module). Review of 
 - **Can attacker-controlled RSA or JWK input reach it?** In this configuration no listener parses a JWK or JWS: `/ws`, `/v1/*` and
   the static site do not, and the admin endpoint is a unix socket inside the container. A party who could change the
   configuration (the admin socket or the file) could enable `acme_server`, but that party already controls the proxy.
-- **Mitigations available:** keep the features above off (enforced by the test); do not publish the admin endpoint; build Caddy from
-  its own `main` without `caddypki` (not attempted: the TLS app may depend on it, and it needs its own verification); wait for
-  a Caddy or `smallstep` release that uses go-jose v4; run `govulncheck` against the built binary in CI as a second opinion.
+- **Mitigations available:** keep the features above off (enforced by the test); do not publish the admin endpoint; wait for a Caddy or `smallstep` release that uses go-jose v4; run `govulncheck` against the built binary in CI as a second opinion.
 - **Limits of this review:** `govulncheck` here ran on source with the same module versions, not on the CI-built binary; its traces
   are examples from a static call graph; it does not prove that no other path exists, and the library code is still in the binary.
 - **Decision still needed from the owner:** whether to accept a time-limited exception. None is recorded; the gate stays strict.
+
+**Removing `caddypki` from the build was investigated (2026-12-26) and is not possible without forking Caddy.** A custom `main` that
+imports only `caddyhttp` and `caddytls` (the minimum for HTTPS routing with certificate files) still pulls in `caddypki`:
+`go mod why` shows `caddytls` imports it directly (`internalissuer.go`, `capools.go`) and `caddyhttp` imports `caddytls`; `go list -deps`
+on both packages lists `smallstep/certificates` and `go-jose/v3`. xcaddy can only add modules, not remove Caddy's own imports, and
+`go-jose/v3` cannot be replaced by v4 (a different module path). The only ways to make the finding disappear are a maintained patch
+or fork of Caddy that drops those imports (not recommended: it has to be re-verified at every Caddy upgrade) or an upstream change.
+So the finding stays open, the gate stays red, and the owner decision is between a time-limited, documented exception and waiting
+for upstream.
