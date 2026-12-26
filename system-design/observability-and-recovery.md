@@ -94,6 +94,7 @@ Operational telemetry is accessible to authorized operators only. Logs containin
 - Queue entries whose participant state is not `QUEUED`: remove.
 - Presence leases or queue entries for accounts that are not `ACTIVE` or that are sanctioned: remove.
 - Pending connection requests past expiry: expire.
+- **Deletion and lifecycle drift (implemented in Phase 9.2, `roles/workers/lifecycle-reconciler.ts`, every 5 minutes):** for every `deletion_pending` account and every recently retired (`purged` or `expired`) identity, PostgreSQL is read again and then the presence lease, search, live call, pending requests, stale call hint and cached block set are removed. It never creates, restores or purges anything and never touches an `active` account; it is bounded, idempotent, safe with several instances, and fails closed when PostgreSQL cannot answer. Every retention, purge and reconciliation loop reports `jingle_lifecycle_job_*` metrics (runs by result, duration, items, backlog, last success).
 
 ### 10.3 Provisional objectives (OD-27, owner-approved 2026-12-23)
 

@@ -1431,8 +1431,16 @@ Requirement by requirement, with files, tests and exact results: [docs/phase-8-c
 - **What:** retention jobs for every data class in [data-lifecycle.md §3.1](system-design/data-lifecycle.md) per OD-20 (reset tokens only if reset has been enabled under OD-34; expired sessions, resolved requests, reports, moderation records, audit logs, operational logs, analytics); backup ageing consistent with deletion; the deletion reconciliation job.
 - **Why:** product requirement 3.12, AD-21.
 
+- **Progress (2026-12-26, implementation in review; no acceptance item ticked, not verified on Linux CI at the time of writing):**
+  - Audited per data class ([docs/testing/data-lifecycle-audit-9-2.md](docs/testing/data-lifecycle-audit-9-2.md)). OD-20 retention for requests, reports, sanctions, audit, metrics and outbox events, and the OD-19 purge, already existed and are tested; they were not duplicated.
+  - Added: the deletion and lifecycle reconciliation job (`roles/workers/lifecycle-reconciler.ts`, every 5 minutes, bounded, idempotent, multi-instance safe, fails closed, never touches an active account), run and lifecycle metrics for every retention, purge and expiry loop (`job-runner.ts`), `social.evictBlockCache`, and 13 integration tests (`phase9-lifecycle.test.ts`) including the 30-day registered-session boundary, guest expiry, absence of reset and chat/call storage, reconciliation cases and the cross-module deletion audit.
+  - **Not implemented, by design:** operational-log and backup retention (policy only; OD-41 and OD-42 are open and no provider exists). **Not done:** the backup ageing check and the restore drill (9.7).
+  - Implementation status: done in code. Verification status: local integration run green except the known Windows-only failures; CI and real staging NOT VERIFIED.
+
 **9.3 End-to-end journey suite**
 - **What:** automated end-to-end tests for journeys J1–J13 in [overview.md](system-design/overview.md) across two or more real clients, including the account deletion audit (every module removes or hides the user as specified, and the purge after 30 days removes personal data and tombstones the ARIL ID).
+
+- **Progress (2026-12-26, implementation in review; no acceptance item ticked):** [docs/testing/j1-j13-traceability.md](docs/testing/j1-j13-traceability.md) maps J1 to J13 to their tests. New real-backend specs (`apps/web/e2e-real/phase9-journeys.spec.ts`): J2 with two guests, J7 and J10 (save from the UI, one toast, none after Invisible), J11 purge after an accelerated 30 days with the identity retired and not reused, J13 tab exit and logout. They have **not yet run** at the time of writing; the Linux CI job is the first run. The deletion audit across all modules, with the accelerated purge, restoration and stale-event checks, is in `phase9-lifecycle.test.ts`. **No journey has been run against a real public staging environment: NOT VERIFIED.**
 
 **9.4 Security assessment**
 - **What:** verification against every threat in [security.md §3.2](system-design/security.md); authorization tests for every operation and event; an identifier-leak scan across all client-visible output; Invisible-presence parity tests; a dependency and secret audit; penetration testing (internal or external, as the owner decides); fixing all critical and high findings.

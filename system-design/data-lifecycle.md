@@ -133,6 +133,8 @@ flowchart TD
 
 ### 6.3 Account deletion and 30-day recovery (AD-21)
 
+> **Implementation note (Phase 9.2, 2026-12-26).** Events and caches that a crashed or late consumer leaves behind (presence lease, search, call, pending request, call hint, cached block set of a non-active account) are repaired by the deletion and lifecycle reconciliation job ([observability-and-recovery.md §10.2](observability-and-recovery.md)); PostgreSQL stays authoritative. Operational-log and backup retention remain policy only (OD-41, OD-42). Per-class audit: [docs/testing/data-lifecycle-audit-9-2.md](../docs/testing/data-lifecycle-audit-9-2.md).
+
 ```mermaid
 stateDiagram-v2
     [*] --> active

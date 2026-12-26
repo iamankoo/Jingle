@@ -4,6 +4,13 @@ All notable changes to Jingle Mingle. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+### Phase 9, tasks 9.2 and 9.3: data lifecycle, reconciliation and journey tests (2026-12-26; implemented, not closed)
+
+- **Added:** deletion and lifecycle reconciliation job in the Workers (every 5 minutes; bounded, idempotent, safe with several instances, fails closed, never touches an active account); metrics for every retention, purge and expiry job (runs, duration, items, backlog, last success), counts only in logs; `social.evictBlockCache`.
+- **Tests:** `phase9-lifecycle.test.ts` (13 integration tests: 30-day session retention, guest expiry and non-reuse, no reset or chat/call storage, reconciliation, cross-module deletion audit with an accelerated 30-day purge); `phase9-journeys.spec.ts` (real-backend E2E: J2 guests, J7 and J10, J11 purge, J13); [J1 to J13 traceability matrix](docs/testing/j1-j13-traceability.md); [retention audit](docs/testing/data-lifecycle-audit-9-2.md).
+- **CI:** JUnit reports for the integration and real-backend suites are kept as an artifact. Existing jobs unchanged.
+- **Not done:** operational-log and backup retention (policy only, OD-41 and OD-42); nothing verified on a real staging environment. No schema, migration or EdgeFlow change.
+
 ### Phase 9, task 9.1: staging definition (2026-12-23; not deployed, task not complete)
 
 - **OD-41 (owner direction, not a closure):** Cloudflare Free (domain, DNS, SSL, proxy, security) and Oracle Cloud Always Free as the preferred staging infrastructure, conditional on provisioning and free capacity; ₹0 a month; no paid service without approval. Nothing was provisioned and no account was created. Compatibility and free limits are unverified, so OD-41 stays open.

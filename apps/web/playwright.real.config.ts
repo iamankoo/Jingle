@@ -13,7 +13,7 @@ export default defineConfig({
   timeout: 45_000,
   workers: 1,
   fullyParallel: false,
-  reporter: [['list']],
+  reporter: [['list'], ['junit', { outputFile: '../../test-reports/e2e-real-junit.xml' }]],
   use: {
     baseURL: 'http://127.0.0.1:4173',
     trace: 'retain-on-failure',
