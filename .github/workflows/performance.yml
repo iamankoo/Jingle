@@ -1,0 +1,58 @@
+# Phase 9.5: performance, realtime and recovery measurements against the real application processes, real PostgreSQL and
+# real Valkey, on a free GitHub-hosted Linux runner. Synthetic users only; no secrets, no paid service, no cloud resource.
+# Kept apart from the fast CI checks: it runs on demand, weekly, and on a pull request that changes the load tooling.
+# The numbers describe this runner (see the host block in each report) and are NOT a production or Internet claim.
+name: performance
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * 1'
+  pull_request:
+    paths:
+      - 'tools/performance/**'
+      - '.github/workflows/performance.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    name: performance and recovery measurements (OD-27, synthetic load)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      APP_ENV: development
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build --workspace @jingle/contracts
+      - name: start PostgreSQL and Valkey only (EdgeFlow is not part of these measurements)
+        run: |
+          node tools/dev-secrets.mjs
+          docker compose -f infra/local/docker-compose.yml up -d --build --wait postgres valkey
+      - run: npm run db:migrate
+      - name: host description
+        run: |
+          mkdir -p test-reports/performance
+          { echo "cpus=$(nproc)"; grep MemTotal /proc/meminfo; uname -sr; node --version; docker --version; } | tee test-reports/performance/host.txt
+      - name: API latency and sustained 100 requests per second
+        run: node tools/performance/perf.mjs api
+      - name: 1,000 connections, delivery latency and presence propagation
+        if: always()
+        run: node tools/performance/perf.mjs realtime
+      - name: process recovery and outbox drain
+        if: always()
+        run: node tools/performance/perf.mjs recovery
+      - name: keep the measurement reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: performance-reports
+          path: test-reports/performance/
+          if-no-files-found: warn
+          retention-days: 30

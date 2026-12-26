@@ -81,8 +81,14 @@ export function createEventBus(commandClient: Valkey): EventBus {
   return {
     async publish(channel, message) {
       assertChannel(channel);
+      // Phase 9.5: stamp the publication time on a delivery to a user, so the gateway can measure the server-side delivery
+      // latency (jingle_ws_delivery_latency_seconds). Only a time is added; the payload is otherwise untouched.
+      const stamped =
+        channel.startsWith('bus:deliver:user:') && message.startsWith('{') && message.length > 2
+          ? `{"at":${Date.now()},${message.slice(1)}`
+          : message;
       try {
-        return await commandClient.publish(channel, message);
+        return await commandClient.publish(channel, stamped);
       } catch (error) {
         throw mapValkeyError(error);
       }
