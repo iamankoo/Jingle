@@ -24,4 +24,15 @@ Journey names and steps are those of [system-design/overview.md](../../system-de
 
 ## Result of the last runs
 
-Filled in at the end of the batch from real runs only; see the Phase 9 section of Phases.md and the pull request. Any journey whose real-backend run has not completed on Linux CI is **NOT VERIFIED**.
+Linux CI, GitHub Actions run 51980684084 on pull request 10 (head `98db191`, merged as `3906e20`), all seven jobs green:
+
+| Layer | Passed | Failed | Skipped |
+|---|---|---|---|
+| Unit and web (quality job) | 617 | 0 | 1 |
+| Integration, real PostgreSQL and Valkey (17 files, includes `phase9-lifecycle.test.ts`) | 388 | 0 | 0 |
+| Real-backend browser tests (EdgeFlow, API, Gateway, Workers, PostgreSQL, Valkey; includes `phase9-journeys.spec.ts`) | 42 | 0 | 3 (pre-existing) |
+| UI tests (Playwright, axe, responsive) | 24 | 0 | 0 |
+
+The first CI run of the new browser specs failed three of four scenarios (a username over 20 characters, a missing per-person notification opt-in, a reused session in the J11 re-registration); the second run failed one (J13: the Recent Users entry arrives after the left-the-call screen). Both were test defects, fixed in the same pull request; the J13 scenario had passed in the run before, so it was timing-sensitive and is now waited for explicitly. It has passed once since the change; flakiness over repeated runs is not measured.
+
+**Real public staging: NOT VERIFIED for every journey.** The runs above are containerized CI, not a deployed staging environment.
