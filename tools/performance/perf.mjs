@@ -19,6 +19,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
+import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { join } from 'node:path';
 import { WebSocket } from 'ws';
 import { loadLocalEnv, repoRoot } from '../lib/env.mjs';
@@ -387,6 +388,18 @@ async function apiMode() {
   report.results.burstNote = `burst at ${rate * 2} req/s for 10 s: achieved ${burst.achievedRps}, errors ${burst.errors}, p99 ${burst.latencyMs.p99} ms (informational, not an OD-27 target)`;
 }
 
+/** The gateways' own event-loop lag (a prom-client default metric), the largest of the two, in ms: tells a busy server from a busy load generator. */
+async function gatewayLoopLagMs() {
+  let worst = 0;
+  for (const port of [9101, 9111]) {
+    const text = await fetch(`http://127.0.0.1:${port}/metrics`)
+      .then((r) => r.text())
+      .catch(() => '');
+    const v = /^nodejs_eventloop_lag_p99_seconds(?:\{[^}]*\})? ([0-9.eE+-]+)/m.exec(text)?.[1];
+    if (v !== undefined) worst = Math.max(worst, Number(v) * 1000);
+  }
+  return Math.round(worst * 10) / 10;
+}
 /** Cumulative buckets of the gateways' publish-to-socket histogram (server boundary), summed over both gateways. */
 async function scrapeDelivery() {
   const buckets = new Map();
@@ -543,6 +556,9 @@ async function realtimeMode() {
   for (const [li, level] of levels.entries()) {
     const sent = new Map();
     const histBefore = await scrapeDelivery();
+    const cpuBefore = sample().processes;
+    const generatorLag = monitorEventLoopDelay({ resolution: 10 });
+    generatorLag.enable();
     const slow = li === 1 ? calls.slice(0, 10).map((p) => p[1]) : []; // consumers that stop reading for a while
     for (const u of slow) u.ws._socket.pause();
     const lat = [];
@@ -575,6 +591,14 @@ async function realtimeMode() {
           const s = sent.get(e.data.clientMsgId);
           if (s !== undefined && !slowSet.has(to)) lat.push(e.at - s);
         }
+    generatorLag.disable();
+    const cpuAfter = sample().processes;
+    const cpuSeconds = Object.fromEntries(
+      Object.keys(cpuAfter).map((n) => [
+        n,
+        cpuAfter[n] && cpuBefore[n] ? Math.round((cpuAfter[n].cpuS - cpuBefore[n].cpuS) * 10) / 10 : null,
+      ]),
+    );
     const server = boundary(histBefore, await scrapeDelivery());
     const total = sent.size;
     const got = received.size;
@@ -585,6 +609,9 @@ async function realtimeMode() {
       secondsToDeliverStragglers: drainSeconds,
       perSecond: Math.round(total / ((level.rounds * level.gap) / 1000)),
       serverBoundary: server,
+      cpuSecondsDuringLevel: cpuSeconds,
+      loadGeneratorEventLoopLagP99Ms: Math.round(generatorLag.percentile(99) / 1e4) / 100,
+      gatewayEventLoopLagP99Ms: await gatewayLoopLagMs(),
       clientObservedOneWayMs: stats(lat),
       pausedConsumers: slow.length,
       pausedStillOpen: slow.filter((u) => u.ws.readyState === WebSocket.OPEN).length,
