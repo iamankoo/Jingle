@@ -312,7 +312,8 @@ async function runPhase(users, name, fromRps, toRps, seconds) {
     const due = Math.floor(elapsed * ((fromRps + rps) / 2));
     while (issued < due) {
       issued += 1;
-      const scheduled = t0 + ((issued - 1) * 1000) / Math.max(1, (fromRps + rps) / 2);
+      // request k is due at k / rate: counting from k - 1 would add one whole interval (100 ms at 10 req/s) to every latency
+      const scheduled = t0 + (issued * 1000) / Math.max(1, (fromRps + rps) / 2);
       const [, method, path, label] = pick();
       const user = users[Math.floor(Math.random() * users.length)];
       const body =
