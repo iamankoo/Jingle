@@ -70,5 +70,6 @@ jobs:
           path: |
             test-reports/
             apps/web/test-results/
+            dev-real.log
           if-no-files-found: warn
           retention-days: 30

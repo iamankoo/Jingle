@@ -147,6 +147,7 @@ jobs:
           path: |
             test-reports/
             apps/web/test-results/
+            dev-real.log
           if-no-files-found: warn
           retention-days: 30
       - name: one-command start (npm run dev) serves the API through EdgeFlow, then stops cleanly (task 1.10)
@@ -265,6 +266,8 @@ jobs:
       # Phase 9.4: every image of the topology is scanned with the same pinned Trivy and the same strict gate as the entry proxy:
       # any CRITICAL or HIGH finding fails the job, except the single documented and unexpired exception (infra/staging/
       # image-scan-exceptions.json, the Caddy go-jose/v3 finding). The server image carries all three runtime roles.
+      - name: build the TURN image too (it belongs to a Compose profile that the topology run does not start)
+        run: docker compose -f infra/staging/docker-compose.yml --profile turn build turn
       - name: install Trivy 0.77.0 (checksum verified) and download a fresh vulnerability database
         run: |
           curl -sSfL -o trivy.tar.gz https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz
@@ -287,7 +290,7 @@ jobs:
             name="${entry%%:*}"; ref="${entry#*:}"
             if [ "$name" = valkey ]; then ref=$(grep -o 'valkey/valkey@sha256:[0-9a-f]*' infra/staging/docker-compose.yml | head -1); docker pull -q "$ref" >/dev/null; fi
             echo "Image $name ($ref): $(docker image inspect "$ref" --format '{{.Id}}')" | tee -a scan/image-ids.txt
-            trivy image --skip-db-update --scanners vuln --list-all-pkgs --format json --output "scan/$name.json" "$ref"
+            trivy image --skip-db-update --scanners vuln --list-all-pkgs --format json --output "scan/$name.json" "$ref" || { echo "::error::$name could not be scanned"; status=1; continue; }
             trivy convert --format table --output "scan/$name.txt" "scan/$name.json"
             extra="--expect-os"
             [ "$name" = edge ] && extra="--expect-os --expect-go-binary usr/bin/caddy"
