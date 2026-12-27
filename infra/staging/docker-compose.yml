@@ -167,8 +167,9 @@ services:
 
   edgeflow-base:
     # EdgeFlow exactly as published at the pinned commit (read-only; EdgeFlow is never modified). Build-only: it is never started
-    # (profile `build-only`); `edgeflow` below is built on top of it.
-    profiles: [build-only]
+    # (zero replicas); `edgeflow` below is built on top of it.
+    deploy:
+      replicas: 0
     build:
       context: https://github.com/iamankoo/EdgeFlow.git#169b4c885787514b56558f54f8cdfb35b87f1933
     image: jingle-staging/edgeflow-base:169b4c8
