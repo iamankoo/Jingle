@@ -65,7 +65,7 @@ Findings: (1) the Gateways are not the bottleneck: about 7 CPU-s for 11,000 deli
 
 | Process | Ready after SIGKILL + immediate restart | Useful work again | Limitation |
 |---|---|---|---|
-| API | 0.8 s | 0.8 s | The harness restarts at once; a real orchestrator adds its own detection and scheduling time, which is **not measured** here. The 30–60 s objective is therefore met by the process, not demonstrated for a deployed system. |
+| API | 0.8 s | 0.8 s | What is measured: the harness sends SIGKILL to the real Node process (not a container restart), confirms the health endpoint stops answering, starts a new process from the same command line, and polls `/readyz` until it answers 200, then performs a real request or task. The time therefore covers process start, configuration, connecting to PostgreSQL and Valkey and readiness. What is **not** measured: failure detection (the harness restarts at once, detection time is zero) and orchestrator scheduling or container start-up. The 30–60 s objective is met by the process, not demonstrated for a deployed system. |
 | Realtime Gateway | 0.5 s | 0.5 s | A killed Gateway drops its sockets; client reconnection time is not part of this figure. |
 | Workers | 0.5 s | 0.6 s | |
 

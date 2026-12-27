@@ -1,6 +1,6 @@
 # Phase 9.4 security assessment
 
-Status: implemented and verified in CI (Linux), with one **open finding that needs an owner decision** (the EdgeFlow image, section 3). Phase 9 is not closed.
+Status: implemented and verified in CI (Linux). The one finding that needed an owner decision (the EdgeFlow image, section 3) was fixed with an owner-approved derived image and is closed. Phase 9 is not closed.
 Evidence: GitHub Actions run of PR #12, artifacts `staging-stack-image-scans`, `npm-audit-report`, `integration-and-journey-reports`.
 Scanner: Trivy 0.77.0 (checksum-verified binary), vulnerability database `UpdatedAt 2026-12-27 01:17 UTC`, downloaded fresh in the job (the gate fails on a stale or missing database).
 
@@ -17,7 +17,7 @@ Every row is scanned by the `staging-stack` job in `.github/workflows/ci.yml` wi
 | Valkey | `valkey/valkey@sha256:082126f4…` (8.1.13, Alpine 3.25.1) | Trivy image (23 OS packages) | 0 / 0 / 0 / 0 | **PASS** | |
 | TURN (coturn) | `infra/staging/Dockerfile.turn`: `coturn/coturn@sha256:974824bd…` (Alpine 3.24.4) + `apk upgrade`, user `nobody` | Trivy image (57 OS packages) | 0 / 0 / 0 / 0 | **PASS** for the scan | The relay configuration was NOT re-tested against the new coturn version: no TURN host is provisioned. |
 | Entry proxy (Caddy + web build) | `jingle-staging/edge:local`, Alpine 3.24.4, Caddy built by xcaddy | Trivy image, OS (32) + Go binary `usr/bin/caddy` (150 modules; coverage of the binary is asserted) | 0 / 1 / 3 fixable + 2 unfixed / 0 | **PASS with the single approved exception** | See section 2. |
-| EdgeFlow (unmodified, pinned commit `169b4c8`) | `jingle-staging/edgeflow:169b4c8`, Ubuntu 24.04 | Trivy image, OS (101) | 0 / **2** / 15 fixable + 35 unfixed / 5 | **FAIL** (open) | Section 3. EdgeFlow and its pinned commit were not modified. |
+| EdgeFlow (source unmodified, pinned commit `169b4c8`) | `jingle-staging/edgeflow:169b4c8-hardened` = the unmodified pinned build (`edgeflow-base`) + Ubuntu 24.04 security update (`infra/staging/Dockerfile.edgeflow`) | Trivy image, OS (101) | 0 / 0 / 0 fixable + 35 unfixed / 0 fixable + 5 unfixed | **PASS** | Section 3. The 40 remaining findings are MEDIUM/LOW with no fix published (dash, gcc-14, glibc, gnutls). |
 | npm dependency tree (all workspaces, production and development) | `package-lock.json` | `npm audit` (`npm run audit:deps` gates at `moderate` and above; the full JSON is kept as an artifact) | 0 vulnerabilities in total | **PASS** | `npm audit` reports advisories only for packages the registry knows; it is not a reachability analysis. |
 | Secrets | whole repository | gitleaks (CI job `secret-scan`), plus `staging-config.test.ts` ("builds one server image… bakes in no secret", "reads every secret from a file, keeps none in the file") | none found | **PASS** | |
 
@@ -36,13 +36,24 @@ Previous baseline (before this batch), for the record: server image 1 CRITICAL +
 
 Proof that the gate cannot be bypassed by time or by scope (`apps/server/test/unit/image-scan-gate.test.ts`, 6 tests, deterministic, synthetic scan reports): a clean image passes; any unexcepted HIGH or CRITICAL, fixable or not, fails; the excepted finding passes only in the named image and before expiry; **an exception dated yesterday fails the gate**; another image, another package or another CVE fails; an incomplete exception, a stale database and a scan with no OS packages fail; the recorded file holds exactly one exception, with id, package, expiry 2027-01-25 and the two images.
 
-## 3. Open finding: EdgeFlow image (needs an owner decision)
+## 3. EdgeFlow image: finding fixed by a derived image (owner-approved 2026-12-27)
 
-| CVE | Package | Installed | Fixed in | Severity | Exploitability / reachability | Remediation |
-|---|---|---|---|---|---|---|
-| CVE-2026-150246 | `login` and `passwd` (one source package, shadow) | 1:4.13+dfsg1-4ubuntu3.2 | 1:4.13+dfsg1-4ubuntu3.4 | HIGH | Local tooling in the Ubuntu 24.04 base layer. No service in the image uses it over the network; the practical exposure is to a process that already runs code in the container. Not analysed further. | A newer Ubuntu base layer in EdgeFlow's own Dockerfile (a change in EdgeFlow, which this batch must not touch), or an owner-approved exception, or a derived image that runs `apt-get upgrade`. |
+One CVE affecting two packages of one source package (shadow), not two vulnerabilities:
 
-The CI scan step for this image **fails**, correctly: this is an unapproved HIGH. Nothing was suppressed, no exception was invented and no "known open" bypass was added to the gate. Until the owner decides, `staging-stack` stays red on this single step. Objective "0 open HIGH except the single approved Caddy exception": **FAIL** for this one component.
+| CVE | Package | Before | Fixed in | Severity | After |
+|---|---|---|---|---|---|
+| CVE-2026-150246 | `login`, `passwd` | 1:4.13+dfsg1-4ubuntu3.2 | 1:4.13+dfsg1-4ubuntu3.4 | HIGH | 1:4.13+dfsg1-4ubuntu3.4 (both), gone from the fresh scan |
+
+Exploitability and reachability: local tooling in the Ubuntu base layer; no EdgeFlow code path uses it over the network.
+
+How it was done (owner conditions 1-8 of the approval):
+1. EdgeFlow is untouched: Compose service `edgeflow-base` builds the public repository at the unchanged pinned commit (`169b4c885787514b56558f54f8cdfb35b87f1933`, zero replicas, never run); `edgeflow` is `FROM base` plus one `RUN` layer.
+2. The layer runs `apt-get upgrade` and the build **fails** unless `login` and `passwd` are at least `1:4.13+dfsg1-4ubuntu3.4` (checked with `dpkg --compare-versions`).
+3. Auditable: the image carries `/etc/jingle-build-info` (the base commit, build date, versions of login, passwd, libc6, libc-bin); the scan job records the image id (this run: `sha256:70442fda…`). The upstream base is a commit, not a registry digest, because EdgeFlow publishes no image; it is rebuilt from that commit each time, and the tag is `…:169b4c8-hardened`, not a mutable `latest`.
+4. Runtime behaviour: the derived image's user (`edgeflow:edgeflow`), entrypoint, exposed port 8080, health check and environment were compared with the base and are identical (checked with `docker image inspect` on both).
+5. A fresh Trivy 0.77.0 scan of the derived image (database 2026-12-27) shows 0 CRITICAL and 0 HIGH; the CVE was neither suppressed nor excepted.
+6. Regression: the full `staging-stack` CI job (build of every image, topology start, the staging verification checks as the job runs it) **passed** on the derived image, as did the unit test `staging-config.test.ts` (which now also asserts that the derived Dockerfile adds nothing but the upgrade).
+7. No exception was added; the Caddy exception is unchanged and separate.
 
 ## 4. Authentication and authorization audit
 
@@ -98,7 +109,7 @@ Covered by the existing suites and re-run in CI: no response echoes a password; 
 | Requirement | Status |
 |---|---|
 | 0 open CRITICAL | **PASS** (all six images) |
-| 0 open HIGH except the single approved Caddy exception | **FAIL**: 2 HIGH rows (one CVE) in the unmodified EdgeFlow image |
+| 0 open HIGH except the single approved Caddy exception | **PASS** (all six images, in the CI scan) |
 | Caddy exception unchanged, expiring, gate fails after expiry | **PASS** |
 | ACME, PKI, internal issuer, on-demand TLS disabled | **PASS** (existing tests kept) |
 | Authn/authz negative tests | **PASS** (new + existing), one gap noted |
