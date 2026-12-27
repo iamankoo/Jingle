@@ -61,7 +61,7 @@ export function GeographyPicker({
 
       {value.mode === 'selected' ? (
         <>
-          <fieldset className="flex flex-col gap-2">
+          <fieldset className="flex min-w-0 flex-col gap-2">
             <legend className="text-sm font-semibold text-ink">
               Continents ({count} of {MAX_CONTINENTS} chosen)
             </legend>
@@ -88,7 +88,7 @@ export function GeographyPicker({
             </p>
           ) : null}
           {CONTINENTS.filter((c) => c.id in selected).map((continent) => (
-            <fieldset key={continent.id} className="rounded-xl border border-line p-3">
+            <fieldset key={continent.id} className="min-w-0 rounded-xl border border-line p-3">
               <legend className="px-1 text-sm font-semibold text-brand-800">Countries in {continent.name}</legend>
               <div className="grid grid-cols-1 gap-1 sm:grid-cols-2 lg:grid-cols-3">
                 {continent.countries.map((country) => (
