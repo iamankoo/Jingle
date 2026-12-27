@@ -99,7 +99,7 @@ export function EnhancementControls() {
           value={settings.intensity}
           disabled={off}
           onChange={(e) => apply({ intensity: Number(e.target.value) })}
-          className="accent-brand-600"
+          className="min-h-6 accent-brand-600"
         />
       </div>
       {USES_MOCK_SERVICES ? (

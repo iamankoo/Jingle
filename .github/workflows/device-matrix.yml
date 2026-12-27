@@ -1,0 +1,51 @@
+# Phase 9.8: responsive, accessibility and keyboard matrix across the three browser engines. Mock-backed UI (the production
+# build served by `vite preview`), so it needs no database. Runs on demand and on a pull request that changes the web apps,
+# the matrix tests or this file. Playwright's WebKit is an engine, not Safari, and nothing here is physical-device evidence.
+name: device-matrix
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'apps/web/**'
+      - 'apps/admin/**'
+      - 'packages/design-tokens/**'
+      - '.github/workflows/device-matrix.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  matrix:
+    name: ${{ matrix.browser }} responsive and accessibility matrix
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build --workspace @jingle/contracts
+      - name: install the browser
+        run: npx playwright install --with-deps ${{ matrix.browser }}
+      - name: run the matrix (9 viewports, every page, dialogs, call, keyboard, focus, reduced motion, zoom, admin)
+        working-directory: apps/web
+        run: npx playwright test -c playwright.matrix.config.ts --project=${{ matrix.browser }} --reporter=list,junit
+        env:
+          PLAYWRIGHT_JUNIT_OUTPUT_NAME: test-results/phase9-8/junit-${{ matrix.browser }}.xml
+      - name: keep the per-page measurements and traces
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: device-matrix-${{ matrix.browser }}
+          path: |
+            apps/web/test-results/phase9-8/
+            apps/web/test-results/**/trace.zip
+          if-no-files-found: warn
+          retention-days: 30

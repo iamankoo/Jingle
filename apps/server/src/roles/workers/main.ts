@@ -323,6 +323,7 @@ await runRole('workers', async (deps) => {
       if (knownEpoch !== undefined && (current.reset || current.epoch !== knownEpoch)) {
         logger.warn('Valkey store reset detected');
         // Every lease is new after a reset: no online notification burst while they are rebuilt (§10).
+        metrics.storeResets.inc({ role: 'workers' });
         await services.notifications.beginRecoveryWindow();
       }
       knownEpoch = current.epoch;

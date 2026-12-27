@@ -68,6 +68,8 @@ export interface GatewayMetrics {
   event(event: string, outcome: string): void;
   deliveryLatency(seconds: number): void;
   busDelivery(kind: string): void;
+  /** The ephemeral store was found reset (the notification quiet window opens now, not at the reset). */
+  storeReset?(): void;
 }
 
 export interface GatewayDeps {
@@ -767,6 +769,7 @@ export async function startGateway(settings: GatewaySettings, deps: GatewayDeps)
       const current = await ephemeral.storeEpoch();
       if (knownEpoch !== undefined && (current.reset || current.epoch !== knownEpoch)) {
         logger.warn('Valkey store reset detected by the gateway; rebuilding leases and asking clients to resync');
+        m?.storeReset?.();
         await notifications.beginRecoveryWindow();
         for (const conn of clients.values()) {
           await touch(conn, await visibilityFor(conn)).catch(() => undefined);

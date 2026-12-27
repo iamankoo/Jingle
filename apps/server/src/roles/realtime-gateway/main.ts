@@ -73,6 +73,7 @@ await runRole('realtime-gateway', async (deps) => {
         event: (event, outcome) => metrics.wsEvents.inc({ event, outcome }),
         deliveryLatency: (seconds) => metrics.wsDeliveryLatency.observe(seconds),
         busDelivery: (kind) => metrics.busDeliveries.inc({ kind }),
+        storeReset: () => metrics.storeResets.inc({ role: 'realtime-gateway' }),
       },
     },
   );
