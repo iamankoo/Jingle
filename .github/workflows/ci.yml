@@ -286,7 +286,7 @@ jobs:
           trivy --version | tee scan/trivy-version.txt
           status=0
           for entry in server:jingle-staging/server:local postgres:jingle-staging/postgres:local valkey:valkey/valkey \
-                       turn:jingle-staging/turn:local edgeflow:jingle-staging/edgeflow:169b4c8 edge:jingle-staging/edge:local; do
+                       turn:jingle-staging/turn:local edgeflow:jingle-staging/edgeflow:169b4c8-hardened edge:jingle-staging/edge:local; do
             name="${entry%%:*}"; ref="${entry#*:}"
             if [ "$name" = valkey ]; then ref=$(grep -o 'valkey/valkey@sha256:[0-9a-f]*' infra/staging/docker-compose.yml | head -1); docker pull -q "$ref" >/dev/null; fi
             echo "Image $name ($ref): $(docker image inspect "$ref" --format '{{.Id}}')" | tee -a scan/image-ids.txt

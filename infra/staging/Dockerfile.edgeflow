@@ -1,0 +1,18 @@
+# Phase 9.4: EdgeFlow with its Ubuntu packages upgraded. EdgeFlow itself is NOT changed: the base is the image built, unmodified,
+# from the pinned upstream commit (compose service `edgeflow-base`, named `base` here). This layer only runs the Ubuntu security
+# update, then returns to the original user. Entrypoint, command, ports, health check and environment come from the base.
+# The build records what it started from and what it produced in /etc/jingle-build-info (readable, no secret).
+FROM base
+USER root
+ARG EDGEFLOW_COMMIT=169b4c885787514b56558f54f8cdfb35b87f1933
+RUN set -eu; \
+    apt-get update; \
+    apt-get -y --no-install-recommends upgrade; \
+    apt-get clean; rm -rf /var/lib/apt/lists/*; \
+    { echo "base: EdgeFlow ${EDGEFLOW_COMMIT} built unmodified from the public repository"; \
+      echo "built: $(date -u +%Y-%m-%dT%H:%M:%SZ)"; \
+      dpkg-query -W -f='${Package} ${Version}\n' login passwd libc6 libc-bin; } > /etc/jingle-build-info; \
+    cat /etc/jingle-build-info; \
+    v="$(dpkg-query -W -f='${Version}' login)"; p="$(dpkg-query -W -f='${Version}' passwd)"; \
+    dpkg --compare-versions "$v" ge 1:4.13+dfsg1-4ubuntu3.4 && dpkg --compare-versions "$p" ge 1:4.13+dfsg1-4ubuntu3.4
+USER edgeflow:edgeflow

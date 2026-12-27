@@ -165,13 +165,25 @@ services:
       timeout: 3s
       retries: 30
 
-  edgeflow:
-    # Built from the public EdgeFlow repository at the pinned commit (read-only; EdgeFlow is never modified). Listens on the
-    # private network only. The registry lives in its own database with its own least-privilege user.
-    <<: *hardening
+  edgeflow-base:
+    # EdgeFlow exactly as published at the pinned commit (read-only; EdgeFlow is never modified). Build-only: it is never started
+    # (profile `build-only`); `edgeflow` below is built on top of it.
+    profiles: [build-only]
     build:
       context: https://github.com/iamankoo/EdgeFlow.git#169b4c885787514b56558f54f8cdfb35b87f1933
-    image: jingle-staging/edgeflow:169b4c8
+    image: jingle-staging/edgeflow-base:169b4c8
+
+  edgeflow:
+    # The unmodified EdgeFlow image plus the Ubuntu security update (infra/staging/Dockerfile.edgeflow, Phase 9.4); same user,
+    # entrypoint, ports and health check. Listens on the private network only. The registry lives in its own database with its own
+    # least-privilege user.
+    <<: *hardening
+    build:
+      context: .
+      dockerfile: Dockerfile.edgeflow
+      additional_contexts:
+        base: service:edgeflow-base
+    image: jingle-staging/edgeflow:169b4c8-hardened
     depends_on:
       postgres:
         condition: service_healthy

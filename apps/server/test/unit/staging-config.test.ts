@@ -128,6 +128,7 @@ describe('staging Compose topology (infra/staging/docker-compose.yml)', () => {
       [
         'caddy',
         'edgeflow',
+        'edgeflow-base',
         'http-api',
         'migrate',
         'postgres',
@@ -224,6 +225,14 @@ describe('staging Compose topology (infra/staging/docker-compose.yml)', () => {
     expect(server).toContain('apk upgrade');
     expect(server).toContain('rm -rf /usr/local/lib/node_modules/npm');
     expect(compose).toContain('EdgeFlow.git#169b4c885787514b56558f54f8cdfb35b87f1933');
+    // Phase 9.4: the image that runs is the unmodified build plus the OS security update, nothing else.
+    expect(compose).toContain('additional_contexts');
+    expect(compose).toContain('service:edgeflow-base');
+    const derived = raw('infra/staging/Dockerfile.edgeflow');
+    expect(derived).toMatch(/^FROM base$/m);
+    expect(derived).toContain('apt-get -y --no-install-recommends upgrade');
+    expect(derived).toContain('USER edgeflow:edgeflow');
+    expect(derived).not.toMatch(/COPY|ENTRYPOINT|CMD|EXPOSE|HEALTHCHECK/);
   });
 });
 
