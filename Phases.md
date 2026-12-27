@@ -1458,10 +1458,14 @@ Requirement by requirement, with files, tests and exact results: [docs/phase-8-c
 - **Approved OD-27 objectives to validate (2026-12-23, provisional):** process recovery in 30–60 seconds (measured separately for the HTTP API, the Realtime Gateway and the Background Workers); outbox backlog drained within 5 minutes after the affected services recover.
 - **Record:** actual recovery times, data loss and duplicate side effects.
 
+- **Progress (2026-12-27, PR #13, implementation in review; no acceptance item ticked):** failure-injection harness and 13 scenarios in `tools/reliability/` (PostgreSQL, Valkey, API, Gateway, Workers, outbox, graceful shutdown); readiness probes are bounded (2 s) and dependency availability metrics exist; inventory in [docs/reliability/phase9-6-failure-mode-inventory.md](docs/reliability/phase9-6-failure-mode-inventory.md), results in [docs/reliability/phase9-6-recovery-results.md](docs/reliability/phase9-6-recovery-results.md). **Not covered:** TURN outage, EdgeFlow upstream outage in the staging stack, DNS, orchestrator restart and detection time (no such infrastructure exists). Process-recovery times are the harness restarting at once and are NOT orchestrator recovery.
+
 **9.7 Backup and disaster-recovery drill**
 - **What:** a durable-store point-in-time restore in staging measured against RPO and RTO; restore of configuration and audit log integrity; runbooks validated.
 - **Approved OD-27 objectives to validate (2026-12-23, provisional):** RPO ≤ 15 minutes (maximum acceptable loss of committed durable data); RTO ≤ 4 hours (maximum acceptable time to restore service). Also validate durable-store restoration, configuration restoration, audit-log integrity and the purge reconciliation after a restore.
 - **Blocked** until the backup method and location exist under OD-42. Approving the objectives does not mean any backup or restore capability exists.
+
+- **Progress (2026-12-27, PR #13, implementation in review; no acceptance item ticked):** provider-neutral backup, verification and disposable-target restore (`tools/backup/`), the ARIL high-water-mark restore command, an encrypted disaster-recovery drill and a combined 9.6 + 9.7 drill on disposable containers with synthetic data, in [docs/reliability/phase9-7-backup-restore-disaster-recovery.md](docs/reliability/phase9-7-backup-restore-disaster-recovery.md). **Still BLOCKED:** a real backup schedule, ageing and deletion, off-site storage, key custody, a restore from an external location, and any production RPO/RTO measurement (OD-41, OD-42 open). Local drill timings are not the production RTO.
 
 **9.8 Cross-device, browser and accessibility testing**
 - **What:** the device and browser matrix for calls, layouts, enhancement tiers and the responsive UI; an accessibility audit.

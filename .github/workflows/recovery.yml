@@ -1,0 +1,70 @@
+# Phase 9.6 + 9.7: failure injection, backup, restore and the disaster-recovery drills, against the real application processes,
+# real PostgreSQL and real Valkey, on a free GitHub-hosted Linux runner. SYNTHETIC data only; throwaway keys generated inside the
+# job; no secret, no paid service, no cloud resource. Backup archives and keys are NEVER uploaded: only reports, logs and timings.
+# Kept apart from the fast CI checks: it runs on demand, weekly, and on a pull request that changes the recovery tooling.
+# Local-mechanism evidence only: it is not a production RPO/RTO measurement (OD-41 and OD-42 are open).
+name: recovery
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '41 3 * * 2'
+  pull_request:
+    paths:
+      - 'tools/reliability/**'
+      - 'tools/backup/**'
+      - 'apps/server/src/roles/**'
+      - '.github/workflows/recovery.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  recover:
+    name: failure injection, backup and restore, disaster-recovery drill (synthetic)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      APP_ENV: development
+      JINGLE_POSTGRES_CONTAINER: jingle-local-postgres-1
+      JINGLE_VALKEY_CONTAINER: jingle-local-valkey-1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build --workspace @jingle/contracts
+      - name: start PostgreSQL and Valkey only
+        run: |
+          node tools/dev-secrets.mjs
+          docker compose -f infra/local/docker-compose.yml up -d --build --wait postgres valkey
+      - run: npm run db:migrate
+      - name: backup unit tests (encryption, tamper and truncation detection)
+        run: npx vitest run --project unit tools/backup/backup-lib.test.mjs --reporter=default --reporter=junit --outputFile.junit=test-reports/reliability/backup-unit.junit.xml
+      - name: backup, verification and restore safety tests (real pg_dump and pg_restore, disposable restore target)
+        if: always()
+        run: npx vitest run --config tools/backup/vitest.docker.config.mjs --reporter=default --reporter=junit --outputFile.junit=test-reports/reliability/backup-docker.junit.xml
+      - name: failure-injection scenarios (PostgreSQL, Valkey, API, Gateway, Workers, outbox, graceful shutdown)
+        if: always()
+        run: node tools/reliability/scenarios.mjs all
+      - name: disaster-recovery drill (encrypted backup, loss of the database, restore into a replacement, runbook, invariants)
+        if: always()
+        run: node tools/backup/dr-drill.mjs
+      - name: combined 9.6 + 9.7 recovery drill
+        if: always()
+        run: node tools/backup/dr-drill.mjs --combined
+      - name: leftovers check (no drill container or backup archive may remain)
+        if: always()
+        run: |
+          ! docker ps -a --format '{{.Names}}' | grep -E '^jingle-(dr|bkt)' || { echo 'leftover drill containers'; exit 1; }
+          ! find . -path ./node_modules -prune -o \( -name '*.jmb' -o -name '*.jmb.enc' -o -name '*.key' \) -print | grep . || { echo 'a backup archive or key is on disk'; exit 1; }
+      - name: keep the reports and logs (never backup archives or keys)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: recovery-reports
+          path: test-reports/reliability/
+          if-no-files-found: warn
+          retention-days: 30

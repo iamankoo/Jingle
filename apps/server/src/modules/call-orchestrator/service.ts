@@ -556,7 +556,11 @@ export function createCallOrchestrator(deps: CallDeps) {
     /** The matches of users whose connections are gone (the presence sweep reports them): ended at once. */
     async endCallsOfGoneUsers(userIds: readonly number[]): Promise<number> {
       let n = 0;
-      for (const id of userIds) if (await service.endCallOf(id, 'ended')) n += 1;
+      // A vanished user left the call (their tab closed or their connection ended). Ending it as the neutral `ended` made the
+      // partner's Recent Users entry depend on a race with the page-gone handler (J13 flake, Phase 9.6): the same event now
+      // always ends as `left` by that user, so the partner gets `peer_left` and the entry. A call that never became active
+      // still issues no entry (`wasActive`).
+      for (const id of userIds) if (await service.endCallOf(id, 'left', id)) n += 1;
       return n;
     },
 

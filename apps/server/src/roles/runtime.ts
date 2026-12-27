@@ -56,21 +56,57 @@ export function createDependencies(role: RuntimeRole, config: AppConfig): Depend
   return { config, logger, metrics: createMetrics(role), durable, ephemeral, bus: createEventBus(ephemeral.client) };
 }
 
+/** A dependency that does not answer a probe within this time is reported as failed (a black-holed connection must not hang /readyz). */
+export const READINESS_CHECK_TIMEOUT_MS = 2_000;
+
+class ProbeTimeoutError extends Error {
+  override readonly name = 'ProbeTimeout';
+}
+
 async function check(name: string, fn: () => Promise<void>): Promise<DependencyStatus> {
+  let timer: NodeJS.Timeout | undefined;
   try {
-    await fn();
+    await Promise.race([
+      fn(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new ProbeTimeoutError('probe timed out')), READINESS_CHECK_TIMEOUT_MS);
+      }),
+    ]);
     return { name, ok: true };
   } catch (error) {
     return { name, ok: false, error: errorClass(error) };
+  } finally {
+    clearTimeout(timer);
   }
 }
 
 export class Readiness {
   private draining = false;
+  /** When each dependency was first seen failing (while it is failing). */
+  private readonly downSince = new Map<string, number>();
   constructor(
     private readonly role: RuntimeRole,
-    private readonly deps: Pick<Dependencies, 'durable' | 'ephemeral'>,
+    private readonly deps: Pick<Dependencies, 'durable' | 'ephemeral'> & { readonly metrics?: Metrics },
   ) {}
+
+  /** Phase 9.6: availability and recovery of each dependency, as seen by the probes (labels are dependency names only). */
+  private observe(checks: readonly DependencyStatus[]): void {
+    const metrics = this.deps.metrics;
+    const now = Date.now();
+    for (const c of checks) {
+      metrics?.dependencyUp.set({ dependency: c.name }, c.ok ? 1 : 0);
+      if (!c.ok) {
+        if (!this.downSince.has(c.name)) this.downSince.set(c.name, now);
+      } else if (this.downSince.has(c.name)) {
+        metrics?.dependencyRecoveries.inc({ dependency: c.name });
+        metrics?.dependencyOutageSeconds.observe(
+          { dependency: c.name },
+          (now - (this.downSince.get(c.name) ?? now)) / 1000,
+        );
+        this.downSince.delete(c.name);
+      }
+    }
+  }
 
   startDraining(): void {
     this.draining = true;
@@ -85,6 +121,7 @@ export class Readiness {
       check('postgresql', () => this.deps.durable.ping()),
       check('valkey', () => this.deps.ephemeral.ping()),
     ]);
+    this.observe(checks);
     const status = this.draining ? 'draining' : checks.every((c) => c.ok) ? 'ready' : 'not_ready';
     return { role: this.role, status, checks };
   }

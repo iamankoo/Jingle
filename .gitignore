@@ -50,3 +50,12 @@ CLAUDE.md
 test-results/
 playwright-report/
 test-reports/
+
+# Phase 9.7: backup archives, their metadata and encryption keys never enter git
+backups/
+*.jmb
+*.jmb.enc
+*.jmb.json
+*.jmb.enc.json
+*.dump.part
+*.enc.part

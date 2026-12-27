@@ -14,6 +14,7 @@
     "dev:realtime-gateway": "tsx watch src/roles/realtime-gateway/main.ts",
     "dev:workers": "tsx watch src/roles/workers/main.ts",
     "migrate": "tsx src/infra/durable/migrate-cli.ts",
+    "restore-aril": "tsx src/roles/restore-aril-cli.ts",
     "admin:bootstrap": "tsx src/roles/admin-bootstrap.ts"
   },
   "dependencies": {
