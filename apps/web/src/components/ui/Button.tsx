@@ -31,7 +31,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       ref={ref}
       type={type}
       className={cn(
-        'inline-flex items-center justify-center gap-2 rounded-full font-semibold transition disabled:cursor-not-allowed',
+        'inline-flex max-w-full items-center justify-center gap-2 rounded-full text-center font-semibold transition disabled:cursor-not-allowed',
         VARIANTS[variant],
         SIZES[size],
         className,

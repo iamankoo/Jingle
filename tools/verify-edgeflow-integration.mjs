@@ -53,7 +53,7 @@ const healthy = (service) => {
     return false;
   }
 };
-const via = (path, { method = 'GET', headers = {}, timeoutMs = 20_000 } = {}) =>
+const via = (path, { method = 'GET', headers = {}, timeoutMs = 20_000, body } = {}) =>
   new Promise((resolve) => {
     const started = Date.now();
     const req = https.request(
@@ -76,7 +76,7 @@ const via = (path, { method = 'GET', headers = {}, timeoutMs = 20_000 } = {}) =>
     );
     req.on('error', () => resolve({ status: 0, body: 'unreachable', headers: {}, ms: Date.now() - started }));
     req.setTimeout(timeoutMs, () => req.destroy());
-    req.end();
+    req.end(body);
   });
 const opsStatus = (service, port) => {
   try {
@@ -172,6 +172,24 @@ try {
     bad.status >= 400 && bad.status < 500 && !leaksInternals(bad.body),
     `${bad.status}`,
   );
+
+  for (const [label, size] of [
+    ['200 KiB (over the API limit of 64 KiB)', 200 * 1024],
+    ['2 MiB (over the EdgeFlow limit of 1 MiB)', 2 * 1024 * 1024],
+  ]) {
+    const big = await via('/v1/saved', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'content-length': String(size) },
+      body: Buffer.alloc(size, 0x61),
+      timeoutMs: 20_000,
+    });
+    check(
+      `an oversized body (${label}) is refused as a client error, never accepted and never a server error`,
+      // a connection closed while the body is still being sent is also a refusal (only above EdgeFlow's own limit)
+      (big.status >= 400 && big.status < 500 && !leaksInternals(big.body)) || (big.status === 0 && size > 1048576),
+      String(big.status),
+    );
+  }
 
   // ------------------------------------------------------------------ 3. correlation through the proxy chain
   const rid = `p99-${Date.now().toString(36)}-integration`;
