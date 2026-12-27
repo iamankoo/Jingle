@@ -4,6 +4,14 @@ All notable changes to Jingle Mingle. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+### Phase 9, tasks 9.8 and 9.9: device and accessibility testing, observability and EdgeFlow integration verification (2026-12-28; implemented in PR #14, not closed)
+
+- **Added (9.8):** `apps/web/e2e/phase9-8-matrix.spec.ts` and `playwright.matrix.config.ts` (9 viewports, every page and dialog state, Chromium, Firefox and WebKit: overflow, axe, landmarks, headings, target size, keyboard and focus, reduced motion, zoom, permissions denied, Admin Console), `.github/workflows/device-matrix.yml`, the report `docs/testing/phase9-8-device-accessibility-report.md` and the manual checklist `docs/testing/phase9-8-manual-device-checklist.md`.
+- **Fixed (9.8):** dialogs now return focus to the element that opened them; the sign-in gate and 404 pages have an `h1`; the enhancement slider meets the 24 px target size; the preferences page no longer scrolls sideways at 320 px in Firefox and WebKit; a browser without `MediaStream` no longer blanks the page.
+- **Added (9.9):** `jingle_outbox_dead`, `jingle_outbox_blocked_events`, `jingle_outbox_blocked_aggregates` and `jingle_store_resets_detected_total` (read-only queries and one counter; no event is skipped or reordered); observability tests (metric names and label cardinality, log shape, correlation-id validation, a source scan for sensitive log fields, outbox visibility against real PostgreSQL); `npm run staging:verify-edgeflow` (routing, internal-path privacy, correlation id, oversized bodies, and controlled EdgeFlow, API and Gateway outages with recovery) in the CI staging-stack job; reports `docs/operations/phase9-9-observability-report.md` and `docs/operations/phase9-9-edgeflow-integration-report.md`.
+- **Found:** there is no error boundary and only one (light) theme; the originating request id does not reach the outbox event; there are no runtime backup metrics; the log base has no `environment` field; no dashboard or alert delivery exists (no collector, OD-41). All recorded, none changed.
+- **Not done:** physical-device and screen-reader checks (every manual row is BLOCKED), real staging, real TURN and media, alerts firing in a simulated condition, availability, time-to-match and call-setup targets (not approved). No migration, no EdgeFlow change, the image-scan gate and the Caddy exception (expires 2027-01-25) are unchanged.
+
 ### Phase 9, tasks 9.6 and 9.7: failure recovery, backup, restore and disaster recovery (2026-12-27; implemented in PR #13, not closed)
 
 - **Changed (behaviour):** `/readyz` probes now time out after 2 s (`READINESS_CHECK_TIMEOUT_MS`), so a black-holed dependency reports `not_ready` instead of hanging. New low-cardinality metrics `jingle_dependency_up`, `jingle_dependency_recoveries_total`, `jingle_dependency_outage_seconds` (labels: role, dependency).

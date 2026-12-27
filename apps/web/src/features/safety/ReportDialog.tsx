@@ -60,7 +60,7 @@ export function ReportDialog({ target, onClose }: { target: ReportTarget | null;
         </div>
       ) : (
         <form onSubmit={submit} className="flex flex-col gap-3">
-          <fieldset className="flex flex-col">
+          <fieldset className="flex min-w-0 flex-col">
             <legend className="mb-1 text-sm font-semibold text-ink">
               What is wrong with <bdi>{target?.username}</bdi>?
             </legend>

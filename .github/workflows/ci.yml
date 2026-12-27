@@ -325,6 +325,8 @@ jobs:
           [ "$ok" = 1 ] || { echo "the topology did not become healthy"; exit 1; }
       - name: verify the running stack
         run: npm run staging:verify-stack
+      - name: verify routing and controlled failure through the real EdgeFlow (EdgeFlow, API and Gateway outages)
+        run: npm run staging:verify-edgeflow
       - name: container status and logs on failure
         if: failure()
         run: |

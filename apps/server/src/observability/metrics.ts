@@ -14,6 +14,14 @@ export interface Metrics {
   readonly outboxDead: Counter;
   readonly outboxPending: Gauge;
   readonly outboxOldestPendingSeconds: Gauge;
+  /** Dead events right now (the counter above only counts transitions seen by one process). */
+  readonly outboxDeadCurrent: Gauge;
+  /** Pending events that cannot be claimed because an earlier event of their aggregate is dead. */
+  readonly outboxBlockedEvents: Gauge;
+  /** Aggregates with at least one dead event (no count of people or identifiers). */
+  readonly outboxBlockedAggregates: Gauge;
+  /** Detections of an ephemeral-store reset, by runtime role (opens the notification quiet window, with detection lag). */
+  readonly storeResets: Counter<'role'>;
   readonly arilHeadroom: Gauge;
   readonly arilRemaining: Gauge<'range'>;
   readonly arilAllocations: Counter<'kind'>;
@@ -92,6 +100,27 @@ export function createMetrics(role: string): Metrics {
       registers: [registry],
     }),
     outboxPending: new Gauge({ name: 'jingle_outbox_pending', help: 'Pending outbox events', registers: [registry] }),
+    outboxDeadCurrent: new Gauge({
+      name: 'jingle_outbox_dead',
+      help: 'Outbox events in the dead state right now',
+      registers: [registry],
+    }),
+    outboxBlockedEvents: new Gauge({
+      name: 'jingle_outbox_blocked_events',
+      help: 'Pending outbox events held back by a dead earlier event of the same aggregate',
+      registers: [registry],
+    }),
+    outboxBlockedAggregates: new Gauge({
+      name: 'jingle_outbox_blocked_aggregates',
+      help: 'Aggregates blocked by a dead outbox event',
+      registers: [registry],
+    }),
+    storeResets: new Counter({
+      name: 'jingle_store_resets_detected_total',
+      help: 'Ephemeral-store resets detected (the notification quiet window opens at detection, up to 5 s late in the Gateway and 10 s in the Workers)',
+      labelNames: ['role'],
+      registers: [registry],
+    }),
     outboxOldestPendingSeconds: new Gauge({
       name: 'jingle_outbox_oldest_pending_seconds',
       help: 'Age of the oldest pending outbox event',

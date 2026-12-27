@@ -281,6 +281,19 @@ export class OutboxDispatcher {
     );
     metrics.outboxPending.set(Number(r.rows[0]?.pending ?? 0));
     metrics.outboxOldestPendingSeconds.set(r.rows[0]?.oldest ?? 0);
+    const d = await store.query<{ dead: string; blocked_events: string; blocked_aggregates: string }>(
+      `SELECT (SELECT count(*) FROM platform.outbox_events WHERE status = 'dead')::text AS dead,
+              count(*)::text AS blocked_events,
+              count(DISTINCT (e.aggregate_type, e.aggregate_id))::text AS blocked_aggregates
+         FROM platform.outbox_events e
+        WHERE e.status = 'pending'
+          AND EXISTS (SELECT 1 FROM platform.outbox_events p
+                       WHERE p.aggregate_type = e.aggregate_type AND p.aggregate_id = e.aggregate_id
+                         AND p.event_id < e.event_id AND p.status = 'dead')`,
+    );
+    metrics.outboxDeadCurrent.set(Number(d.rows[0]?.dead ?? 0));
+    metrics.outboxBlockedEvents.set(Number(d.rows[0]?.blocked_events ?? 0));
+    metrics.outboxBlockedAggregates.set(Number(d.rows[0]?.blocked_aggregates ?? 0));
   }
 
   async start(): Promise<void> {

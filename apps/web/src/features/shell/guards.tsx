@@ -24,6 +24,7 @@ export function RegisteredOnly({ feature, children }: { feature: string; childre
     <div className="mx-auto max-w-xl px-4 py-10">
       <StatePanel
         kind="denied"
+        heading="h1"
         title="Sign in to use this"
         action={
           <Link className="font-semibold text-brand-700 underline" to="/login">
@@ -45,6 +46,7 @@ export function RequireActiveAccount({ children }: { children: ReactNode }) {
       <div className="mx-auto max-w-xl px-4 py-10">
         <StatePanel
           kind="denied"
+          heading="h1"
           title="Your account is pending deletion"
           action={
             <Link className="font-semibold text-brand-700 underline" to="/settings">

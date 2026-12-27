@@ -1470,8 +1470,12 @@ Requirement by requirement, with files, tests and exact results: [docs/phase-8-c
 **9.8 Cross-device, browser and accessibility testing**
 - **What:** the device and browser matrix for calls, layouts, enhancement tiers and the responsive UI; an accessibility audit.
 
+- **Progress (2026-12-28, PR #14, implementation in review; no acceptance item ticked):** a 9-viewport, 3-engine responsive, accessibility and keyboard matrix and workflow (`device-matrix`), five defects fixed (dialog focus restoration, missing `h1` on two page kinds, slider target size, 320 px overflow in Firefox and WebKit, blank page without `MediaStream`), a manual device checklist, and [the report](docs/testing/phase9-8-device-accessibility-report.md). **Not done:** every physical-device check (the 16 manual checks stay open; none is claimed), a screen-reader pass, and the owner decisions on an error boundary and on a dark theme. Emulated viewports and Playwright's WebKit are not device or Safari evidence.
+
 **9.9 Observability completeness**
 - **What:** dashboards and alerts for every metric area; alert tests (each alert fires in a simulated condition); log redaction re-verified.
+
+- **Progress (2026-12-28, PR #14, implementation in review; no acceptance item ticked):** outbox dead, blocked and store-reset visibility metrics, observability tests (cardinality, log shape, correlation, a sensitive-log source scan, redaction), the alert catalogue (approved versus proposed; no availability target invented), health and readiness audit, and the EdgeFlow integration verification with controlled outage drills in the CI staging-stack job ([observability report](docs/operations/phase9-9-observability-report.md), [EdgeFlow report](docs/operations/phase9-9-edgeflow-integration-report.md)). **Not done:** dashboards (no collector, blocked on OD-41), alerts firing in a simulated condition, backup-age visibility (OD-42), request-id propagation into outbox events, real staging evidence. Local-topology evidence is not staging evidence.
 
 **9.10 Documentation reconciliation**
 - **What:** update every system-design document's *Implementation status*; record deviations; confirm that `PRD.md`, `architecture.md`, `techstack.md` and `database.md` match the built system.

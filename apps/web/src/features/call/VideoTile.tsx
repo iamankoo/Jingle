@@ -37,7 +37,12 @@ export function VideoTile({
   const native = stream?.native ?? null;
   useEffect(() => {
     const el = ref.current;
-    if (el && el.srcObject !== native) el.srcObject = native;
+    if (!el || el.srcObject === native) return;
+    try {
+      el.srcObject = native;
+    } catch {
+      // A browser without MediaStream (some embedded engines) rejects the mock placeholder: leave the tile empty, not the page blank.
+    }
   }, [native]);
   return (
     <div

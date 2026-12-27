@@ -20,13 +20,17 @@ export function StatePanel({
   children,
   action,
   className,
+  heading = 'h2',
 }: {
   kind: PanelKind;
   title: string;
   children?: ReactNode;
   action?: ReactNode;
   className?: string;
+  /** `h1` when the panel is the whole content of a page (a page needs one h1). */
+  heading?: 'h1' | 'h2';
 }) {
+  const Heading = heading;
   return (
     <section
       className={cn('flex flex-col items-center gap-3 rounded-card border p-8 text-center', TONE[kind], className)}
@@ -40,7 +44,7 @@ export function StatePanel({
           className="h-8 w-8 animate-spin rounded-full border-4 border-brand-200 border-t-brand-600"
         />
       ) : null}
-      <h2 className="text-lg font-bold text-ink">{title}</h2>
+      <Heading className="text-lg font-bold text-ink">{title}</Heading>
       {children ? <div className="max-w-prose text-ink-soft">{children}</div> : null}
       {action}
     </section>

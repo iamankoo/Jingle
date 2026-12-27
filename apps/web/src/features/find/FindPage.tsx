@@ -58,12 +58,12 @@ export function FindPage() {
         the search. Blocks and safety rules always apply.
       </p>
       <form onSubmit={submit} noValidate className="mt-6 flex flex-col gap-8">
-        <fieldset className="flex flex-col gap-2">
+        <fieldset className="flex min-w-0 flex-col gap-2">
           <legend className={legend}>Keywords</legend>
           <KeywordInput keywords={draft.keywords} onChange={(keywords) => update({ keywords })} />
         </fieldset>
 
-        <fieldset className="flex flex-col gap-2">
+        <fieldset className="flex min-w-0 flex-col gap-2">
           <legend className={legend}>Gender preference</legend>
           <RadioGroup.Root
             aria-label="Gender preference"
@@ -88,7 +88,7 @@ export function FindPage() {
           </RadioGroup.Root>
         </fieldset>
 
-        <fieldset className="flex flex-col gap-2">
+        <fieldset className="flex min-w-0 flex-col gap-2">
           <legend className={legend}>Languages</legend>
           <p className="text-sm text-muted">Choose any number. Sample language list.</p>
           <div className="grid grid-cols-2 gap-1 sm:grid-cols-3 lg:grid-cols-4">
@@ -112,7 +112,7 @@ export function FindPage() {
           </div>
         </fieldset>
 
-        <fieldset className="flex flex-col gap-2">
+        <fieldset className="flex min-w-0 flex-col gap-2">
           <legend className={legend}>Geography</legend>
           <GeographyPicker
             value={draft.geography}

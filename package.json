@@ -39,6 +39,7 @@
     "staging:build-edge": "docker build -f infra/staging/Dockerfile.edge --target caddy -t jingle-staging/caddy:test .",
     "staging:verify-edge": "node tools/verify-staging-edge.mjs",
     "staging:verify-stack": "node tools/verify-staging-stack.mjs",
+    "staging:verify-edgeflow": "node tools/verify-edgeflow-integration.mjs",
     "test:e2e": "npm run test:e2e -w @jingle/web",
     "test:e2e:real": "npm run test:e2e:real -w @jingle/web"
   },
