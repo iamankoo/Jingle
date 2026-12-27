@@ -38,6 +38,20 @@ jobs:
       - run: npm run build
       - name: dependency vulnerability scan
         run: npm run audit:deps
+      - name: keep the npm audit report (all dependencies, production and development)
+        if: always()
+        run: |
+          mkdir -p test-reports/security
+          npm audit --json > test-reports/security/npm-audit.json || true
+          node -e "const j=require('./test-reports/security/npm-audit.json');console.log('npm audit:',JSON.stringify(j.metadata?.vulnerabilities))"
+      - name: upload the npm audit report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-audit-report
+          path: test-reports/security/
+          if-no-files-found: warn
+          retention-days: 90
 
   ui-tests:
     name: UI tests (Playwright, axe, responsive)
@@ -96,7 +110,10 @@ jobs:
         run: npm run db:migrate
         env:
           APP_ENV: development
-      - name: integration tests (retention, reconciliation and the deletion audit run here against real PostgreSQL and Valkey)
+      - name: integration tests (retention, reconciliation, security regression and the real Valkey outage injection run here)
+        env:
+          # The outage test stops and starts this container; integration files run one after another, so nothing else is disturbed.
+          JINGLE_VALKEY_CONTAINER: jingle-local-valkey-1
         run: npm run test:integration -- --reporter=default --reporter=junit --outputFile.junit=test-reports/integration-junit.xml
       - name: reset local data and re-apply migrations (dev:reset, task 1.10)
         run: npm run dev:reset
@@ -130,6 +147,7 @@ jobs:
           path: |
             test-reports/
             apps/web/test-results/
+            dev-real.log
           if-no-files-found: warn
           retention-days: 30
       - name: one-command start (npm run dev) serves the API through EdgeFlow, then stops cleanly (task 1.10)
@@ -245,6 +263,49 @@ jobs:
         run: docker compose -f infra/staging/docker-compose.yml config -q
       - name: build every staging image (server, entry proxy with the web build, EdgeFlow from its pinned commit)
         run: docker compose -f infra/staging/docker-compose.yml build
+      # Phase 9.4: every image of the topology is scanned with the same pinned Trivy and the same strict gate as the entry proxy:
+      # any CRITICAL or HIGH finding fails the job, except the single documented and unexpired exception (infra/staging/
+      # image-scan-exceptions.json, the Caddy go-jose/v3 finding). The server image carries all three runtime roles.
+      - name: build the TURN image too (it belongs to a Compose profile that the topology run does not start)
+        run: docker compose -f infra/staging/docker-compose.yml --profile turn build turn
+      - name: install Trivy 0.77.0 (checksum verified) and download a fresh vulnerability database
+        run: |
+          curl -sSfL -o trivy.tar.gz https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz
+          echo "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  trivy.tar.gz" | sha256sum -c -
+          mkdir -p "$HOME/bin" && tar -xzf trivy.tar.gz -C "$HOME/bin" trivy && echo "$HOME/bin" >> "$GITHUB_PATH"
+          ok=0
+          for i in 1 2 3; do
+            if "$HOME/bin/trivy" image --download-db-only --quiet; then ok=1; break; fi
+            echo "database download failed (attempt $i)"; sleep 15
+          done
+          [ "$ok" = 1 ] || { echo "::error::the vulnerability database could not be retrieved; the images were NOT scanned"; exit 1; }
+      - name: scan every staging image and gate on CRITICAL and HIGH findings
+        run: |
+          mkdir -p scan
+          cp "$HOME/.cache/trivy/db/metadata.json" scan/db-metadata.json
+          trivy --version | tee scan/trivy-version.txt
+          status=0
+          for entry in server:jingle-staging/server:local postgres:jingle-staging/postgres:local valkey:valkey/valkey \
+                       turn:jingle-staging/turn:local edgeflow:jingle-staging/edgeflow:169b4c8-hardened edge:jingle-staging/edge:local; do
+            name="${entry%%:*}"; ref="${entry#*:}"
+            if [ "$name" = valkey ]; then ref=$(grep -o 'valkey/valkey@sha256:[0-9a-f]*' infra/staging/docker-compose.yml | head -1); docker pull -q "$ref" >/dev/null; fi
+            echo "Image $name ($ref): $(docker image inspect "$ref" --format '{{.Id}}')" | tee -a scan/image-ids.txt
+            trivy image --skip-db-update --scanners vuln --list-all-pkgs --format json --output "scan/$name.json" "$ref" || { echo "::error::$name could not be scanned"; status=1; continue; }
+            trivy convert --format table --output "scan/$name.txt" "scan/$name.json"
+            extra="--expect-os"
+            [ "$name" = edge ] && extra="--expect-os --expect-go-binary usr/bin/caddy"
+            node tools/check-image-scan.mjs "scan/$name.json" --db scan/db-metadata.json --summary "scan/$name-summary.md" $extra || status=1
+            cat "scan/$name-summary.md" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+          done
+          exit $status
+      - name: keep the machine-readable scan reports of every image
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: staging-stack-image-scans
+          path: scan/
+          if-no-files-found: warn
+          retention-days: 90
       - name: start the full topology and wait for health
         # No `--wait`: it reports the one-shot `migrate` and `register` jobs, which exit by design, as a failure.
         run: |

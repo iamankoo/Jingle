@@ -141,7 +141,7 @@ export function createMetrics(role: string): Metrics {
     wsDeliveryLatency: new Histogram({
       name: 'jingle_ws_delivery_latency_seconds',
       help: 'Time from publishing a delivery on the bus to writing it on a socket',
-      buckets: [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5],
+      buckets: [0.005, 0.01, 0.025, 0.05, 0.1, 0.15, 0.2, 0.25, 0.5, 1, 2.5],
       registers: [registry],
     }),
     presenceLeases: new Gauge({

@@ -385,7 +385,11 @@ export function createCallOrchestrator(deps: CallDeps) {
         ended.wasActive &&
         (reason === 'left' || reason === 'next' || reason === 'peer_left' || reason === 'media_failed');
       const names = wantsRecent
-        ? await usernamesOf([ended.low, ended.high]).catch(() => new Map<number, string>())
+        ? await usernamesOf([ended.low, ended.high]).catch((error: unknown) => {
+            // Without the names no Recent Users entry can be issued: say so (Phase 9.4: a silent gap was suspected in J13).
+            logger.warn({ error: error instanceof Error ? error.name : 'unknown' }, 'recent entry names unavailable');
+            return new Map<number, string>();
+          })
         : null;
       const saveable = wantsRecent ? await registeredOf([ended.low, ended.high]) : new Set<number>();
       for (const [id, peer] of [

@@ -83,8 +83,13 @@ x-server: &server
 
 services:
   postgres:
-    # postgres:17.6-alpine, the same digest as the local stack. TLS on; the key is copied so that it is owned by the postgres user.
-    image: postgres@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94
+    # PostgreSQL 17 (alpine) built from infra/staging/Dockerfile.postgres: the official image pinned by digest, operating-system
+    # packages upgraded and the gosu helper rebuilt, so the image scan has no CRITICAL or HIGH finding (Phase 9.4).
+    # TLS on; the key is copied so that it is owned by the postgres user.
+    image: jingle-staging/postgres:local
+    build:
+      context: .
+      dockerfile: Dockerfile.postgres
     restart: unless-stopped
     networks: [backend]
     environment:
@@ -115,9 +120,10 @@ services:
     security_opt: ['no-new-privileges:true']
 
   valkey:
-    # valkey/valkey:8.1-alpine, the same digest as the local stack. TLS only (port 0 disables plain TCP), ACL file, no
+    # valkey/valkey:8.1-alpine, re-pinned in Phase 9.4 to the current digest of the same version (8.1.13, Alpine 3.25: no
+    # CRITICAL or HIGH finding; the previous digest had 3 HIGH). TLS only (port 0 disables plain TCP), ACL file, no
     # persistence, noeviction (DBD-43). Valkey is never backed up as durable data (OD-42).
-    image: valkey/valkey@sha256:bed06242130285d540e3ab29a3a4128b72a05aeef0753d89320d5c1bd9a3998f
+    image: valkey/valkey@sha256:082126f460d612af52b7266ca1b20e870a2f03487c680fabd1d6c053f6d2d6b1
     <<: *hardening
     # The image entrypoint starts as root and drops to the valkey user with setpriv, which needs exactly these two capabilities.
     cap_add: [SETUID, SETGID]
@@ -159,13 +165,26 @@ services:
       timeout: 3s
       retries: 30
 
-  edgeflow:
-    # Built from the public EdgeFlow repository at the pinned commit (read-only; EdgeFlow is never modified). Listens on the
-    # private network only. The registry lives in its own database with its own least-privilege user.
-    <<: *hardening
+  edgeflow-base:
+    # EdgeFlow exactly as published at the pinned commit (read-only; EdgeFlow is never modified). Build-only: it is never started
+    # (zero replicas); `edgeflow` below is built on top of it.
+    deploy:
+      replicas: 0
     build:
       context: https://github.com/iamankoo/EdgeFlow.git#169b4c885787514b56558f54f8cdfb35b87f1933
-    image: jingle-staging/edgeflow:169b4c8
+    image: jingle-staging/edgeflow-base:169b4c8
+
+  edgeflow:
+    # The unmodified EdgeFlow image plus the Ubuntu security update (infra/staging/Dockerfile.edgeflow, Phase 9.4); same user,
+    # entrypoint, ports and health check. Listens on the private network only. The registry lives in its own database with its own
+    # least-privilege user.
+    <<: *hardening
+    build:
+      context: .
+      dockerfile: Dockerfile.edgeflow
+      additional_contexts:
+        base: service:edgeflow-base
+    image: jingle-staging/edgeflow:169b4c8-hardened
     depends_on:
       postgres:
         condition: service_healthy
@@ -330,7 +349,10 @@ services:
     # `--profile turn`. Needs a certificate for the TURN host name. Shares nothing with the other services. Peers in private
     # ranges are denied, so the relay cannot reach the private network.
     profiles: [turn]
-    image: coturn/coturn@sha256:e2bca2f79a4269d7240de5872ab60a9305013ad37296d2acf14f9510874346be
+    image: jingle-staging/turn:local # infra/staging/Dockerfile.turn: the pinned official image with its packages upgraded (Phase 9.4)
+    build:
+      context: .
+      dockerfile: Dockerfile.turn
     restart: unless-stopped
     network_mode: host
     environment:

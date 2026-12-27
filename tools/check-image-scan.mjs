@@ -93,7 +93,16 @@ for (const e of exceptions) {
     fail(`an exception needs id, package, reason, approvedBy and expires: ${JSON.stringify(e)}`);
   if (Date.parse(e.expires) < Date.now()) fail(`the exception for ${e.id} expired on ${e.expires}`);
 }
-const accepted = (v) => exceptions.find((e) => e.id === v.VulnerabilityID && e.package === v.PkgName);
+// An exception covers one finding (id and package) and, when it names images, only in those images (Phase 9.4: an exception
+// for the entry proxy must not excuse the same package in another component).
+const artifact = data.ArtifactName ?? '';
+const accepted = (v) =>
+  exceptions.find(
+    (e) =>
+      e.id === v.VulnerabilityID &&
+      e.package === v.PkgName &&
+      (!Array.isArray(e.images) || e.images.includes(artifact)),
+  );
 
 const counts = {};
 const blocking = [];
