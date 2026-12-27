@@ -130,3 +130,32 @@ describe('correlation id acceptance (client-supplied values are not trusted)', (
     }
   });
 });
+
+describe('sensitive-log scan of the source', () => {
+  it('no logging call in the server source puts a secret, a message body, a signalling payload or an address into a log field', async () => {
+    const { readdirSync, readFileSync, statSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const root = join(import.meta.dirname, '..');
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const path = join(dir, name);
+        if (statSync(path).isDirectory()) walk(path);
+        else if (path.endsWith('.ts') && !path.endsWith('.test.ts')) files.push(path);
+      }
+    };
+    walk(root);
+    // `log.info({ ... }, 'msg')`, `logger.warn({ ... })`, `this.log.error({ ... })`: the first-argument object literal on one or more lines.
+    const call = /\b(?:log|logger)\.(?:info|warn|error|debug|fatal)\(\s*\{([^}]*)\}/g;
+    const forbidden =
+      /\b(email|password|passwordHash|token|secret|sdp|candidate|cookie|authorization|text|body|username|ip|remoteAddress|userId|arilId|sessionId)\b\s*[:,}]/;
+    const offenders: string[] = [];
+    for (const file of files) {
+      const source = readFileSync(file, 'utf8');
+      for (const match of source.matchAll(call)) {
+        if (forbidden.test(`${match[1]} }`)) offenders.push(`${file}: ${match[0].slice(0, 100)}`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+});

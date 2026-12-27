@@ -33,6 +33,7 @@ interface Row {
   viewport: string;
   page: string;
   overflowPx: number;
+  overflowers: string[];
   axeViolations: string[];
   h1: number;
   headingSkips: number;
@@ -89,6 +90,13 @@ async function inspect(page: Page, project: string, viewport: string, label: str
       }
       return {
         overflowPx: doc.scrollWidth - doc.clientWidth,
+        overflowers: [...document.querySelectorAll('body *')]
+          .filter((e) => e.getBoundingClientRect().right > doc.clientWidth + 0.5)
+          .slice(0, 6)
+          .map(
+            (e) =>
+              `${e.tagName.toLowerCase()}.${String(e.getAttribute('class') ?? '').slice(0, 60)} right=${Math.round(e.getBoundingClientRect().right)}`,
+          ),
         h1: levels.filter((l) => l === 1).length,
         headingSkips: skips,
         main: document.querySelectorAll('main, [role=main]').length,
@@ -104,6 +112,7 @@ async function inspect(page: Page, project: string, viewport: string, label: str
     viewport,
     page: label,
     overflowPx: measured.overflowPx,
+    overflowers: measured.overflowers,
     axeViolations: axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`),
     h1: measured.h1,
     headingSkips: measured.headingSkips,
@@ -117,7 +126,7 @@ async function inspect(page: Page, project: string, viewport: string, label: str
 
 function expectClean(row: Row) {
   const where = `${row.viewport} ${row.page}`;
-  expect(row.overflowPx, `${where}: horizontal overflow`).toBeLessThanOrEqual(0);
+  expect(row.overflowPx, `${where}: horizontal overflow (${row.overflowers.join(' | ')})`).toBeLessThanOrEqual(0);
   expect(row.axeViolations, `${where}: axe`).toEqual([]);
   expect(row.mainLandmarks, `${where}: exactly one main landmark`).toBe(1);
   expect(row.h1, `${where}: at most one h1`).toBeLessThanOrEqual(1);
