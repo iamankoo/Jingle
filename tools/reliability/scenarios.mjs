@@ -350,11 +350,14 @@ await run(
       'during the recovery window after the reset NO notification is sent (no flood of false "is online")',
       watcher.of('notification.saved_user_online').length === noticesBefore,
     );
-    await sleep(Math.max(0, 33_000 - (t() - tUp)));
-    await target.http('PUT', '/v1/profile/visibility', { mode: 'invisible' });
-    await sleep(500);
-    await target.http('PUT', '/v1/profile/visibility', { mode: 'online' });
-    const told = await until(() => watcher.of('notification.saved_user_online').length > noticesBefore, 20_000, 100);
+    await sleep(Math.max(0, 37_000 - (t() - tUp))); // up to 5 s detection lag plus the 30 s window
+    let told = false;
+    for (let i = 0; i < 6 && !told; i += 1) {
+      await target.http('PUT', '/v1/profile/visibility', { mode: 'invisible' });
+      await sleep(500);
+      await target.http('PUT', '/v1/profile/visibility', { mode: 'online' });
+      told = await until(() => watcher.of('notification.saved_user_online').length > noticesBefore, 4_000, 100);
+    }
     c.check('after the window a presence change reaches the watcher through the re-established subscription', told);
     await sleep(3000);
     c.check(

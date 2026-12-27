@@ -4,6 +4,14 @@ All notable changes to Jingle Mingle. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+### Phase 9, tasks 9.6 and 9.7: failure recovery, backup, restore and disaster recovery (2026-12-27; implemented in PR #13, not closed)
+
+- **Changed (behaviour):** `/readyz` probes now time out after 2 s (`READINESS_CHECK_TIMEOUT_MS`), so a black-holed dependency reports `not_ready` instead of hanging. New low-cardinality metrics `jingle_dependency_up`, `jingle_dependency_recoveries_total`, `jingle_dependency_outage_seconds` (labels: role, dependency).
+- **Added (9.6):** `tools/reliability/` failure-injection harness (closed set of faults, refuses unidentified environments, always restores) and 13 scenarios: PostgreSQL, Valkey, API, Gateway, Workers, outbox, graceful shutdown. Inventory in `docs/reliability/phase9-6-failure-mode-inventory.md`.
+- **Added (9.7):** `tools/backup/` (`pg_dump` custom-format backup with metadata, optional AES-256-GCM, verification including a full data read, restore that only accepts a disposable target), `npm run db:restore-aril` (runbook step 3 of data-lifecycle.md 6.7, with audit-chain verification), the disaster-recovery drill and the combined drill, `.github/workflows/recovery.yml`. Document: `docs/reliability/phase9-7-backup-restore-disaster-recovery.md`.
+- **Found:** a truncated custom-format dump passed `pg_restore --list`; verification now reads every data block. The notification recovery window opens when the reset is detected (up to 5 s in the Gateway, 10 s in the Workers), not at the reset.
+- **Not done:** no backup schedule, off-site storage, key custody or ageing (OD-41, OD-42 open); no production RPO/RTO (blocked); no external deletion ledger. No migration, no EdgeFlow change.
+
 ### Phase 9, tasks 9.4 and 9.5: security assessment and performance verification (2026-12-27; implemented in PR #12, not closed)
 
 - **Security:** the server image is now Alpine (digest-pinned, no package manager); PostgreSQL and coturn are derived images with upgraded packages; PostgreSQL's gosu is rebuilt from source; Valkey is re-pinned. Before: 1 CRITICAL + 34 HIGH (server), 3 + 81 (PostgreSQL), 8 + 137 (coturn), 3 HIGH (Valkey). After: 0 CRITICAL, 0 HIGH. CI scans all six images and gates on CRITICAL and HIGH; the Caddy exception is unchanged and limited to the entry proxy images; its expiry and scope are tested by running the gate on synthetic reports. EdgeFlow now runs from a derived image (the unmodified pinned build plus the Ubuntu security update, owner-approved 2026-12-27), which removes HIGH `CVE-2026-150246` (`login`, `passwd`) without any exception.
