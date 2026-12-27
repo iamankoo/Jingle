@@ -34,7 +34,7 @@ export function KeywordInput({
   return (
     <div className="flex flex-col gap-2">
       <div className="flex gap-2">
-        <div className="flex flex-1 flex-col gap-1">
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
           <label htmlFor="keyword-input" className="sr-only">
             Add a keyword
           </label>
@@ -49,7 +49,7 @@ export function KeywordInput({
             placeholder="e.g. music, travel, football"
             aria-describedby="keyword-hint keyword-error"
             aria-invalid={error ? true : undefined}
-            className="min-h-11 rounded-xl border border-line bg-white px-3 text-base text-ink placeholder:text-muted"
+            className="min-h-11 w-full min-w-0 rounded-xl border border-line bg-white px-3 text-base text-ink placeholder:text-muted"
           />
         </div>
         <Button variant="secondary" onClick={() => commit(draft)}>

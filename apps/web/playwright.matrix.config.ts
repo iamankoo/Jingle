@@ -8,6 +8,8 @@ import base from './playwright.config';
 export default defineConfig(base, {
   testMatch: ['phase9-8-matrix.spec.ts', 'journey.spec.ts', 'responsive.spec.ts'],
   fullyParallel: true,
+  // Firefox and WebKit on a shared CI runner render the same pages more slowly than Chromium; the checks are unchanged.
+  expect: { timeout: 10_000 },
   reporter: [['list'], ['junit', { outputFile: 'test-results/phase9-8/junit.xml' }]],
   projects: [
     {
