@@ -4,6 +4,14 @@ All notable changes to Jingle Mingle. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+### Phase 9, tasks 9.10 and 9.11: final integration and acceptance audit (2026-12-28; implemented in PR #15, Phase 9 not closed)
+
+- **Added:** an application error boundary (`ErrorBoundary.tsx`): a render exception shows an accessible alert with one retry and a home link instead of a blank page, logs only the error class, component name, route and time, and shows nothing from the error. Eight unit tests.
+- **Added (9.11):** `staging:verify-edgeflow` now also checks an open WebSocket surviving an EdgeFlow outage and an API outage, a hung (paused) API ending at the 5 s upstream timeout, a PostgreSQL outage with recovery and no restart, and the latency EdgeFlow adds against the direct path.
+- **Changed (test):** the identity leak scan searches for a real ARIL ID exactly (`ARIL` and eight digits) and for the bare word with random 22-plus-character tokens removed. It failed once in CI, probably by a chance match inside a random token (unproven).
+- **Documentation:** `docs/acceptance/phase9-10-evidence-reconciliation.md` and `docs/acceptance/phase9-final-acceptance-matrix.md`; the traceability matrix shows the latest run.
+- **Result:** recommendation NOT READY to close Phase 9: AC-1, AC-4, AC-7 and several items are BLOCKED by OD-41 and OD-42, the device and screen-reader checks are BLOCKED, three targets are unapproved, and the system-design documentation audit is not done. No migration, no EdgeFlow change.
+
 ### Phase 9, tasks 9.8 and 9.9: device and accessibility testing, observability and EdgeFlow integration verification (2026-12-28; implemented in PR #14, not closed)
 
 - **Added (9.8):** `apps/web/e2e/phase9-8-matrix.spec.ts` and `playwright.matrix.config.ts` (9 viewports, every page and dialog state, Chromium, Firefox and WebKit: overflow, axe, landmarks, headings, target size, keyboard and focus, reduced motion, zoom, permissions denied, Admin Console), `.github/workflows/device-matrix.yml`, the report `docs/testing/phase9-8-device-accessibility-report.md` and the manual checklist `docs/testing/phase9-8-manual-device-checklist.md`.

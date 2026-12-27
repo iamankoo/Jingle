@@ -22,7 +22,21 @@ Journey names and steps are those of [system-design/overview.md](../../system-de
 | **J12** Staff moderation of a report | user + staff | Moderation, Administration | queue, review, suspend, active call ended, audit log | `phase8.spec`: J12 | `phase8` | none |
 | **J13** Refresh, exit and logout | 2 users | Client, Presence, Social Graph | refresh clears Recent Users; exit ends the call for the partner; logout invalidates recent references, saved list unchanged | `phase7.spec`: refresh clears Recent Users; `phase7-faults.spec`: reload during a call; `phase5.spec`: logout closes the socket; **`phase9-journeys.spec`: J13 tab exit and logout (new)** | `phase6`, `phase7` | none |
 
-## Result of the last runs
+## Latest run (Phase 9.10 audit, 2026-12-28)
+
+Linux CI, GitHub Actions run 52162799903 on pull request 14 (head `4f02bc8`, merged as `205a174`), all seven jobs green; this supersedes the table below, which is kept as history.
+
+| Layer | Passed | Failed | Skipped |
+|---|---|---|---|
+| Unit and web (quality job) | 643 | 0 | 1 |
+| Integration, real PostgreSQL and Valkey (19 files) | 394 | 0 | 0 |
+| Real-backend browser tests (J1 to J13 among them) | 42 | 0 | 3 (pre-existing) |
+| UI tests (mock UI, axe, responsive) | 51 | 0 | 0 |
+| J13 repeated 30 times (`j13-stability`, run 52162796788) | 30 | 0 | 0 |
+
+Still **not** verified: any journey against a real public staging environment.
+
+## Earlier result (Phase 9.3, kept as history)
 
 Linux CI, GitHub Actions run 51980684084 on pull request 10 (head `98db191`, merged as `3906e20`), all seven jobs green:
 

@@ -57,6 +57,16 @@ Local evidence only: one host, no network latency or packet loss, no orchestrato
 
 The previous digest was not assumed; the value above is from this run.
 
+## 4b. Added in 9.11 (PR #15, CI run 52166437998, 49 checks passed)
+
+| Check | Result |
+|---|---|
+| An open WebSocket (Caddy to Gateway) during an EdgeFlow outage and during an API outage | stayed open, answered a ping afterwards |
+| Latency EdgeFlow adds (300 sequential requests, direct versus through EdgeFlow, one host, no load) | direct p50 0.64 ms / p95 1.26 ms; through EdgeFlow 1.15 / 1.89 ms; adds 0.51 / 0.62 ms |
+| Hung API (`docker pause`) | **504 after 10.1 s**, body `the backend did not respond in time`. The configured `request_timeout_ms` is 5000, so the wait is about twice the setting (probably a retry in EdgeFlow). Not investigated further; EdgeFlow is not modified. Recorded as a finding: the longest a person waits on a hung API is about 10 s |
+| PostgreSQL stopped | `/v1/session` 503 in 2 ms; recovery without restarting EdgeFlow or the API |
+| Oversized bodies | 200 KiB answered 403 (refused before the body limit is reached), 2 MiB answered 413 |
+
 ## 5. Remaining gaps
 
 - Real staging (OD-41): DNS, TLS from a real certificate authority, an orchestrator's restart behaviour, real client addresses behind Cloudflare.
