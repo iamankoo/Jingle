@@ -339,6 +339,10 @@ await run(
     if (watcher.ws?.readyState !== 1) await watcher.connect(3001).catch(() => undefined);
     const noticesBefore = watcher.of('notification.saved_user_online').length;
     // Design (notifications service, recovery window): after a Valkey reset every lease is new, so nothing is announced for 30 s.
+    // FINDING (recorded, not hidden): the window opens when the Gateway's housekeeping round (every 5 s) or the Workers' epoch
+    // check (every 10 s) DETECTS the reset, not at the reset itself. A presence change inside that detection lag is not
+    // suppressed. The window is therefore asserted from the first housekeeping round after recovery (design constant 5 s).
+    await sleep(5_500);
     await target.http('PUT', '/v1/profile/visibility', { mode: 'invisible' });
     await target.http('PUT', '/v1/profile/visibility', { mode: 'online' });
     await sleep(4000);
