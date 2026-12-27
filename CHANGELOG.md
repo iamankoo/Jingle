@@ -4,6 +4,14 @@ All notable changes to Jingle Mingle. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+### Phase 9, tasks 9.4 and 9.5: security assessment and performance verification (2026-12-27; implemented in PR #12, not closed)
+
+- **Security:** the server image is now Alpine (digest-pinned, no package manager); PostgreSQL and coturn are derived images with upgraded packages; PostgreSQL's gosu is rebuilt from source; Valkey is re-pinned. Before: 1 CRITICAL + 34 HIGH (server), 3 + 81 (PostgreSQL), 8 + 137 (coturn), 3 HIGH (Valkey). After: 0 CRITICAL, 0 HIGH. CI scans all six images and gates on CRITICAL and HIGH; the Caddy exception is unchanged and limited to the entry proxy images; its expiry and scope are tested by running the gate on synthetic reports. **Open:** HIGH `CVE-2026-150246` (`login`, `passwd`) in the unmodified EdgeFlow image (owner decision).
+- **Tests:** `phase9-security.test.ts` (authorization matrix, session replay, privilege-field injection, error leakage, and a real Valkey container stop/start outage test); `image-scan-gate.test.ts`.
+- **Performance:** `tools/performance/perf.mjs` and `.github/workflows/performance.yml`; the event bus now stamps deliveries so the existing server-boundary delivery latency metric is actually observed (it never was); finer histogram buckets around 200 ms.
+- **J13:** repeated-run workflow `j13-stability.yml`; 30/30 passes, twice, run alone; one failure in a full-suite run is unexplained (see the traceability matrix). A warning is now logged when a Recent Users entry cannot be issued for lack of names.
+- **Not done:** real staging, TURN load, RPO/RTO, availability and call-setup targets (no approved objective). No migration, no EdgeFlow change.
+
 ### Phase 9, tasks 9.2 and 9.3: data lifecycle, reconciliation and journey tests (2026-12-26; implemented, not closed)
 
 - **Added:** deletion and lifecycle reconciliation job in the Workers (every 5 minutes; bounded, idempotent, safe with several instances, fails closed, never touches an active account); metrics for every retention, purge and expiry job (runs, duration, items, backlog, last success), counts only in logs; `social.evictBlockCache`.
