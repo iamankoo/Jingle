@@ -57,7 +57,7 @@ The `identity.test.ts` "no ARIL ID … in ANY response" failure seen once in PR 
 | TURN relay throughput | not tested (no TURN host) | **BLOCKED** |
 | On a host sized like production, through the real edge | not done | BLOCKED (OD-41) |
 | Availability, time-to-match, call-setup success | no approved target | **OWNER DECISION REQUIRED** |
-| 9.9 change to request and event paths | two read-only queries in a gauge refresh, one counter increment. The `performance` workflow is path-filtered and did **not** run on PR #14; it was dispatched on PR #15's branch (result in the final report) | see the final report |
+| 9.9 change to request and event paths | two read-only queries in a gauge refresh, one counter increment. The `performance` workflow is path-filtered and did **not** run on PR #14; it was dispatched on PR #15's branch (run 52166619221, all checks passed): API p50/p95/p99 4.2/7.7/33.3 ms at 100 req/s with 0 errors (baseline 4.5/7.9/35.2), 1,000 of 1,000 WebSockets, presence propagation p95 552 ms, server-boundary delivery p95 ≤ 5 ms | no regression against the 9.5 baseline |
 
 ### 9.6 Failure and recovery
 | Requirement | Evidence | Status |
