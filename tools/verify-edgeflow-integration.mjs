@@ -17,6 +17,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import https from 'node:https';
+import { WebSocket } from 'ws';
 import { join } from 'node:path';
 
 const root = join(import.meta.dirname, '..');
@@ -100,7 +101,46 @@ const leaksInternals = (body) =>
     body,
   );
 
-const restore = ['edgeflow', 'http-api', 'realtime-gateway'];
+/** Opens an anonymous browser-like session through the entry proxy and returns its cookie and CSRF token. */
+const openSession = async () => {
+  const response = await via('/v1/session/age', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin: `https://${host}` },
+    body: JSON.stringify({ adult: true }),
+  });
+  const cookies = [].concat(response.headers['set-cookie'] ?? []).map((c) => c.split(';')[0]);
+  return { status: response.status, cookie: cookies.join('; '), csrf: JSON.parse(response.body || '{}').csrfToken };
+};
+/** A WebSocket through the entry proxy to the Gateway (self-issued certificate, Host and SNI set to the staging name). */
+const openSocket = (cookie, label) =>
+  new Promise((resolve) => {
+    const ws = new WebSocket(`wss://127.0.0.1:443/ws?ps=verify-${label}-${Date.now()}`, {
+      rejectUnauthorized: false,
+      servername: host,
+      headers: { host, origin: `https://${host}`, cookie },
+    });
+    const state = { ws, closed: false, closeCode: undefined };
+    ws.on('close', (code) => {
+      state.closed = true;
+      state.closeCode = code;
+    });
+    ws.on('error', () => undefined);
+    ws.on('open', () => resolve(state));
+    setTimeout(() => resolve(state), 10_000);
+  });
+const pingSocket = (state) =>
+  new Promise((resolve) => {
+    if (state.closed || state.ws.readyState !== WebSocket.OPEN) return resolve(false);
+    const timer = setTimeout(() => resolve(false), 5000);
+    state.ws.once('pong', () => {
+      clearTimeout(timer);
+      resolve(true);
+    });
+    state.ws.ping();
+  });
+
+const restore = ['edgeflow', 'http-api', 'realtime-gateway', 'postgres'];
+let socket;
 try {
   // ------------------------------------------------------------------ 1. the topology as configured
   const caddyfile = readFileSync(join(root, 'infra/staging/Caddyfile'), 'utf8');
@@ -205,6 +245,50 @@ try {
   check('a malformed X-Request-Id does not break the request', evilResp?.status === 200, String(evilResp?.status));
   void evil;
 
+  // ------------------------------------------------------------------ 3b. a WebSocket through the proxy, kept open
+  const session = await openSession();
+  check(
+    'an anonymous session can be opened through the entry proxy (age confirmation)',
+    session.status === 200 && session.cookie.length > 0,
+    String(session.status),
+  );
+  socket = await openSocket(session.cookie, 'a');
+  check(
+    'a WebSocket upgrades through the entry proxy to the Gateway and stays open',
+    socket.ws.readyState === WebSocket.OPEN,
+    `state ${socket.ws.readyState}`,
+  );
+  check('the open WebSocket answers a ping', await pingSocket(socket));
+
+  // ------------------------------------------------------------------ 3c. what EdgeFlow adds
+  const timing = compose(
+    'exec',
+    '-T',
+    'http-api',
+    'node',
+    '-e',
+    `(async()=>{const t=async(u,n)=>{const out=[];for(let i=0;i<n;i++){const s=performance.now();const r=await fetch(u);await r.text();if(r.status!==200)throw new Error(u+' '+r.status);out.push(performance.now()-s)}return out};const q=(a,p)=>a.slice().sort((x,y)=>x-y)[Math.floor(p/100*a.length)];await t('http://127.0.0.1:3000/v1/session',20);await t('http://edgeflow:8080/proxy/api/v1/session',20);const d=await t('http://127.0.0.1:3000/v1/session',300);const e=await t('http://edgeflow:8080/proxy/api/v1/session',300);console.log(JSON.stringify({d50:q(d,50),d95:q(d,95),e50:q(e,50),e95:q(e,95)}))})().catch((x)=>console.log(JSON.stringify({error:String(x)})))`,
+  );
+  const latency = JSON.parse(timing.trim().split('\n').pop());
+  check(
+    'the latency of the direct path and of the path through EdgeFlow was measured (300 sequential requests each)',
+    latency.error === undefined,
+    latency.error ?? '',
+  );
+  if (latency.error === undefined) {
+    measure('direct API p50 / p95, ms', `${latency.d50.toFixed(2)} / ${latency.d95.toFixed(2)}`);
+    measure('through EdgeFlow p50 / p95, ms', `${latency.e50.toFixed(2)} / ${latency.e95.toFixed(2)}`);
+    measure(
+      'EdgeFlow adds p50 / p95, ms',
+      `${(latency.e50 - latency.d50).toFixed(2)} / ${(latency.e95 - latency.d95).toFixed(2)}`,
+    );
+    check(
+      'EdgeFlow adds less than 25 ms at p95 on this host (an indicative guard, not an OD-27 objective)',
+      latency.e95 - latency.d95 < 25,
+      `${(latency.e95 - latency.d95).toFixed(2)} ms`,
+    );
+  }
+
   const usersBefore = psql('SELECT count(*) FROM identity.users');
   const migrationsBefore = psql('SELECT count(*) FROM jingle_migrations.applied');
 
@@ -249,6 +333,11 @@ try {
     'EdgeFlow outage',
   );
   check('EdgeFlow outage: /ws and the web app were never affected', (await okWs()) && (await via('/')).status === 200);
+  check(
+    'EdgeFlow outage: the open WebSocket was not closed and still answers a ping',
+    await pingSocket(socket),
+    `closed=${socket.closed} code=${socket.closeCode}`,
+  );
 
   await waitFor(okApi, 60_000);
   await drill(
@@ -278,6 +367,11 @@ try {
     'API outage: /ws still answered by the Gateway and the web app still served',
     (await okWs()) && (await via('/')).status === 200,
   );
+  check(
+    'API outage: the open WebSocket was not closed and still answers a ping',
+    await pingSocket(socket),
+    `closed=${socket.closed} code=${socket.closeCode}`,
+  );
 
   await waitFor(okApi, 60_000);
   await drill(
@@ -301,6 +395,41 @@ try {
     'Gateway outage',
   );
   check('Gateway outage: the HTTP API path was never affected', await okApi());
+
+  // A hung (not stopped) API: EdgeFlow's upstream timeout (request_timeout_ms 5000) must end the request.
+  await waitFor(okApi, 60_000);
+  compose('pause', 'http-api');
+  const hung = await via('/v1/session', { timeoutMs: 30_000 });
+  compose('unpause', 'http-api');
+  check(
+    'API hung: the request ends as a controlled 5xx near the 5 s upstream timeout, not a hang',
+    hung.status >= 500 && hung.status < 600 && hung.ms < 12_000,
+    `${hung.status} in ${hung.ms} ms`,
+  );
+  measure('hung API: failing request answered in ms', hung.ms);
+  check(
+    'API hung: the failure body reveals no internal name or address',
+    !leaksInternals(hung.body),
+    hung.body.slice(0, 80),
+  );
+  check('API hung: routing returns by itself after the API answers again', await waitFor(okApi, 60_000, 1000));
+
+  // PostgreSQL (EdgeFlow's registry and the application's store share it here): a bounded failure, then recovery with no restart.
+  socket.ws.close();
+  compose('stop', 'postgres');
+  const dbDown = await via('/v1/session', { timeoutMs: 30_000 });
+  measure('PostgreSQL stopped: /v1/session answered with status', dbDown.status);
+  measure('PostgreSQL stopped: answered in ms', dbDown.ms);
+  check(
+    'PostgreSQL stopped: the request ends in a bounded time without leaking internals',
+    dbDown.ms < 15_000 && !leaksInternals(dbDown.body),
+    `${dbDown.status} in ${dbDown.ms} ms`,
+  );
+  compose('start', 'postgres');
+  check(
+    'PostgreSQL returns: the API path recovers by itself, with no EdgeFlow or API restart',
+    await waitFor(okApi, 180_000, 2000),
+  );
 
   // ------------------------------------------------------------------ 5. state intact, readiness truthful again
   check(
@@ -330,6 +459,11 @@ try {
 } catch (error) {
   check('the verification ran to the end', false, error instanceof Error ? error.message : String(error));
 } finally {
+  try {
+    compose('unpause', 'http-api');
+  } catch {
+    /* not paused */
+  }
   for (const service of restore) {
     try {
       compose('start', service);
