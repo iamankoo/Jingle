@@ -1,6 +1,6 @@
 # Camera Enhancements
 
-> **Implementation status: Implemented in Phase 7 (classical, provisional); closure pending.** The raw-camera fallback on context loss was added in closure step 6.
+> **Implementation status: Implemented in Phase 7 (classical, provisional); closed by the owner on 2026-12-20 with exceptions (Phases.md).** The raw-camera fallback on context loss was added in closure step 6.
 
 ## 1. Overview and Purpose
 

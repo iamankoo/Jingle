@@ -151,4 +151,6 @@ OD-01 (continuation sequence, boundaries, gaps), OD-02 (guest allocation and pro
 
 ## 14. Implementation Status
 
-**Partly implemented (Phase 1).** The counter (start and minimum 11), the reservation register, the allocation ceiling, the development ledger with the reserved range, and the ceiling-extension worker exist. Allocation itself, `identity.users` and its triggers come in Phase 3.
+**Superseded 2026-12-28 (Phase 9.10 audit): allocation, `identity.users`, its triggers, sessions and the ARIL ledger were implemented in Phase 3 (closed 2026-12-13); account deletion in Phase 4. The Phase 1 status that follows is historical.**
+
+**Partly implemented (Phase 1) — historical.** The counter (start and minimum 11), the reservation register, the allocation ceiling, the development ledger with the reserved range, and the ceiling-extension worker exist. Allocation itself, `identity.users` and its triggers come in Phase 3.

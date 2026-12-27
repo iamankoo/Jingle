@@ -1,6 +1,6 @@
 # Administration and RBAC
 
-> **Implementation status: Not implemented.**
+> **Implementation status: Implemented in Phase 8 (built and tested in CI; Phase 8 is not formally closed). Nothing is deployed; see section 14 and [Phases.md](../Phases.md).**
 
 ## 1. Overview and Purpose
 

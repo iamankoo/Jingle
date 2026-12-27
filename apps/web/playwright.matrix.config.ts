@@ -6,7 +6,7 @@ import base from './playwright.config';
  * Playwright's Firefox is a patched build; viewports are emulated. This is not physical-device evidence.
  */
 export default defineConfig(base, {
-  testMatch: ['phase9-8-matrix.spec.ts', 'journey.spec.ts', 'responsive.spec.ts'],
+  testMatch: ['phase9-8-matrix.spec.ts', 'journey.spec.ts', 'responsive.spec.ts', 'error-boundary.spec.ts'],
   fullyParallel: true,
   // Firefox and WebKit on a shared CI runner render the same pages more slowly than Chromium; the checks are unchanged.
   expect: { timeout: 10_000 },

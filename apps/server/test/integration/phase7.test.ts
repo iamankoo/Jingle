@@ -42,6 +42,7 @@ import { realtimeOutboxHandlers } from '../../src/roles/realtime/outbox-handlers
 import { matchingOutboxHandlers } from '../../src/roles/realtime/matching-handlers.js';
 import { verifyTurnCredential, type IceSettings } from '../../src/modules/call-orchestrator/index.js';
 import { appStore, bus, eventually, ownerStore, resetDatabase, sleep, valkey } from './helpers.js';
+import { findLeaks } from '../support/identifier-scan.js';
 
 const ORIGIN = 'http://localhost:5173';
 const PASSWORD = 'correct horse battery staple';
@@ -88,6 +89,10 @@ const ICE: IceSettings = {
 
 const logLines: string[] = [];
 const transcript: string[] = [];
+/** Every WebSocket frame any test client received, exactly as it came over the wire. */
+const wireFrames: string[] = [];
+/** The internal identifiers of every identity the suite created (read from the database after each test). */
+const seededArils = new Map<number, string>();
 const logger = createLogger(
   { level: 'debug', role: 'realtime-gateway', instanceId: 'test' },
   { write: (l: string) => void logLines.push(l) },
@@ -340,6 +345,7 @@ function connect(
     const events: Msg[] = [];
     const waiters: { event: string; resolve: (m: Msg) => void }[] = [];
     ws.on('message', (raw) => {
+      wireFrames.push(raw.toString());
       const m = JSON.parse(raw.toString()) as Msg;
       events.push(m);
       for (const w of [...waiters]) {
@@ -458,6 +464,10 @@ beforeAll(async () => {
 
 afterEach(async () => {
   for (const s of sockets.splice(0)) await s.close().catch(() => undefined);
+  for (const row of (
+    await owner.query<{ user_id: string; aril_id: string }>('SELECT user_id, aril_id FROM identity.users')
+  ).rows)
+    seededArils.set(Number(row.user_id), row.aril_id);
   await sleep(150); // the servers finish their close handling (it may re-score leases) before the wipe
   // The ACL denies KEYS (as in production), so the keys of the users this test made are named explicitly.
   const stale = ['presence:live', 'presence:anon', 'presence:count', 'notification:suppress-until'];
@@ -1329,5 +1339,26 @@ describe('D5: a call whose media cannot recover', () => {
     await quiet();
     expect(await matchesTotal()).toBe(1);
     expect(partner.count('call.ended')).toBe(0);
+  });
+});
+
+// ======================================================================= identifier-leak scan of everything a client saw
+
+describe('internal identifiers never reach a client', () => {
+  it('finds no ARIL ID or numeric user id in any HTTP response, WebSocket frame or log line of this suite', () => {
+    // A positive control first: the scan reports a deliberately seeded leak.
+    const seeded = { arilIds: [...seededArils.values()], userIds: [...seededArils.keys()] };
+    expect(seeded.arilIds.length).toBeGreaterThan(5);
+    expect(findLeaks(`{"peer":"${seeded.arilIds[0]}"}`, seeded).map((l) => l.kind)).toContain('seeded-aril-id');
+    expect(findLeaks(`{"peerUser":${seeded.userIds[0]}}`, seeded).map((l) => l.kind)).toContain('seeded-user-id');
+    // The traffic the scan covers was real and substantial, not an empty list.
+    expect(wireFrames.length).toBeGreaterThan(50);
+    expect(transcript.length).toBeGreaterThan(50);
+    const wire = findLeaks(wireFrames.join('\n'), seeded);
+    const http = findLeaks(transcript.join('\n'), seeded);
+    const logs = findLeaks(logLines.join('\n'), seeded);
+    expect(wire).toEqual([]);
+    expect(http).toEqual([]);
+    expect(logs).toEqual([]);
   });
 });

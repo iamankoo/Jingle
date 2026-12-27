@@ -1,6 +1,6 @@
 # Presence and Notifications
 
-> **Implementation status: Implemented in Phase 5; closure pending** (leases, epochs, Transition Detector, Visibility Filter, Counter Aggregator, Notification Dispatcher; verified in a Codespace, see Phases.md). Implementation notes:
+> **Implementation status: Implemented in Phase 5; closed by the owner on 2026-12-20 with exceptions (Phases.md)** (leases, epochs, Transition Detector, Visibility Filter, Counter Aggregator, Notification Dispatcher; verified in a Codespace, see Phases.md). Implementation notes:
 >
 > - Timings are provisional: lease 45 s, connection 60 s, disconnect grace 10 s, flap debounce 5 s, epoch 24 h, pair cooldown 60 s, store-reset recovery window 30 s, counter broadcast every 5 s, presence sweep every 15 s.
 > - Presence changes are applied atomically with Valkey Lua scripts (`modules/presence/scripts.ts`), so the application ACL needs `+@scripting`. Offline detection is a sweep of the `presence:live` sorted set; keyspace notifications are not used.

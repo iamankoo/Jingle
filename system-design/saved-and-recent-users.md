@@ -1,6 +1,6 @@
 # Saved Users, Recent Users and Connection Requests
 
-> **Implementation status: Saved users and blocks (Phase 4), connection requests (Phase 6) and Recent Users (Phase 7) are implemented; closure of Phases 6 and 7 is pending.** A recent-entry reference is bound to the page session it was issued to. Saving needs no consent and sends no notification (DBD-75).
+> **Implementation status: Saved users and blocks (Phase 4), connection requests (Phase 6) and Recent Users (Phase 7) are implemented; Phases 6 and 7 were closed by the owner on 2026-12-20 with exceptions (Phases.md).** A recent-entry reference is bound to the page session it was issued to. Saving needs no consent and sends no notification (DBD-75).
 
 ## 1. Overview and Purpose
 

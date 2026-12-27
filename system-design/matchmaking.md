@@ -1,6 +1,6 @@
 # Matchmaking
 
-> **Implementation status: Implemented in Phase 6; closure pending.** A search belongs to the tab that started it (see section 14 and [Phases.md](../Phases.md)).
+> **Implementation status: Implemented in Phase 6; closed by the owner on 2026-12-20 with exceptions (Phases.md).** A search belongs to the tab that started it (see section 14 and [Phases.md](../Phases.md)).
 
 ## 1. Overview and Purpose
 

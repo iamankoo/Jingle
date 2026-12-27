@@ -396,13 +396,29 @@ try {
   );
   check('Gateway outage: the HTTP API path was never affected', await okApi());
 
-  // A hung (not stopped) API: EdgeFlow's upstream timeout (request_timeout_ms 5000) must end the request.
+  // A hung (not stopped) API. EdgeFlow's upstream attempt is capped by proxy.upstream_timeout_ms (10000) and the whole
+  // request by reliability.timeout.total_timeout_ms (12000); server.request_timeout_ms (5000) is the INBOUND read timeout and
+  // does not apply to a request that was received completely. A retry would need to fit inside the 12 s total.
   await waitFor(okApi, 60_000);
+  const hungId = `hung-${Date.now().toString(36)}-probe`;
+  const baseId = `base-${Date.now().toString(36)}-probe`;
+  await via('/v1/session', { headers: { 'x-request-id': baseId } });
   compose('pause', 'http-api');
-  const hung = await via('/v1/session', { timeoutMs: 30_000 });
+  const hung = await via('/v1/session', { timeoutMs: 30_000, headers: { 'x-request-id': hungId } });
   compose('unpause', 'http-api');
+  await sleep(3000);
+  const attemptsOf = (id) => (compose('logs', '--since', '3m', 'http-api').match(new RegExp(id, 'g')) ?? []).length;
+  const hungLines = attemptsOf(hungId);
+  const baseLines = attemptsOf(baseId);
+  measure('API log lines for one normal request', baseLines);
+  measure('API log lines for the hung request after the API resumed', hungLines);
   check(
-    'API hung: the request ends as a controlled 5xx near the 5 s upstream timeout, not a hang',
+    'API hung: EdgeFlow sent the request once (no retry reached the API)',
+    hungLines <= baseLines,
+    `${hungLines} lines against ${baseLines} for a normal request`,
+  );
+  check(
+    'API hung: the request ends as a controlled 5xx at the 10 s upstream timeout (inside the 12 s total), not a hang',
     hung.status >= 500 && hung.status < 600 && hung.ms < 12_000,
     `${hung.status} in ${hung.ms} ms`,
   );

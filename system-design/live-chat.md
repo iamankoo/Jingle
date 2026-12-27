@@ -1,6 +1,6 @@
 # Live Chat
 
-> **Implementation status: Implemented in Phase 7; closure pending.** Delivery through the reconnect grace period was added in closure step 6 (see section 14).
+> **Implementation status: Implemented in Phase 7; closed by the owner on 2026-12-20 with exceptions (Phases.md).** Delivery through the reconnect grace period was added in closure step 6 (see section 14).
 
 ## 1. Overview and Purpose
 
