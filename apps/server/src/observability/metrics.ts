@@ -28,6 +28,11 @@ export interface Metrics {
   readonly notificationsDelivered: Counter;
   readonly notificationsSkipped: Counter<'reason'>;
   readonly busDeliveries: Counter<'kind'>;
+  /** Phase 9.6: 1 while the dependency answered its last readiness probe, 0 otherwise. Updated when readiness is probed. */
+  readonly dependencyUp: Gauge<'dependency'>;
+  readonly dependencyRecoveries: Counter<'dependency'>;
+  /** How long a dependency was seen unavailable before it answered again (as seen by readiness probes). */
+  readonly dependencyOutageSeconds: Histogram<'dependency'>;
   /** Phase 6 (task 6.12). Fixed label sets only: no user, call or queue content. */
   readonly matchQueueSeekers: Gauge;
   readonly matchJoined: Counter<'kind'>;
@@ -278,6 +283,25 @@ export function createMetrics(role: string): Metrics {
       name: 'jingle_bus_deliveries_total',
       help: 'Deliveries received from the event bus by a gateway',
       labelNames: ['kind'],
+      registers: [registry],
+    }),
+    dependencyUp: new Gauge({
+      name: 'jingle_dependency_up',
+      help: 'Whether the dependency answered the last readiness probe',
+      labelNames: ['dependency'],
+      registers: [registry],
+    }),
+    dependencyRecoveries: new Counter({
+      name: 'jingle_dependency_recoveries_total',
+      help: 'Times a dependency answered again after a failed readiness probe',
+      labelNames: ['dependency'],
+      registers: [registry],
+    }),
+    dependencyOutageSeconds: new Histogram({
+      name: 'jingle_dependency_outage_seconds',
+      help: 'Time between the first failed and the first successful readiness probe of a dependency',
+      labelNames: ['dependency'],
+      buckets: [1, 2, 5, 10, 30, 60, 120, 300, 900, 3600],
       registers: [registry],
     }),
   };
