@@ -161,3 +161,5 @@ OD-20 (telemetry retention), OD-27 (SLOs, RPO, RTO: partially decided on 2026-12
 ## 14. Implementation Status
 
 See [Phases.md](../Phases.md) for the current implementation status.
+
+**Audit note 2026-12-28 (Phase 9.10):** implemented and CI-verified: structured logs with correlation ids, the metrics set (including the Phase 9.9 outbox and store-reset gauges), health and readiness, recovery after Valkey reset and PostgreSQL outage, backup and restore tooling with a local restore drill. NOT done: a metrics collector, dashboards, alert delivery (OD-41), runtime backup metrics (OD-42), tested production RPO and RTO. Evidence: [docs/operations/phase9-9-observability-report.md](../docs/operations/phase9-9-observability-report.md) and [docs/acceptance/phase9-final-acceptance-matrix.md](../docs/acceptance/phase9-final-acceptance-matrix.md).

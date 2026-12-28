@@ -1177,7 +1177,12 @@ describe('security scans (X-2, X-3; Phases.md section D)', () => {
   it('no ARIL ID, user id, token hash or database field appears in ANY response of this suite', () => {
     expect(transcript.length).toBeGreaterThan(100);
     const all = transcript.join('\n');
-    expect(all).not.toMatch(/ARIL/i);
+    // An ARIL ID is "ARIL" and eight digits (12 characters): it is searched for in the whole transcript, exactly.
+    expect(all).not.toMatch(/ARIL\d{8}/i);
+    // The bare word is searched for with random identifiers (22 or more URL-safe characters: request ids, references, tokens)
+    // removed: they can contain "aril" by chance, which failed this test once in CI (Phase 9.8 run 52157918240, a different
+    // test of this file in the same job passed). An ARIL ID is shorter than 22 characters, so it is never removed.
+    expect(all.replace(/[A-Za-z0-9_-]{22,}/g, '')).not.toMatch(/ARIL/i);
     expect(all).not.toMatch(/"user_?id"/i);
     expect(all).not.toMatch(/token_?hash|password_?hash|\$argon2/i);
     expect(all).not.toMatch(/guest_?session_?id|"sessionId"/i);

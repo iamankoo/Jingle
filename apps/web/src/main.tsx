@@ -13,6 +13,7 @@ import { createRealMediaPipeline } from './services/realtime/media';
 import { createPeerConnectionManager } from './services/realtime/peer';
 import { ServicesProvider } from './services/context';
 import { AppStateProvider } from './state/appState';
+import { AppErrorBoundary } from './features/shell/ErrorBoundary';
 
 const root = document.getElementById('root');
 if (!root) throw new Error('missing #root element');
@@ -48,7 +49,9 @@ createRoot(root).render(
     <ServicesProvider services={services}>
       <AppStateProvider>
         <BrowserRouter>
-          <App />
+          <AppErrorBoundary>
+            <App />
+          </AppErrorBoundary>
         </BrowserRouter>
       </AppStateProvider>
     </ServicesProvider>

@@ -1480,6 +1480,8 @@ Requirement by requirement, with files, tests and exact results: [docs/phase-8-c
 **9.10 Documentation reconciliation**
 - **What:** update every system-design document's *Implementation status*; record deviations; confirm that `PRD.md`, `architecture.md`, `techstack.md` and `database.md` match the built system.
 
+- **Progress (2026-12-28, PR #15, implementation in review; no acceptance item ticked):** Phase 9 evidence reconciled in [docs/acceptance/phase9-10-evidence-reconciliation.md](docs/acceptance/phase9-10-evidence-reconciliation.md) and the [final acceptance matrix](docs/acceptance/phase9-final-acceptance-matrix.md). **Not done:** the line-by-line audit of every system-design *Implementation status* and of `PRD.md`, `architecture.md`, `techstack.md`, `database.md`.
+
 **9.11 EdgeFlow integration, load and failure testing**
 - **What:** on staging, and on a host sized like production ([edgeflow-integration-assessment.md](edgeflow-integration-assessment.md) §6.3):
   - **Integration:** API journeys through the entry proxy and EdgeFlow; `X-Request-Id` end to end; correct client address and scheme handling in the API; registry token enforcement; the public denial of `/services`, `/metrics`, `/health` and `/echo`.
@@ -1496,6 +1498,8 @@ Requirement by requirement, with files, tests and exact results: [docs/phase-8-c
   - **Supply chain:** EdgeFlow image digest pinned and scanned; EdgeFlow's test suite passing for the pinned version.
 - **Image scanning (owner decision 2026-12-26):** the server, PostgreSQL, Valkey and EdgeFlow images are scanned for vulnerabilities in CI, as the staging entry proxy image already is (Trivy gate in the staging-edge job, infra/staging/README.md), before production readiness. The web application's npm audit stays a separate dependency check.
 - **Why:** AD-26. EdgeFlow's published benchmarks were measured on a different machine and workload, so they are not Jingle capacity figures.
+
+- **Progress (2026-12-28, PR #14 and PR #15, implementation in review; no acceptance item ticked):** local-topology verification in CI (`npm run staging:verify-edgeflow`): routing, internal-path privacy, correlation id, oversized bodies, EdgeFlow, API, Gateway and PostgreSQL outages with recovery, a WebSocket surviving an EdgeFlow and an API outage, a hung API bounded by the upstream timeout, EdgeFlow's added latency, the derived image scan (0 CRITICAL, 0 HIGH). **Not done:** staging on a production-sized host (OD-41), EdgeFlow CPU and memory under load, EdgeFlow's own test suite, zero-failure rolling deploy under load. Reports: [docs/operations/phase9-9-edgeflow-integration-report.md](docs/operations/phase9-9-edgeflow-integration-report.md).
 
 ### D. Testing and verification
 

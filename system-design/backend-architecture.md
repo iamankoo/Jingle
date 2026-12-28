@@ -221,4 +221,6 @@ OD-31 (technology stack), OD-28 (ephemeral store partitioning).
 
 ## 14. Implementation Status
 
+**Superseded 2026-12-28 (Phase 9.10 audit): the 13 modules now contain their business logic (Phases 3 to 8) and the three roles run; Phase 9 adds staging, lifecycle, security, performance, recovery, device and observability work (see the Phase 9 reports under docs/). The Phase 1 paragraph below is historical.**
+
 **Phase 1 completed and verified (2026-12-11).** The three runtime-role skeletons, the 13 module shells with the automated layer check, the Layer-0 adapters and the transactional outbox exist in `apps/server`. No module business logic exists yet.

@@ -263,3 +263,22 @@ test('a denied camera or microphone shows the blocked screen and never searches'
   expect(sent.some((f) => f.includes('match.join'))).toBe(false);
   await ctx.close();
 });
+
+test('no internal identifier (ARIL ID, numeric user id key, hash) is in any frame or in the visible page of a real call', async ({
+  browser,
+}) => {
+  const { ca, cb, a, b, frames } = await matchedPair(browser);
+  await expectPlaying(a);
+  const seen: string[] = [...frames];
+  for (const p of [a, b]) {
+    seen.push(await p.locator('body').innerText());
+    seen.push(await p.content());
+  }
+  const text = seen.join('\n');
+  expect(frames.length).toBeGreaterThan(4);
+  expect(text).not.toMatch(/ARIL\d{8}/);
+  expect(text).not.toMatch(/"(?:user_?id|owner_?id|aril_?id)"\s*:/i);
+  expect(text).not.toMatch(/token_?hash|password_?hash|\$argon2/i);
+  await ca.close();
+  await cb.close();
+});

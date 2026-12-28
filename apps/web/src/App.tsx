@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
-import { API_MODE } from './config';
+import { API_MODE, showMockPanel } from './config';
 import { useServices } from './services/context';
 import { useObservable } from './services/observable';
 import { ELSEWHERE_TEXT } from './features/call/elsewhere';
@@ -16,6 +16,15 @@ import { RegisteredOnly, RequireActiveAccount, RequireUsername } from './feature
 import { MockBanner } from './features/shell/MockBanner';
 import { NotFound } from './features/shell/NotFound';
 import { SessionGate } from './features/shell/SessionGate';
+
+/**
+ * Test only: throws while rendering, so the error boundary can be exercised in a real browser. The route exists only where
+ * the mock panel does (mock services AND a development or JINGLE_PUBLIC_MOCK_PANEL build); a real-mode build, which is what
+ * is deployed, has no such route (e2e-real/error-boundary-probe.spec.ts proves it).
+ */
+function RenderErrorProbe(): never {
+  throw new Error('probe: render failed while showing hunter2-typed-secret');
+}
 
 /**
  * Real mode only: a match found while the person is elsewhere (an accepted connection request) takes them to the call
@@ -106,6 +115,7 @@ export function App() {
             <Route path="recent" element={<RecentPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="home" element={<Navigate to="/" replace />} />
+            {showMockPanel() ? <Route path="__test/render-error" element={<RenderErrorProbe />} /> : null}
             <Route path="*" element={<NotFound />} />
           </Route>
         </Routes>
