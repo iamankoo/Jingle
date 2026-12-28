@@ -30,7 +30,7 @@ Date: 2026-12-28. Code: `main` at `205a174` plus PR #15. Evidence detail is in [
 | 9.8 | Cross-device, browser and accessibility testing | `phase9-8-matrix.spec.ts`, error boundary | emulated matrix PASS on three engines; physical devices, Safari and screen reader **BLOCKED**; manual rows 1 to 22 BLOCKED | **BLOCKED** (automation PASS) | physical devices and assistive-technology tester | Run the manual device checklist or approve a different treatment in writing |
 | 9.8-f | Dark theme by default with a light option | not implemented | – | **OWNER-DIRECTED POST-PHASE-9 UI WORK** | the dedicated UI phase and the reference PDFs | none now |
 | 9.9 | Observability completeness | metrics, logs, correlation | tests PASS; dashboards, alert delivery, alert-firing tests, backup-age visibility not possible | **BLOCKED / NOT TESTED** | OD-41, OD-42 | – |
-| 9.10 | Documentation reconciliation | this folder | Phase 9 evidence reconciled; system-design and PRD audit not done | **NOT COMPLETE** | engineering time | – |
+| 9.10 | Documentation reconciliation | this folder, [AC-6 audit](phase9-ac6-documentation-audit.md) | Phase 9 evidence reconciled; status claims of every document audited; `[verify]` statements re-checked (2 unsettled) | **PASS** (status claims; 2 `[verify]` items open) | none | – |
 | 9.11 | EdgeFlow integration, load and failure testing | see AC-7 | see AC-7 | **BLOCKED** (local PASS) | OD-41 | OD-41 |
 
 ## 3. Owner decisions and infrastructure blockers
@@ -48,6 +48,8 @@ Date: 2026-12-28. Code: `main` at `205a174` plus PR #15. Evidence detail is in [
 | Production RPO and RTO | AC-4 | tool time only | measured only after OD-41 and OD-42 |
 | Legal and age-assurance acceptance, founder bootstrap | launch gates (Phase 10) | open | decide before Phase 10 |
 | Unblock command for dead outbox events | operator safety (finding A) | design only | decide who may run it and where the audit is kept |
+
+The same list with options, cost and consequences: [phase9-owner-decision-brief.md](phase9-owner-decision-brief.md).
 
 ## 4. Remaining closure checklist (smallest set)
 
