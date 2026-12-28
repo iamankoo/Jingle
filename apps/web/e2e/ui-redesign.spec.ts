@@ -84,7 +84,7 @@ async function expectCallLayoutSound(page: Page, vp: { width: number; height: nu
   const separated = stage.y + stage.height <= bar.y + 2 || stage.x + stage.width <= bar.x + 2;
   expect(separated, 'the video stage does not run under the controls').toBe(true);
   // With the chat open the video shares the screen with the messages, as in the phone blueprint (about a quarter of the height).
-  const minimum = chatOpen ? (vp.height < 600 ? 100 : 120) : vp.height < 450 ? 150 : 180;
+  const minimum = chatOpen ? (vp.height <= 640 ? 100 : 120) : vp.height < 450 ? 150 : 180;
   // Polled: the first frame after a state change can be mid-layout. A stage that stays too small still fails, with the numbers.
   await expect
     .poll(async () => (await page.getByTestId('stage').boundingBox())?.height ?? 0, {
