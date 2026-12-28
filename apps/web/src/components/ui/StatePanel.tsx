@@ -4,9 +4,9 @@ import { cn } from './cn';
 export type PanelKind = 'loading' | 'empty' | 'error' | 'denied';
 
 const TONE: Record<PanelKind, string> = {
-  loading: 'border-line bg-surface-alt',
-  empty: 'border-line bg-surface-alt',
-  error: 'border-danger/40 bg-red-50',
+  loading: 'border-line bg-surface',
+  empty: 'border-line bg-surface shadow-card',
+  error: 'border-danger/40 bg-danger/10',
   denied: 'border-accent-300 bg-accent-50',
 };
 

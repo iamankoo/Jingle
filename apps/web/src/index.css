@@ -4,3 +4,71 @@
 /* A phone held sideways: too little height to stack the videos above the controls. */
 @custom-variant short (@media (orientation: landscape) and (max-height: 500px));
 @source '.';
+
+/*
+ * The call screen is one grid whose areas move with the space available (docs/ui-design/design-system.md):
+ *   phone        stage over controls; chat, when open, is the lower half between them (never covers the controls)
+ *   laptop up    stage and controls on the left, chat as a right column
+ *   phone sideways  stage beside the controls; the chat covers the right part of the video
+ * The <video> elements never move in the DOM, so no stream is recreated by a layout change.
+ */
+@layer components {
+  .call-grid {
+    display: grid;
+    min-height: 0;
+    gap: 0.5rem;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    grid-template-areas: 'stage' 'controls';
+  }
+  .call-grid[data-chat='open'] {
+    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) auto;
+    grid-template-areas: 'stage' 'chat' 'controls';
+  }
+  .call-stage {
+    grid-area: stage;
+  }
+  .call-chat {
+    grid-area: chat;
+  }
+  .call-controls {
+    grid-area: controls;
+  }
+  @media (min-width: 1024px) {
+    .call-grid {
+      gap: 0.75rem;
+    }
+    .call-grid[data-chat='open'] {
+      grid-template-columns: minmax(0, 1fr) clamp(20rem, 27vw, 26rem);
+      grid-template-rows: minmax(0, 1fr) auto;
+      grid-template-areas: 'stage chat' 'controls chat';
+    }
+  }
+  @media (orientation: landscape) and (max-height: 500px) {
+    .call-grid,
+    .call-grid[data-chat='open'] {
+      gap: 0.375rem;
+      grid-template-columns: minmax(0, 1fr) 17rem;
+      grid-template-rows: minmax(0, 1fr);
+      grid-template-areas: 'stage controls';
+    }
+    /* Sideways there is no room for a third column: the chat covers the right part of the (wide) video. */
+    .call-chat {
+      grid-area: stage;
+      justify-self: end;
+      width: min(24rem, 64%);
+      z-index: 20;
+    }
+  }
+}
+
+/* A short phone with the chat open needs the height for the messages: the network note and the layout chips wait until the chat is
+   closed. Written outside the component layer so it outranks the utility classes on the element. */
+@media (max-width: 639px) and (max-height: 640px) {
+  .call-grid[data-chat='open'] .call-secondary {
+    display: none;
+  }
+  .call-grid[data-chat='open'] {
+    grid-template-rows: minmax(0, 0.75fr) minmax(0, 1.25fr) auto;
+  }
+}

@@ -29,8 +29,8 @@ export const TextField = forwardRef<HTMLInputElement, TextFieldProps>(function T
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy}
         className={cn(
-          'min-h-11 rounded-xl border bg-white px-3 text-base text-ink placeholder:text-muted',
-          error ? 'border-danger' : 'border-line',
+          'min-h-11 rounded-control border bg-surface-alt px-3 text-base text-ink placeholder:text-muted focus:border-brand-600',
+          error ? 'border-danger' : 'border-edge',
           className,
         )}
         {...rest}

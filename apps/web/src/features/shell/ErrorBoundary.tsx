@@ -60,7 +60,7 @@ class Boundary extends Component<Props, State> {
       <main className="mx-auto flex min-h-dvh max-w-xl flex-col items-center justify-center gap-4 px-4 py-10 text-center">
         <section
           role="alert"
-          className="flex flex-col items-center gap-3 rounded-card border border-danger/40 bg-red-50 p-8"
+          className="flex flex-col items-center gap-3 rounded-card border border-danger/40 bg-danger/10 p-8"
         >
           <h1 className="text-lg font-bold text-ink">Something went wrong</h1>
           <p className="max-w-prose text-ink-soft">
@@ -71,7 +71,7 @@ class Boundary extends Component<Props, State> {
             {canRetry ? (
               <button
                 type="button"
-                className="inline-flex min-h-11 items-center justify-center rounded-full border border-brand-300 bg-white px-4 font-semibold text-brand-800"
+                className="inline-flex min-h-11 items-center justify-center rounded-full border border-brand-500 bg-transparent px-4 font-semibold text-brand-800"
                 onClick={() => this.setState((s) => ({ failed: false, retries: s.retries + 1 }))}
               >
                 Try again
@@ -79,7 +79,7 @@ class Boundary extends Component<Props, State> {
             ) : null}
             <a
               href="/"
-              className="inline-flex min-h-11 items-center justify-center rounded-full bg-brand-700 px-4 font-semibold text-white"
+              className="inline-flex min-h-11 items-center justify-center rounded-full bg-brand-gradient px-4 font-semibold text-on-brand"
             >
               Go to the home page
             </a>

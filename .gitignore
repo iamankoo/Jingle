@@ -59,3 +59,10 @@ backups/
 *.jmb.enc.json
 *.dump.part
 *.enc.part
+
+# UI redesign working screenshots (curated set is committed under docs/ui-design/screenshots)
+apps/web/ui-shots/
+apps/web/probe.mjs
+.ui-*.log
+probe-*.png
+test-results-preview.log

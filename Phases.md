@@ -1554,6 +1554,18 @@ Staging environment; EdgeFlow integration, load and failure test report; retenti
 
 ---
 
+## UI Redesign — dedicated post-Phase-9 activity (not a numbered phase)
+
+**Status:** In Progress (PR open for owner review, not merged) · **Started:** 2026-12-28 · **Completed:** —
+
+- **What this is:** the owner authorized the UI design and implementation work while **Phase 9 stays OPEN** (an owner-approved sequencing choice recorded as OD-UI-01; it is not a waiver of any Phase 9 acceptance criterion). It is tracked here as its own activity so that it is not mistaken for Phase 9 or Phase 10 work.
+- **Unchanged:** Phase 9 remains OPEN with the blockers in [docs/acceptance/phase9-final-acceptance-matrix.md](docs/acceptance/phase9-final-acceptance-matrix.md). OD-41 and OD-42 remain OPEN. Phase 10 has not started. Nothing was deployed and no infrastructure was provisioned.
+- **Scope:** dark theme by default with an optional bright theme, built from the two reference PDFs in `assests/` (`Jingle_Mingle_Dark_Design.pdf`, `Jingle_Mingle_Bright_Design.pdf`); responsive layouts from 320 px phones to 2560 px monitors; the existing screens, call screen and Admin Console restyled without changing functionality, wording locked by the owner, permissions or the data model.
+- **Documents:** [docs/ui-design/reference-analysis.md](docs/ui-design/reference-analysis.md), [docs/ui-design/design-system.md](docs/ui-design/design-system.md), [docs/ui-design/responsive-validation.md](docs/ui-design/responsive-validation.md).
+- **Owner decisions this work needs (none decided by Claude):** **OD-UI-02** whether the chosen theme may be remembered in the browser (one `localStorage` key, `jm-theme`, written only after the person chooses; an exception to AD-15; without approval the theme resets to dark on every visit); whether to add the PDF items that are new product behaviour (a "Text chat only" mode, swipe-up for Next, a live text strip, a Profile button); and review and merge of the UI pull request.
+
+---
+
 ## Phase 10 — Production Deployment and Launch
 
 **Status:** Not Started · **Started:** — · **Completed:** —

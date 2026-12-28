@@ -51,7 +51,7 @@ function PermissionScreen({
   onBack: () => void;
 }) {
   return (
-    <div className="mx-auto max-w-xl px-4 py-10">
+    <div className="mx-auto w-full max-w-xl px-4 py-10">
       <h1 className="sr-only">Video chat</h1>
       {problem ? (
         <StatePanel
@@ -98,15 +98,16 @@ function SearchingPanel({ onCancel }: { onCancel: () => void }) {
   const { mock } = useServices();
   return (
     <div
-      className="relative flex min-h-0 flex-1 flex-col items-center justify-center gap-3 rounded-card bg-surface-alt p-6 text-center short:gap-1 short:p-1"
+      className="relative flex min-h-0 flex-1 flex-col items-center justify-center gap-3 rounded-card border border-line bg-surface-alt p-6 text-center short:gap-1 short:p-1"
       data-testid="searching-panel"
       role="status"
       aria-live="polite"
     >
-      <span
-        aria-hidden="true"
-        className="h-10 w-10 animate-spin rounded-full border-4 border-brand-200 border-t-brand-600 short:hidden"
-      />
+      <span aria-hidden="true" className="relative flex h-24 w-24 items-center justify-center short:hidden">
+        <span className="absolute inset-0 animate-ping rounded-full border border-brand-400/50" />
+        <span className="absolute inset-3 animate-ping rounded-full border border-brand-400/60 [animation-delay:400ms]" />
+        <span className="h-10 w-10 animate-spin rounded-full border-4 border-brand-200 border-t-brand-600" />
+      </span>
       <h2 className="text-xl font-bold text-ink">Looking for someone…</h2>
       {USES_MOCK_SERVICES ? <p className="text-ink-soft">Prototype: no real matching yet.</p> : null}
       {showMockPanel() ? (
@@ -199,7 +200,7 @@ export function CallPage() {
 
   if (callState.status === 'elsewhere') {
     return (
-      <div className="mx-auto max-w-xl px-4 py-10">
+      <div className="mx-auto w-full max-w-xl px-4 py-10">
         <h1 className="sr-only">Video chat</h1>
         <StatePanel kind="empty" title={ELSEWHERE_TEXT} action={<Button onClick={() => navigate('/')}>Home</Button>}>
           Continue there, or close that tab to use this one.
@@ -211,7 +212,7 @@ export function CallPage() {
   if (callState.status === 'ended') {
     const name = callState.peer?.username ?? 'The other person';
     return withReport(
-      <div className="mx-auto max-w-xl px-4 py-10">
+      <div className="mx-auto w-full max-w-xl px-4 py-10">
         <h1 className="sr-only">Video chat</h1>
         <StatePanel
           kind="empty"
@@ -272,7 +273,7 @@ export function CallPage() {
   };
 
   return withReport(
-    <div className="flex h-[calc(100dvh-7rem)] min-h-[22rem] flex-col short:h-[calc(100dvh-3.8rem)] short:min-h-0">
+    <div className="flex min-h-0 flex-1 flex-col">
       <h1 className="sr-only">Video chat</h1>
       {deviceLost ? (
         <p role="alert" className="bg-danger/10 px-3 py-2 text-center text-sm text-danger">
@@ -281,47 +282,49 @@ export function CallPage() {
         </p>
       ) : null}
       {/* A short screen has no height for the controls below the videos: they go beside them. */}
-      <div className="flex min-h-0 flex-1 flex-col short:flex-row">
-        <div className="relative flex min-h-0 flex-1 flex-col gap-2 p-2 lg:flex-row">
-          <div
-            ref={stage}
-            data-testid="stage"
-            data-layout={layout.phase === 'matching' ? 'matching' : layout.mode}
-            className={cn('relative flex min-h-0 flex-1 gap-2 bg-white', 'flex-col lg:flex-row')}
-          >
-            <VideoTile
-              video="local"
-              label="You"
-              stream={local}
-              placement={placementOf(layout, 'local')}
-              muted
-              cameraOff={!cameraOn}
+      <div
+        data-testid="call-grid"
+        data-chat={showChat ? 'open' : 'closed'}
+        className="call-grid min-h-0 flex-1 p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] sm:p-3 short:p-1.5"
+      >
+        <div
+          ref={stage}
+          data-testid="stage"
+          data-layout={layout.phase === 'matching' ? 'matching' : layout.mode}
+          className={cn('call-stage relative flex min-h-0 min-w-0 gap-2', 'flex-col lg:flex-row')}
+        >
+          <VideoTile
+            video="local"
+            label="You"
+            stream={local}
+            placement={placementOf(layout, 'local')}
+            muted
+            cameraOff={!cameraOn}
+          />
+          <VideoTile
+            video="remote"
+            label={peerName || 'Them'}
+            stream={remote}
+            placement={placementOf(layout, 'remote')}
+            cameraOff={matched && !peerMedia.cameraOn}
+            micOff={matched && !peerMedia.micOn}
+            paused={matched && peerMedia.videoPaused === true}
+          />
+          {!matched ? (
+            <SearchingPanel
+              onCancel={() => {
+                started.current = false;
+                call.cancelFind();
+                navigate('/find');
+              }}
             />
-            <VideoTile
-              video="remote"
-              label={peerName || 'Them'}
-              stream={remote}
-              placement={placementOf(layout, 'remote')}
-              cameraOff={matched && !peerMedia.cameraOn}
-              micOff={matched && !peerMedia.micOn}
-              paused={matched && peerMedia.videoPaused === true}
-            />
-            {!matched ? (
-              <SearchingPanel
-                onCancel={() => {
-                  started.current = false;
-                  call.cancelFind();
-                  navigate('/find');
-                }}
-              />
-            ) : null}
-          </div>
-          {showChat ? (
-            <div className="absolute inset-x-2 bottom-2 z-20 h-1/2 overflow-hidden rounded-card border border-line shadow-card lg:static lg:h-auto lg:w-96 lg:shrink-0 lg:shadow-none">
-              <ChatPanel peerName={peerName} onReport={reportPeer} />
-            </div>
           ) : null}
         </div>
+        {showChat ? (
+          <div className="call-chat min-h-0 min-w-0 overflow-hidden rounded-card border border-line shadow-card">
+            <ChatPanel peerName={peerName} onReport={reportPeer} />
+          </div>
+        ) : null}
         <ControlBar
           layout={layout}
           dispatch={dispatch}

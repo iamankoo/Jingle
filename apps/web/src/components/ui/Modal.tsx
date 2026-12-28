@@ -30,7 +30,7 @@ export function Modal({
   return (
     <Dialog.Root open={open} onOpenChange={dismissible ? onOpenChange : () => undefined}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-40 bg-ink/50" />
+        <Dialog.Overlay className="fixed inset-0 z-40 bg-overlay backdrop-blur-sm" />
         <Dialog.Content
           onCloseAutoFocus={(event) => {
             const target = opener.current;
@@ -41,9 +41,9 @@ export function Modal({
             }
           }}
           {...(description ? {} : { 'aria-describedby': undefined })}
-          className="fixed left-1/2 top-1/2 z-50 max-h-[90dvh] w-[calc(100vw-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-card bg-white p-6 shadow-card"
+          className="fixed left-1/2 top-1/2 z-50 max-h-[90dvh] w-[calc(100vw-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto overscroll-contain rounded-card border border-line bg-surface-raised p-6 shadow-pop"
         >
-          <Dialog.Title className="text-xl font-bold text-ink">{title}</Dialog.Title>
+          <Dialog.Title className="pr-10 text-xl font-bold text-ink">{title}</Dialog.Title>
           {description ? <Dialog.Description className="mt-2 text-ink-soft">{description}</Dialog.Description> : null}
           <div className="mt-4">{children}</div>
           {dismissible ? (

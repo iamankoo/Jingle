@@ -6,7 +6,7 @@ import type { StreamHandle } from '../../services/types';
 const PLACEMENT: Record<Placement, string> = {
   half: 'relative min-h-0 flex-1',
   full: 'absolute inset-0 z-0',
-  pip: 'absolute bottom-3 right-3 z-10 h-36 max-h-[45%] w-24 sm:h-44 sm:w-32 lg:h-48 lg:w-36',
+  pip: 'absolute bottom-3 right-3 z-10 h-36 max-h-[45%] w-24 sm:h-44 sm:w-32 lg:h-48 lg:w-36 short:h-24 short:w-16',
   hidden: 'hidden',
 };
 
@@ -50,8 +50,9 @@ export function VideoTile({
       data-placement={placement}
       className={cn(
         'overflow-hidden rounded-card',
-        video === 'local' ? 'bg-brand-900' : 'bg-ink',
-        placement === 'pip' && 'border-2 border-white shadow-card',
+        video === 'local' ? 'bg-video-alt' : 'bg-video',
+        placement === 'pip' && 'border-2 border-brand-300 shadow-pop',
+        placement !== 'pip' && 'border border-line',
         PLACEMENT[placement],
       )}
     >
@@ -68,11 +69,11 @@ export function VideoTile({
           video === 'local' && 'scale-x-[-1]',
         )}
       />
-      <span className="absolute left-2 top-2 rounded-full bg-ink/70 px-2 py-0.5 text-xs font-semibold text-white">
+      <span className="absolute left-2 top-2 rounded-full bg-black/60 px-2 py-0.5 text-xs font-semibold text-white">
         {label}
       </span>
       {micOff ? (
-        <span className="absolute right-2 top-2 rounded-full bg-ink/70 px-2 py-0.5 text-xs font-semibold text-white">
+        <span className="absolute right-2 top-2 rounded-full bg-black/60 px-2 py-0.5 text-xs font-semibold text-white">
           Muted
         </span>
       ) : null}

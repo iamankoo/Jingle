@@ -1,83 +1,234 @@
 /*
- * Jingle Mingle design tokens (Phase 2, task 2.1).
+ * Jingle Mingle design tokens (UI redesign, 2026-12-28).
  *
- * Brand direction (product requirement 3.1): a white background with purple and
- * pink accents. Text colours were chosen for WCAG AA contrast on white:
- *   ink #1b1330 (>15:1), ink-soft #4a4260 (~9:1), muted #6b6480 (~5.5:1),
- *   brand-700 #6527bf (~8:1), accent-700 #a40f5b (~7:1).
- * The gradient (brand-600 to accent-600) is used only behind white text of at
- * least 16px bold or 18px regular, and the end colours keep >= 4.5:1 with white.
+ * Source: the owner's two reference PDFs (assests/Jingle_Mingle_Dark_Design.pdf and
+ * Jingle_Mingle_Bright_Design.pdf) and assests/new-theme.png. Values were sampled from the
+ * rendered PDF pages (docs/ui-design/reference-analysis.md lists each one).
  *
- * The approved logo asset is not in the repository; the Logo component draws a
- * placeholder wordmark until the asset is supplied.
+ * Structure
+ *   1. Theme variables (--jm-*): the only place a colour is written. Dark is the default
+ *      (:root); the light theme is selected by html[data-theme='light'].
+ *   2. @theme inline: Tailwind's colour names (ink, surface, brand-*, ...) point at those
+ *      variables, so every utility follows the theme and components never hardcode a colour.
+ *   3. Base styles: page background, focus ring, reduced motion.
+ *
+ * Contrast (WCAG AA, measured in docs/ui-design/design-system.md and by the axe tests):
+ *   dark  - ink #fff2f7 on page #180f1b 17.2:1; muted #a99aa5 7.0:1; dark text on primary #d94f85 4.8:1
+ *   light - ink #291725 on page #fbf4f6 15.6:1; muted #75606f 5.3:1 (4.7:1 on the tinted panel); white on primary #ae3b6e 5.8:1
+ *   input borders (edge) reach 3:1 against the input background in both themes (3.7:1 dark, 3.4:1 light)
  */
-@theme {
+
+/* ------------------------------------------------------------------ 1. theme variables */
+:root,
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --jm-page: #180f1b;
+  --jm-surface: #231424;
+  --jm-surface-alt: #2a1325;
+  --jm-surface-raised: #3a2032;
+  --jm-line: #4b2c44;
+  --jm-edge: #8d6b82; /* borders of inputs: 3:1 against the surface (WCAG 1.4.11) */
+  --jm-ink: #fff2f7;
+  --jm-ink-soft: #dcc9d3;
+  --jm-muted: #a99aa5;
+
+  --jm-brand-50: #2b1426;
+  --jm-brand-100: #3a2032;
+  --jm-brand-200: #55304a;
+  --jm-brand-300: #a8466f;
+  --jm-brand-400: #c04a7b;
+  --jm-brand-500: #cf5385;
+  --jm-brand-600: #d94f85;
+  --jm-brand-700: #ec7ea6;
+  --jm-brand-800: #f6a9c5;
+  --jm-brand-900: #fcd3e2;
+  --jm-on-brand: #180f1b;
+  --jm-grad-from: #d94f85;
+  --jm-grad-to: #e8639a;
+  --jm-text-grad-from: #fcd3e2;
+  --jm-text-grad-to: #ec7ea6;
+
+  --jm-accent-50: #2b1426;
+  --jm-accent-300: #7a3a5c;
+  --jm-accent-600: #ff86b0;
+  --jm-accent-700: #ffa6c4;
+
+  --jm-success: #5ad394;
+  --jm-warning: #f0b44c;
+  --jm-danger: #f47b83;
+  --jm-on-danger: #180f1b;
+  --jm-info: #8ec5ff;
+
+  --jm-video: #2a1325;
+  --jm-video-alt: #1f1022;
+  --jm-focus: #f6a9c5;
+  --jm-overlay: rgb(8 4 10 / 0.7);
+
+  --jm-shadow-card: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 12px 32px rgb(0 0 0 / 0.35);
+  --jm-shadow-pop: 0 24px 64px rgb(0 0 0 / 0.55);
+  --jm-glow:
+    radial-gradient(60rem 36rem at 100% 100%, rgb(217 79 133 / 0.14), transparent 65%),
+    radial-gradient(40rem 28rem at 0% 0%, rgb(122 43 214 / 0.1), transparent 60%);
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+
+  --jm-page: #fbf4f6;
+  --jm-surface: #fffafc;
+  --jm-surface-alt: #f5e4eb;
+  --jm-surface-raised: #ffffff;
+  --jm-line: #ecd3de;
+  --jm-edge: #9d6f8c;
+  --jm-ink: #291725;
+  --jm-ink-soft: #5a4155;
+  --jm-muted: #75606f;
+
+  --jm-brand-50: #fdf0f5;
+  --jm-brand-100: #f7e1ea;
+  --jm-brand-200: #efc6d6;
+  --jm-brand-300: #dc9ab4;
+  --jm-brand-400: #c96e94;
+  --jm-brand-500: #bb4f80;
+  --jm-brand-600: #ae3b6e;
+  --jm-brand-700: #962f5f;
+  --jm-brand-800: #7d2550;
+  --jm-brand-900: #5d1a3b;
+  --jm-on-brand: #ffffff;
+  --jm-grad-from: #ae3b6e;
+  --jm-grad-to: #bf4a80;
+  --jm-text-grad-from: #7d2550;
+  --jm-text-grad-to: #bb4f80;
+
+  --jm-accent-50: #ffeaf1;
+  --jm-accent-300: #ffb6cc;
+  --jm-accent-600: #b2335f;
+  --jm-accent-700: #962a52;
+
+  --jm-success: #1f7a54;
+  --jm-warning: #8a5a00;
+  --jm-danger: #b3261e;
+  --jm-on-danger: #ffffff;
+  --jm-info: #1b5fa8;
+
+  --jm-video: #291725;
+  --jm-video-alt: #3a2132;
+  --jm-focus: #7d2550;
+  --jm-overlay: rgb(41 23 37 / 0.55);
+
+  --jm-shadow-card: 0 1px 2px rgb(41 23 37 / 0.06), 0 10px 28px rgb(174 59 110 / 0.1);
+  --jm-shadow-pop: 0 24px 64px rgb(41 23 37 / 0.28);
+  --jm-glow: radial-gradient(50rem 30rem at 100% 0%, rgb(255 182 204 / 0.35), transparent 65%);
+}
+
+/* ------------------------------------------------------------------ 2. Tailwind names */
+@theme inline {
   --font-sans:
-    ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif,
-    'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji';
+    'Figtree', 'Outfit', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
+    'Noto Sans', sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji';
 
-  --color-brand-50: #f5f0ff;
-  --color-brand-100: #ece3ff;
-  --color-brand-200: #dccbff;
-  --color-brand-300: #c4a6ff;
-  --color-brand-400: #a678fb;
-  --color-brand-500: #8b4ff2;
-  --color-brand-600: #7a35e0;
-  --color-brand-700: #6527bf;
-  --color-brand-800: #521f9b;
-  --color-brand-900: #3f1a78;
+  --color-page: var(--jm-page);
+  --color-surface: var(--jm-surface);
+  --color-surface-alt: var(--jm-surface-alt);
+  --color-surface-raised: var(--jm-surface-raised);
+  --color-line: var(--jm-line);
+  --color-edge: var(--jm-edge);
+  --color-ink: var(--jm-ink);
+  --color-ink-soft: var(--jm-ink-soft);
+  --color-muted: var(--jm-muted);
 
-  --color-accent-50: #fff0f7;
-  --color-accent-100: #ffe0ef;
-  --color-accent-200: #ffc2de;
-  --color-accent-300: #ff93c4;
-  --color-accent-400: #f857a6;
-  --color-accent-500: #e91e8c;
-  --color-accent-600: #c9136f;
-  --color-accent-700: #a40f5b;
-  --color-accent-800: #830e4b;
+  --color-brand-50: var(--jm-brand-50);
+  --color-brand-100: var(--jm-brand-100);
+  --color-brand-200: var(--jm-brand-200);
+  --color-brand-300: var(--jm-brand-300);
+  --color-brand-400: var(--jm-brand-400);
+  --color-brand-500: var(--jm-brand-500);
+  --color-brand-600: var(--jm-brand-600);
+  --color-brand-700: var(--jm-brand-700);
+  --color-brand-800: var(--jm-brand-800);
+  --color-brand-900: var(--jm-brand-900);
+  --color-on-brand: var(--jm-on-brand);
 
-  --color-ink: #1b1330;
-  --color-ink-soft: #4a4260;
-  --color-muted: #6b6480;
-  --color-surface: #ffffff;
-  --color-surface-alt: #faf7ff;
-  --color-line: #e3d9f5;
+  --color-accent-50: var(--jm-accent-50);
+  --color-accent-300: var(--jm-accent-300);
+  --color-accent-600: var(--jm-accent-600);
+  --color-accent-700: var(--jm-accent-700);
 
-  --color-success: #137a4b;
-  --color-warning: #8a5a00;
-  --color-danger: #b3261e;
+  --color-success: var(--jm-success);
+  --color-warning: var(--jm-warning);
+  --color-danger: var(--jm-danger);
+  --color-on-danger: var(--jm-on-danger);
+  --color-info: var(--jm-info);
+
+  --color-video: var(--jm-video);
+  --color-video-alt: var(--jm-video-alt);
+  --color-focus: var(--jm-focus);
+  --color-overlay: var(--jm-overlay);
 
   --radius-card: 1.25rem;
-  --shadow-card: 0 1px 2px rgb(27 19 48 / 0.06), 0 8px 24px rgb(101 39 191 / 0.08);
+  --radius-control: 0.75rem;
+  --shadow-card: var(--jm-shadow-card);
+  --shadow-pop: var(--jm-shadow-pop);
+
+  /* Component heights (touch targets aim for 44px). */
+  --spacing-control: 2.75rem;
+  --spacing-control-lg: 3.25rem;
+  --spacing-header: 3.75rem;
+
+  /* Breakpoints: sm 640 (large phone / small tablet), md 768 (tablet), lg 1024 (laptop), xl 1280, 2xl 1536. */
+  --breakpoint-3xl: 112rem;
 }
 
 @utility bg-brand-gradient {
-  background-image: linear-gradient(120deg, var(--color-brand-600), var(--color-accent-600));
+  background-image: linear-gradient(135deg, var(--jm-grad-from), var(--jm-grad-to));
 }
 
 @utility text-brand-gradient {
-  background-image: linear-gradient(120deg, var(--color-brand-700), var(--color-accent-600));
+  background-image: linear-gradient(120deg, var(--jm-text-grad-from), var(--jm-text-grad-to));
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 
+/* ------------------------------------------------------------------ 3. base */
 @layer base {
   html {
-    background: var(--color-surface);
-    color: var(--color-ink);
+    background: var(--jm-page);
+    color: var(--jm-ink);
     font-family: var(--font-sans);
     -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
   }
   body {
     margin: 0;
     min-height: 100dvh;
+    background: var(--jm-glow);
+    background-repeat: no-repeat;
+    background-attachment: fixed;
+    overflow-wrap: anywhere;
+  }
+  h1,
+  h2,
+  h3 {
+    letter-spacing: -0.015em;
+    text-wrap: balance;
   }
   :focus-visible {
-    outline: 3px solid var(--color-brand-600);
+    outline: 3px solid var(--jm-focus);
     outline-offset: 2px;
     border-radius: 0.375rem;
+  }
+  input:not([type='checkbox'], [type='radio'], [type='range'], [type='color']),
+  textarea,
+  select {
+    background-color: var(--jm-surface-alt);
+    color: var(--jm-ink);
+    font: inherit;
+  }
+  ::selection {
+    background: var(--jm-brand-300);
+    color: var(--jm-ink);
   }
   @media (prefers-reduced-motion: reduce) {
     *,
