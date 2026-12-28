@@ -12,6 +12,20 @@
 > - **[verify]**: a statement about third-party software or pricing that was not re-checked against current official sources in this revision. It must be checked before G2 approval or before pinning versions in Phase 1.
 > - **[estimate]**: a sizing figure that is a planning assumption, not a measurement.
 
+
+**[verify] re-check, 2026-12-28 (Phase 9 final pass; web search of official or primary sources, not a substitute for re-checking before pinning or buying anything).**
+
+| Statement | Result |
+|---|---|
+| Redis licensing changed in 2024 to 2025 | **Confirmed.** March 2024: Redis 7.4 onward under RSALv2 and SSPLv1 (not OSI-approved); Valkey forked on 2024-03-28 from the BSD-3 Redis 7.2.4 under the Linux Foundation; May 2025: Redis 8 adds AGPLv3 as a third option. Valkey stays the choice here |
+| Argon2id through `argon2` or `@node-rs/argon2` | **Resolved by the build:** `argon2` (`^0.45.3`) is used in `apps/server` |
+| `NOTIFY` serializes commits at high rates | **Confirmed** in PostgreSQL mailing-list reports and write-ups (a global lock is held through the commit's WAL flush; one report measured about 1,000 ordered notifying commits a second). Whether a newer PostgreSQL release removes it is reported inconsistently; the design does not depend on `NOTIFY` |
+| Nginx open source has no active health checks | **Confirmed:** active `health_check` is NGINX Plus only; open source has passive checks |
+| Caddy rate limiting needs a third-party module | **Confirmed:** `caddy-ratelimit` is not in the standard build and needs a custom build |
+| pgBackRest or WAL-G for base backups plus WAL archiving | **Both actively maintained** (pgBackRest 2.59.0, 2026-07; WAL-G 3.0.10, 2026-11). Not used: OD-42 is open |
+| graphile-worker or pg-boss as a durable job runner | **Not re-checked** (no result found). Not used by the build: the outbox and workers are the project's own |
+| GitHub Actions "within the free allowance" and the overage price | **Not settled.** Official docs show minute allowances by plan (2,000 on Free, 3,000 on Pro and Team) and free standard runners on public repositories; third-party posts claim a dollar-based change that could not be confirmed. Check the repository's visibility and the billing page before relying on "free" |
+
 ## Owner G2 approval record (2026-12-11)
 
 The owner approved G2 with the following decisions. They are the approved technology direction for G3 and later phases. G2 approval does **not** authorize implementation or deployment.

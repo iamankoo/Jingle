@@ -25,9 +25,9 @@ Scope: every status claim in `architecture.md`, `techstack.md`, `database-design
 ## What this audit did NOT establish
 
 - It compared status claims, not every functional sentence of the requirement tables against the code. The functional claims are covered by the J1 to J13 traceability matrix and the test suites, not by this audit.
-- Statements about third-party software and prices marked `[verify]` in `techstack.md` were not re-checked against current official sources.
+- Statements about third-party software and prices marked `[verify]` in `techstack.md` were re-checked on 2026-12-28 by web search (table under the legend in `techstack.md`): six confirmed or resolved by the build; **two remain unsettled** (graphile-worker or pg-boss: no result; GitHub Actions free allowance and overage price: sources conflict) and neither is used or relied on by the build.
 - No document was changed to claim a deployment, a physical-device check, a screen-reader pass, a penetration test, real TURN media or a production RPO/RTO.
 
 ## AC-6 status
 
-**PASS for status claims** (the contradictions above are corrected and the remaining documents state no state of their own); **the unverified-source items in `techstack.md` stay open and are listed above.** The matrix row reflects this.
+**PASS for status claims** (the contradictions above are corrected and the remaining documents state no state of their own); **two `[verify]` items stay open (job-runner candidates, Actions pricing) and are recorded in `techstack.md`.** The matrix row reflects this.
