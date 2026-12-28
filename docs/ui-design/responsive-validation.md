@@ -18,7 +18,7 @@ Date: 2026-12-28. Branch `ui-reference-redesign`. This is browser-automation evi
 |---|---|---|
 | UI redesign spec, all 17 viewports x 2 themes (final code) | Chromium | **75 passed, 0 failed** |
 | Existing matrix (final code) | Chromium | **52 passed, 0 failed** |
-| UI redesign spec, 7 representative viewports x 2 themes (final code) | Firefox and WebKit | 69 passed, 1 intermittent axe failure (Firefox, bright, 390x844): it passed 3 of 3 times when re-run alone; the rule and element were not captured (see section 4) |
+| UI redesign spec, 7 representative viewports x 2 themes (final code) | Firefox and WebKit | 69 passed, 1 intermittent axe failure (Firefox, bright, 390x844): it passed 3 of 3 times when re-run alone; the rule was not captured (see section 4) |
 | UI redesign spec, all 17 viewports (an earlier build, 4 parallel workers) | Firefox and WebKit | 41 of 142 failed, 38 of them 90 s timeouts inside `evaluate`, `screenshot` or `click` (machine overload over 28 minutes). Re-run with 2 workers: 39 passed; the other 2 passed when run alone. No assertion about layout failed |
 | Existing matrix (earlier build) | Firefox and WebKit | 102 passed, 2 failed: one 30 s timeout that passed alone, and the keyboard-walkthrough test on WebKit (section 4) |
 | Unit and component tests | jsdom | 668 passed, 1 skipped |
@@ -34,7 +34,7 @@ Found only by looking at the screenshots (assertions passed): at 320x568 with th
 
 ## 4. Known limitations and remaining issues
 
-- **Intermittent axe failure:** twice in about 300 runs that include axe (once in Chromium at 320x568 after a layout change, once in Firefox at 390x844) a colour-contrast or similar rule failed and then passed on every re-run. Not explained. It does not reproduce on demand.
+- **Intermittent axe failures (cause found in one place, not proven for all):** the pull request's CI run showed that the age-gate step ran axe straight after navigation, sometimes while the page still showed only "Loading…" (no `h1`, rule `page-has-heading-one`). That race in the new test is fixed (it now waits for the age-gate heading). Two earlier one-off axe failures during the local runs (Chromium 320x568 and Firefox 390x844, each passing on every re-run) were not captured with their rule name, so this is the likely, not a confirmed, explanation.
 - **WebKit on Windows and the keyboard walkthrough:** `journey.spec.ts` "keyboard-only walkthrough" fails on the Playwright WebKit build on this Windows computer because that browser does not make links Tab stops (the debug output showed it skipping every link); the same test passed in WebKit on the Linux CI runner on `main`. Not caused by this work (it also failed with the original shell file restored). CI decides.
 - **Chat open on very small phones:** at 320x568 (with the prototype banner) the video is about 100 px tall while the chat is open, as in the reference's chat-open phone frame; the network note and layout chips are hidden then and return when the chat is closed. On iOS the on-screen keyboard behaviour could not be tested (no physical device); the page asks browsers to resize the layout for the keyboard (`interactive-widget=resizes-content`, honoured by Chromium-based browsers, not by Safari).
 - **Fonts:** the reference's typefaces are named first in the font stack but no font file is downloaded or shipped (CSP and no new asset), so devices without them show the system font.

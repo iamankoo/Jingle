@@ -99,6 +99,8 @@ for (const theme of THEMES) {
       test('age gate, home, about, find, matching, call states', async ({ page }) => {
         await page.goto('/');
         await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+        // Wait for the age gate itself: while the session loads the page shows only "Loading…" (no h1), which axe rightly reports.
+        await expect(page.getByRole('heading', { name: 'Are you 18 or older?' })).toBeVisible();
         await expectNoHorizontalOverflow(page);
         await expectNoAxeViolations(page);
         await shot(page, theme, vp.name, '01-age-gate');
