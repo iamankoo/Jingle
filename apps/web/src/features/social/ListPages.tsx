@@ -74,7 +74,7 @@ function ListShell<T extends UserRef>({
           </StatePanel>
         ) : null}
         {state.status === 'ready' && state.rows.length > 0 ? (
-          <ul className="flex flex-col divide-y divide-line rounded-card border border-line bg-white">
+          <ul className="flex flex-col divide-y divide-line rounded-card border border-line bg-surface">
             {state.rows.map((item) => (
               <li key={item.ref} className="flex flex-wrap items-center justify-between gap-2 p-3">
                 <bdi className="break-all font-semibold text-ink">{item.username}</bdi>
@@ -237,7 +237,7 @@ export function RecentPage() {
           </StatePanel>
         ) : (
           <>
-            <ul className="flex flex-col divide-y divide-line rounded-card border border-line bg-white">
+            <ul className="flex flex-col divide-y divide-line rounded-card border border-line bg-surface">
               {users.map((u) => (
                 <li key={u.ref} className="flex flex-wrap items-center justify-between gap-2 p-3">
                   <bdi className="font-semibold">{u.username}</bdi>

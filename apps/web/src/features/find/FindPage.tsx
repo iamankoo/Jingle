@@ -51,19 +51,19 @@ export function FindPage() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl px-4 py-8">
-      <h1 className="text-3xl font-extrabold text-ink">Find People</h1>
+    <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 sm:py-10">
+      <h1 className="text-3xl font-extrabold text-ink sm:text-4xl">Find People</h1>
       <p className="mt-2 text-ink-soft">
         Tell us what you are looking for. These are preferences, not guarantees: if nobody fits for a while, we widen
         the search. Blocks and safety rules always apply.
       </p>
-      <form onSubmit={submit} noValidate className="mt-6 flex flex-col gap-8">
-        <fieldset className="flex min-w-0 flex-col gap-2">
+      <form onSubmit={submit} noValidate className="mt-6 grid gap-5 lg:grid-cols-2">
+        <fieldset className="flex min-w-0 flex-col gap-3 rounded-card border border-line bg-surface p-5 shadow-card">
           <legend className={legend}>Keywords</legend>
           <KeywordInput keywords={draft.keywords} onChange={(keywords) => update({ keywords })} />
         </fieldset>
 
-        <fieldset className="flex min-w-0 flex-col gap-2">
+        <fieldset className="flex min-w-0 flex-col gap-3 rounded-card border border-line bg-surface p-5 shadow-card">
           <legend className={legend}>Gender preference</legend>
           <RadioGroup.Root
             aria-label="Gender preference"
@@ -74,11 +74,11 @@ export function FindPage() {
             {GENDERS.map((g) => (
               <label
                 key={g.value}
-                className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border border-line px-4 font-semibold has-[:checked]:border-brand-600 has-[[data-state=checked]]:border-brand-600 has-[[data-state=checked]]:bg-brand-50"
+                className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border border-edge px-4 font-semibold has-[:checked]:border-brand-600 has-[[data-state=checked]]:border-brand-600 has-[[data-state=checked]]:bg-brand-50"
               >
                 <RadioGroup.Item
                   value={g.value}
-                  className="flex h-5 w-5 items-center justify-center rounded-full border-2 border-brand-600 bg-white"
+                  className="flex h-5 w-5 items-center justify-center rounded-full border-2 border-brand-600 bg-surface"
                 >
                   <RadioGroup.Indicator className="h-2.5 w-2.5 rounded-full bg-brand-600" />
                 </RadioGroup.Item>
@@ -88,7 +88,7 @@ export function FindPage() {
           </RadioGroup.Root>
         </fieldset>
 
-        <fieldset className="flex min-w-0 flex-col gap-2">
+        <fieldset className="flex min-w-0 flex-col gap-3 rounded-card border border-line bg-surface p-5 shadow-card lg:col-span-2">
           <legend className={legend}>Languages</legend>
           <p className="text-sm text-muted">Choose any number. Sample language list.</p>
           <div className="grid grid-cols-2 gap-1 sm:grid-cols-3 lg:grid-cols-4">
@@ -112,7 +112,7 @@ export function FindPage() {
           </div>
         </fieldset>
 
-        <fieldset className="flex min-w-0 flex-col gap-2">
+        <fieldset className="flex min-w-0 flex-col gap-3 rounded-card border border-line bg-surface p-5 shadow-card lg:col-span-2">
           <legend className={legend}>Geography</legend>
           <GeographyPicker
             value={draft.geography}
@@ -121,8 +121,8 @@ export function FindPage() {
           />
         </fieldset>
 
-        <div className="flex flex-col gap-2">
-          <Button type="submit" size="lg">
+        <div className="flex flex-col gap-2 lg:col-span-2">
+          <Button type="submit" size="lg" className="w-full sm:w-auto sm:self-start">
             Start finding people
           </Button>
           <p className="text-sm text-muted">

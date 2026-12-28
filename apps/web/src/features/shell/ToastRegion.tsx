@@ -21,7 +21,7 @@ export function ToastRegion() {
       {visible.map((n) => (
         <div
           key={n.id}
-          className="pointer-events-auto flex w-full max-w-sm items-center justify-between gap-3 rounded-xl border border-brand-200 bg-white p-3 shadow-card"
+          className="pointer-events-auto flex w-full max-w-sm items-center justify-between gap-3 rounded-xl border border-brand-300 bg-surface-raised p-3 shadow-card"
         >
           <p className="text-ink">{n.text}</p>
           <Button

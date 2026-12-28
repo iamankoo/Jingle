@@ -10,9 +10,9 @@ import {
 import { messageOf, useSession, type Loaded } from './context';
 
 const TONES = {
-  primary: 'bg-brand-700 text-white hover:bg-brand-800',
-  secondary: 'border border-line bg-white text-ink hover:bg-brand-50',
-  danger: 'bg-danger text-white hover:opacity-90',
+  primary: 'bg-brand-gradient text-on-brand shadow-card hover:brightness-110',
+  secondary: 'border border-brand-500 bg-transparent text-brand-800 hover:bg-brand-100',
+  danger: 'bg-danger text-on-danger hover:brightness-110',
 };
 
 export function Button({
@@ -23,13 +23,13 @@ export function Button({
   return (
     <button
       type="button"
-      className={`inline-flex min-h-10 items-center justify-center rounded-full px-4 text-sm font-semibold disabled:opacity-50 ${TONES[tone]} ${className}`}
+      className={`inline-flex min-h-11 items-center justify-center rounded-full px-4 text-sm font-semibold disabled:opacity-50 ${TONES[tone]} ${className}`}
       {...rest}
     />
   );
 }
 
-const CONTROL = 'min-h-10 w-full rounded-xl border border-line bg-white px-3 text-base text-ink';
+const CONTROL = 'min-h-11 w-full rounded-control border border-edge bg-surface-alt px-3 text-base text-ink';
 
 export function Input({ label, ...rest }: InputHTMLAttributes<HTMLInputElement> & { label: string }) {
   const id = useId();
@@ -67,8 +67,8 @@ export function Select({
 
 export function Page({ title, description, children }: { title: string; description: string; children: ReactNode }) {
   return (
-    <section aria-labelledby="module-title" className="mx-auto max-w-4xl p-4 md:p-6">
-      <h1 id="module-title" className="text-3xl font-extrabold text-ink">
+    <section aria-labelledby="module-title" className="mx-auto max-w-6xl p-4 md:p-8">
+      <h1 id="module-title" className="text-3xl font-extrabold text-ink md:text-4xl">
         {title}
       </h1>
       <p className="mt-2 text-ink-soft">{description}</p>
@@ -79,7 +79,7 @@ export function Page({ title, description, children }: { title: string; descript
 
 export function Card({ title, children }: { title?: string; children: ReactNode }) {
   return (
-    <div className="rounded-card border border-line bg-white p-4">
+    <div className="rounded-card border border-line bg-surface p-4 shadow-card md:p-5">
       {title ? <h2 className="mb-3 text-lg font-bold text-ink">{title}</h2> : null}
       {children}
     </div>
@@ -120,7 +120,7 @@ export function Stats({ values }: { values: readonly (readonly [string, ReactNod
   return (
     <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
       {values.map(([label, value]) => (
-        <div key={label} className="rounded-card border border-line bg-surface-alt p-3">
+        <div key={label} className="rounded-card border border-line bg-surface-alt p-3 md:p-4">
           <dt className="text-sm text-ink-soft">{label}</dt>
           <dd className="text-2xl font-extrabold text-ink">{value}</dd>
         </div>
@@ -144,22 +144,22 @@ export function Table({
   return (
     // Focusable and named, so the keyboard can scroll a wide table even when it holds no link or button.
     <div className="overflow-x-auto" role="region" aria-label={caption} tabIndex={0}>
-      <table className="w-full text-left text-sm">
+      <table role="table" className="jm-table w-full text-left text-sm">
         <caption className="sr-only">{caption}</caption>
-        <thead>
-          <tr className="border-b border-line">
+        <thead role="rowgroup">
+          <tr role="row" className="border-b border-line">
             {head.map((h) => (
-              <th key={h} scope="col" className="px-2 py-2 font-semibold text-ink">
+              <th key={h} role="columnheader" scope="col" className="px-2 py-2 font-semibold text-ink">
                 {h}
               </th>
             ))}
           </tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup">
           {rows.map(([key, cells]) => (
-            <tr key={key} className="border-b border-line align-top">
+            <tr key={key} role="row" className="border-b border-line align-top">
               {cells.map((cell, i) => (
-                <td key={head[i]} className="px-2 py-2 text-ink">
+                <td key={head[i]} role="cell" data-label={head[i]} className="px-2 py-2 text-ink">
                   {cell}
                 </td>
               ))}

@@ -37,7 +37,7 @@ function Bubble({ message, onRetry }: { message: ChatMessage; onRetry: () => voi
       <div
         className={cn(
           'max-w-[85%] rounded-2xl px-3 py-2',
-          mine ? 'bg-brand-600 text-white' : 'bg-surface-alt text-ink',
+          mine ? 'bg-brand-600 text-on-brand' : 'bg-surface-alt text-ink',
           message.status === 'failed' && 'ring-2 ring-danger',
         )}
       >
@@ -152,12 +152,12 @@ export function ChatPanel({ peerName, onReport }: { peerName: string; onReport: 
   }
 
   return (
-    <section aria-label={`Chat with ${peerName}`} className="flex h-full min-h-0 flex-col bg-white">
+    <section aria-label={`Chat with ${peerName}`} className="flex h-full min-h-0 flex-col bg-surface">
       <header className="flex items-center justify-between gap-2 border-b border-line px-3 py-2">
-        <h2 className="truncate font-bold text-ink">
+        <h2 className="min-w-0 truncate font-bold text-ink">
           Chat with <bdi>{peerName}</bdi>
         </h2>
-        <div className="flex gap-1">
+        <div className="flex shrink-0 gap-1">
           <Button size="sm" variant="ghost" onClick={onReport}>
             Report
           </Button>
@@ -173,7 +173,9 @@ export function ChatPanel({ peerName, onReport }: { peerName: string; onReport: 
           role="log"
           aria-live="polite"
           aria-label="Messages"
-          className="h-full overflow-y-auto p-3"
+          // A list that scrolls must be reachable from the keyboard, or its older messages cannot be read without a mouse.
+          tabIndex={0}
+          className="h-full overflow-y-auto overscroll-contain p-3"
         >
           <ul className="flex flex-col gap-3">
             {messages.length === 0 ? <li className="text-center text-muted">No messages yet. Say hello!</li> : null}
@@ -224,7 +226,7 @@ export function ChatPanel({ peerName, onReport }: { peerName: string; onReport: 
           }}
           placeholder="Type a message"
           autoComplete="off"
-          className="min-h-11 min-w-0 flex-1 rounded-xl border border-line px-3 text-base"
+          className="min-h-11 min-w-0 flex-1 rounded-control border border-edge bg-surface-alt px-3 text-base text-ink placeholder:text-muted"
         />
         <Button type="submit" disabled={draft.trim() === ''}>
           Send

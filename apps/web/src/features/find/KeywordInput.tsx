@@ -49,7 +49,7 @@ export function KeywordInput({
             placeholder="e.g. music, travel, football"
             aria-describedby="keyword-hint keyword-error"
             aria-invalid={error ? true : undefined}
-            className="min-h-11 w-full min-w-0 rounded-xl border border-line bg-white px-3 text-base text-ink placeholder:text-muted"
+            className="min-h-11 w-full min-w-0 rounded-xl border border-line bg-surface px-3 text-base text-ink placeholder:text-muted"
           />
         </div>
         <Button variant="secondary" onClick={() => commit(draft)}>

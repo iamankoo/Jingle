@@ -56,8 +56,10 @@ function ElsewhereNotice() {
 
 /** Routes never contain ARIL or call IDs (frontend-architecture.md §3.1). */
 export function App() {
+  // The call screen fills exactly the screen (the video and controls share what is left under the banner and header).
+  const onCall = useLocation().pathname === '/call';
   return (
-    <div className="flex min-h-dvh flex-col">
+    <div className={onCall ? 'flex h-dvh flex-col' : 'flex min-h-dvh flex-col'}>
       <MockBanner />
       <SessionGate>
         <CallRedirect />

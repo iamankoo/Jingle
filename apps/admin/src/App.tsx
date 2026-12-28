@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type FormEvent } from 'react';
-import { NavLink, Navigate, Route, Routes } from 'react-router';
+import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router';
 import { ApiError, createApi, type Me } from './api';
 import { can, messageOf, SessionContext, useLoad, useSession, type Session } from './context';
 import { MODULES } from './modules';
@@ -7,6 +7,7 @@ import { AnalyticsPage, CallsPage, LivePage, MatchmakingPage, OverviewPage } fro
 import { ReportsPage, UsersPage } from './pages/moderation';
 import { AuditPage, ConfigurationPage, NotificationsPage, SafetyPage } from './pages/settings';
 import { Button, Input, Page } from './ui';
+import { ThemeToggle } from './ThemeToggle';
 
 /**
  * Admin Console (Phase 8, tasks 8.5 and 8.9). A separate build and origin from the Web Client, sharing no session,
@@ -122,7 +123,7 @@ function DepartmentFocus({ me }: { me: Me }) {
         id="department-focus"
         value={choice}
         onChange={(e) => setChoice(e.target.value)}
-        className="mt-1 w-full rounded-xl border border-line bg-white px-2 py-2"
+        className="mt-1 min-h-11 w-full rounded-control border border-edge bg-surface-alt px-2 py-2 text-ink"
       >
         <option value="default">My default: {defaultLabel}</option>
         <option value="all">Whole platform</option>
@@ -139,26 +140,67 @@ function DepartmentFocus({ me }: { me: Me }) {
   );
 }
 
+/** True from the tablet width up (the sidebar layout). Where the browser cannot say, the wide layout is used. */
+function useWide(): boolean {
+  const query = '(min-width: 768px)';
+  const [wide, setWide] = useState(() => window.matchMedia?.(query).matches ?? true);
+  useEffect(() => {
+    const m = window.matchMedia?.(query);
+    if (!m) return;
+    const on = () => setWide(m.matches);
+    m.addEventListener('change', on);
+    return () => m.removeEventListener('change', on);
+  }, []);
+  return wide;
+}
+
 function Console({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   const allowed = MODULES.filter((m) => can(me, m.permission));
   const { me: signedIn } = useSession();
+  const wide = useWide();
+  const list = useRef<HTMLUListElement>(null);
+  const { pathname } = useLocation();
+  // On a phone the module list scrolls sideways: keep the open module in view.
+  useEffect(() => {
+    list.current?.querySelector('[aria-current="page"]')?.scrollIntoView?.({ inline: 'center', block: 'nearest' });
+  }, [pathname]);
+  // The department focus and the sign-out row sit under the modules in the sidebar, and under the page on a phone,
+  // so the content starts near the top of a small screen.
+  const account = (
+    <>
+      {can(signedIn, 'overview.view') ? <DepartmentFocus me={signedIn} /> : null}
+      <div className="flex items-center justify-between gap-2 border-t border-line px-4 py-3 text-sm">
+        <span className="text-ink-soft">
+          <bdi className="font-semibold text-ink">{me.displayName}</bdi> (
+          {me.role === 'super_admin' ? 'Super Admin' : 'Admin'})
+        </span>
+        <Button onClick={onSignOut}>Sign out</Button>
+      </div>
+    </>
+  );
   return (
     <div className="flex min-h-dvh flex-col md:flex-row">
       <nav
         aria-label="Administration"
-        className="border-b border-line bg-white md:w-64 md:shrink-0 md:border-b-0 md:border-r"
+        className="border-b border-line bg-surface pt-[env(safe-area-inset-top)] md:sticky md:top-0 md:flex md:h-dvh md:w-64 md:shrink-0 md:flex-col md:border-b-0 md:border-r xl:w-72"
       >
-        <p className="px-4 py-3 text-lg font-extrabold">
-          <span className="text-brand-800">Jingle</span> <span className="text-accent-600">Mingle</span>{' '}
-          <span className="text-sm font-semibold text-ink-soft">Admin</span>
-        </p>
-        <ul className="flex flex-row gap-1 overflow-x-auto px-2 pb-2 md:flex-col md:overflow-visible">
+        <div className="flex items-center justify-between gap-2 px-4 py-3">
+          <p className="text-lg font-extrabold">
+            <span className="text-brand-800">Jingle</span> <span className="text-accent-600">Mingle</span>{' '}
+            <span className="text-sm font-semibold text-ink-soft">Admin</span>
+          </p>
+          <ThemeToggle />
+        </div>
+        <ul
+          ref={list}
+          className="flex flex-row gap-1 overflow-x-auto px-2 pb-2 md:min-h-0 md:flex-1 md:flex-col md:overflow-y-auto md:overflow-x-visible"
+        >
           {allowed.map((m) => (
             <li key={m.path} className="shrink-0">
               <NavLink
                 to={`/${m.path}`}
                 className={({ isActive }) =>
-                  `block whitespace-nowrap rounded-full px-3 py-2 font-semibold md:rounded-xl ${isActive ? 'bg-brand-100 text-brand-900' : 'text-ink-soft hover:bg-brand-50'}`
+                  `flex min-h-11 items-center whitespace-nowrap rounded-full px-3 font-semibold md:min-h-10 md:rounded-xl ${isActive ? 'bg-brand-100 text-brand-900' : 'text-ink-soft hover:bg-brand-50 hover:text-ink'}`
                 }
               >
                 {m.title}
@@ -166,35 +208,35 @@ function Console({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
             </li>
           ))}
         </ul>
-        {can(signedIn, 'overview.view') ? <DepartmentFocus me={signedIn} /> : null}
-        <div className="flex items-center justify-between gap-2 border-t border-line px-4 py-3 text-sm">
-          <span className="text-ink-soft">
-            <bdi className="font-semibold text-ink">{me.displayName}</bdi> (
-            {me.role === 'super_admin' ? 'Super Admin' : 'Admin'})
-          </span>
-          <Button onClick={onSignOut}>Sign out</Button>
-        </div>
+        {wide ? <div className="shrink-0">{account}</div> : null}
       </nav>
-      <main id="main" className="min-w-0 flex-1">
-        <Routes>
-          <Route index element={<Navigate to={`/${allowed[0]?.path ?? 'none'}`} replace />} />
-          {allowed.map((m) => {
-            const Component = PAGES[m.path] as ComponentType;
-            return <Route key={m.path} path={m.path} element={<Component />} />;
-          })}
-          <Route
-            path="*"
-            element={
-              <Page
-                title="Page not available"
-                description="That module does not exist or your account may not open it."
-              >
-                {null}
-              </Page>
-            }
-          />
-        </Routes>
-      </main>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <main id="main" className="min-w-0 flex-1">
+          <Routes>
+            <Route index element={<Navigate to={`/${allowed[0]?.path ?? 'none'}`} replace />} />
+            {allowed.map((m) => {
+              const Component = PAGES[m.path] as ComponentType;
+              return <Route key={m.path} path={m.path} element={<Component />} />;
+            })}
+            <Route
+              path="*"
+              element={
+                <Page
+                  title="Page not available"
+                  description="That module does not exist or your account may not open it."
+                >
+                  {null}
+                </Page>
+              }
+            />
+          </Routes>
+        </main>
+        {wide ? null : (
+          <aside aria-label="Your account" className="border-t border-line bg-surface pb-[env(safe-area-inset-bottom)]">
+            {account}
+          </aside>
+        )}
+      </div>
     </div>
   );
 }
@@ -237,15 +279,22 @@ export function App({ fetchImpl }: { fetchImpl?: typeof fetch }) {
   }
   if (state.status === 'signed-out') {
     return (
-      <Credentials
-        title="Staff sign-in"
-        withLogin
-        submit="Sign in"
-        onSubmit={async (values) => {
-          const me = await api.send<Me>('POST', '/session', values);
-          setState({ status: 'signed-in', me });
-        }}
-      />
+      <div className="relative grid min-h-dvh place-items-center p-4">
+        <div className="absolute right-4 top-[max(1rem,env(safe-area-inset-top))]">
+          <ThemeToggle />
+        </div>
+        <div className="w-full max-w-sm rounded-card border border-line bg-surface shadow-card">
+          <Credentials
+            title="Staff sign-in"
+            withLogin
+            submit="Sign in"
+            onSubmit={async (values) => {
+              const me = await api.send<Me>('POST', '/session', values);
+              setState({ status: 'signed-in', me });
+            }}
+          />
+        </div>
+      </div>
     );
   }
   const session: Session = { api, me: state.me, run };
@@ -262,9 +311,9 @@ export function App({ fetchImpl }: { fetchImpl?: typeof fetch }) {
           role="dialog"
           aria-modal="true"
           aria-label="Confirm it is you"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/50 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-overlay p-4 backdrop-blur-sm"
         >
-          <div className="max-h-full w-full max-w-sm overflow-y-auto rounded-card bg-white">
+          <div className="max-h-full w-full max-w-sm overflow-y-auto rounded-card border border-line bg-surface-raised shadow-pop">
             <Credentials
               title="Confirm it is you"
               withLogin={false}

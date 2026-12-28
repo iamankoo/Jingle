@@ -1,3 +1,45 @@
 @import 'tailwindcss';
 @import '@jingle/design-tokens/tokens.css';
 @source '.';
+
+/* Wide tables become labelled cards on a phone (the table roles are explicit in the markup, so assistive technology still reads a table). */
+@media (max-width: 767px) {
+  .jm-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .jm-table,
+  .jm-table tbody,
+  .jm-table tr,
+  .jm-table td {
+    display: block;
+    width: 100%;
+  }
+  .jm-table tr {
+    margin-bottom: 0.75rem;
+    border: 1px solid var(--jm-line);
+    border-radius: 1rem;
+    background: var(--jm-surface-alt);
+    padding: 0.5rem 0.75rem;
+  }
+  .jm-table td {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    border: 0;
+    padding: 0.375rem 0;
+    text-align: right;
+  }
+  .jm-table td::before {
+    content: attr(data-label);
+    flex: none;
+    max-width: 45%;
+    text-align: left;
+    font-weight: 600;
+    color: var(--jm-muted);
+  }
+}
