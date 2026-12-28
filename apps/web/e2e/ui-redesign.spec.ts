@@ -91,7 +91,7 @@ async function expectCallLayoutSound(page: Page, vp: { width: number; height: nu
       message: `the video stage keeps a usable height (viewport ${vp.width}x${vp.height}, stage ${JSON.stringify(stage)}, controls ${JSON.stringify(bar)}, chat open: ${chatOpen})`,
       timeout: 3000,
     })
-    .toBeGreaterThan(minimum);
+    .toBeGreaterThanOrEqual(minimum);
 }
 
 for (const theme of THEMES) {

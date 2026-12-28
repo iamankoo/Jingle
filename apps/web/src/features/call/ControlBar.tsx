@@ -106,7 +106,7 @@ export function ControlBar(p: ControlBarProps) {
             <SparkleIcon />
           </ToolButton>
         </div>
-        <div className="flex max-w-full min-w-[15rem] flex-1 items-center justify-center gap-2 sm:flex-none short:min-w-0 short:flex-wrap short:gap-1">
+        <div className="flex max-w-full min-w-[15rem] flex-1 flex-wrap items-center justify-center gap-2 sm:flex-none short:min-w-0 short:gap-1">
           <ToolButton
             pressed={p.chatOpen}
             label={p.chatOpen ? 'Hide chat' : 'Show chat'}
