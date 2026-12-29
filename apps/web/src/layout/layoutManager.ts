@@ -1,17 +1,17 @@
 /**
- * Layout Manager state (Phase 2, task 2.5; product requirement 3.6; AD-13).
+ * Layout Manager (product requirement 3.6; AD-13). Presentation state only.
  *
- * This is presentation state only. It never creates, stops or replaces a media
- * stream: the call screen keeps both video elements mounted and bound to the same
- * stream objects, and only changes where they are placed.
+ * It never creates, stops or replaces a media stream: the call screen keeps both video
+ * elements mounted and bound to the same stream objects, and only changes where they are placed.
  *
- *  - matching: 50/50, local camera first (side by side from 1024px wide, stacked below).
- *  - matched (default): remote video full-screen, local picture-in-picture bottom-right.
- *  - the user may switch to 50/50 ("split"), picture-in-picture, or an expanded
- *    selected video at any time after the match (there is no remote video before it).
+ * The layout is automatic (UI corrections round 1), there are no manual layout controls:
+ *  - matching: the local camera alone, as a 50/50 card (the other half is the searching panel).
+ *  - matched, chat closed: 50/50, both videos with equal weight.
+ *  - matched, chat open: picture-in-picture, the other person's video is the main one and
+ *    the person's own video is a small floating preview. Closing the chat returns to 50/50.
  */
 export type CallPhase = 'matching' | 'matched';
-export type LayoutMode = 'split' | 'pip' | 'expanded';
+export type LayoutMode = 'split' | 'pip';
 export type VideoId = 'local' | 'remote';
 /** How a video is placed right now. */
 export type Placement = 'half' | 'full' | 'pip' | 'hidden';
@@ -19,48 +19,17 @@ export type Placement = 'half' | 'full' | 'pip' | 'hidden';
 export interface LayoutState {
   readonly phase: CallPhase;
   readonly mode: LayoutMode;
-  /** The video that fills the stage in `pip` and `expanded` modes. */
+  /** The video that fills the stage in `pip` mode: always the other person's. */
   readonly primary: VideoId;
 }
 
-export type LayoutAction =
-  | { readonly type: 'searching' }
-  | { readonly type: 'matched' }
-  | { readonly type: 'show-split' }
-  | { readonly type: 'show-pip' }
-  | { readonly type: 'expand'; readonly target: VideoId }
-  | { readonly type: 'swap-primary' };
-
-export const INITIAL_LAYOUT: LayoutState = { phase: 'matching', mode: 'split', primary: 'local' };
-
-export function layoutReducer(state: LayoutState, action: LayoutAction): LayoutState {
-  switch (action.type) {
-    case 'searching':
-      return INITIAL_LAYOUT;
-    case 'matched':
-      // Default after a match: remote full-screen, local in the bottom-right.
-      return { phase: 'matched', mode: 'pip', primary: 'remote' };
-    case 'show-split':
-      return state.phase === 'matched' ? { ...state, mode: 'split' } : state;
-    case 'show-pip':
-      return state.phase === 'matched' ? { ...state, mode: 'pip' } : state;
-    case 'expand':
-      return state.phase === 'matched' ? { ...state, mode: 'expanded', primary: action.target } : state;
-    case 'swap-primary':
-      return state.phase === 'matched' && state.mode !== 'split'
-        ? { ...state, primary: state.primary === 'remote' ? 'local' : 'remote' }
-        : state;
-  }
+export function layoutFor(phase: CallPhase, chatOpen: boolean): LayoutState {
+  if (phase === 'matching') return { phase, mode: 'split', primary: 'local' };
+  return { phase, mode: chatOpen ? 'pip' : 'split', primary: 'remote' };
 }
 
 export function placementOf(state: LayoutState, video: VideoId): Placement {
   if (state.phase === 'matching') return video === 'local' ? 'half' : 'hidden';
-  switch (state.mode) {
-    case 'split':
-      return 'half';
-    case 'pip':
-      return state.primary === video ? 'full' : 'pip';
-    case 'expanded':
-      return state.primary === video ? 'full' : 'hidden';
-  }
+  if (state.mode === 'split') return 'half';
+  return state.primary === video ? 'full' : 'pip';
 }

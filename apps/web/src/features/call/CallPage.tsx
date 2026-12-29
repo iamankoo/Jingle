@@ -1,14 +1,15 @@
-import { useEffect, useReducer, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { Button } from '../../components/ui/Button';
 import { StatePanel } from '../../components/ui/StatePanel';
 import { cn } from '../../components/ui/cn';
 import { showMockPanel, USES_MOCK_SERVICES } from '../../config';
-import { INITIAL_LAYOUT, layoutReducer, placementOf } from '../../layout/layoutManager';
+import { layoutFor, placementOf } from '../../layout/layoutManager';
 import { useServices } from '../../services/context';
 import { useObservable } from '../../services/observable';
 import type { MediaProblem } from '../../services/types';
 import { useAppState } from '../../state/appState';
+import { ThemeToggle } from '../../theme/ThemeToggle';
 import { ChatPanel } from '../chat/ChatPanel';
 import { ReportDialog, type ReportTarget } from '../safety/ReportDialog';
 import { ControlBar } from './ControlBar';
@@ -137,9 +138,8 @@ export function CallPage() {
   const deviceLost = useObservable(media.deviceLost);
   const problem = useObservable(media.problem);
   const callState = useObservable(call.state);
-  const [layout, dispatch] = useReducer(layoutReducer, INITIAL_LAYOUT);
-  // Chat starts open beside the video on wide screens, and closed on small ones where it overlays the video.
-  const [chatOpen, setChatOpen] = useState(() => window.matchMedia?.('(min-width: 1024px)').matches ?? true);
+  // The chat starts closed: a call starts in 50/50, and opening the chat switches to picture-in-picture (layoutFor).
+  const [chatOpen, setChatOpen] = useState(false);
   const stage = useRef<HTMLDivElement>(null);
   const started = useRef(false);
   // Held here, above every screen of the call: the dialog stays open if the other person leaves meanwhile.
@@ -167,11 +167,6 @@ export function CallPage() {
       call.beginFind(preferences);
     }
   }, [permission, callState.status, call, preferences]);
-
-  useEffect(() => {
-    if (callState.status === 'active') dispatch({ type: 'matched' });
-    else if (callState.status === 'searching') dispatch({ type: 'searching' });
-  }, [callState.status]);
 
   // The other tab finished: nothing starts here by itself (ownership never moves silently).
   const wasElsewhere = useRef(false);
@@ -261,7 +256,8 @@ export function CallPage() {
     );
   }
 
-  const matched = layout.phase === 'matched';
+  const matched = callState.status === 'active';
+  const layout = layoutFor(matched ? 'matched' : 'matching', chatOpen);
   const peerName = callState.peer?.username ?? '';
   const showChat = matched && chatOpen;
 
@@ -310,6 +306,11 @@ export function CallPage() {
             micOff={matched && !peerMedia.micOn}
             paused={matched && peerMedia.videoPaused === true}
           />
+          {/* The theme switch lives in this corner of the stage during a call: the bottom-right belongs to the controls. */}
+          <ThemeToggle
+            testId="theme-toggle-call"
+            className="absolute right-2 top-2 z-30 bg-surface-raised/90 shadow-pop short:hidden"
+          />
           {!matched ? (
             <SearchingPanel
               onCancel={() => {
@@ -326,8 +327,7 @@ export function CallPage() {
           </div>
         ) : null}
         <ControlBar
-          layout={layout}
-          dispatch={dispatch}
+          matched={matched}
           cameraOn={cameraOn}
           micOn={micOn}
           quality={quality}
@@ -335,7 +335,6 @@ export function CallPage() {
           searching={!matched}
           onCamera={() => media.setCameraOn(!cameraOn)}
           onMic={() => media.setMicOn(!micOn)}
-          onSwitchCamera={() => media.switchCamera()}
           onFullscreen={toggleFullscreen}
           onNext={() => {
             chat.clear();

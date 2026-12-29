@@ -72,3 +72,62 @@
     grid-template-rows: minmax(0, 0.75fr) minmax(0, 1.25fr) auto;
   }
 }
+
+/*
+ * Automatic layout changes (50/50 <-> picture-in-picture) settle softly. Each placement has its own animation name so that
+ * a change of placement restarts it; the <video> elements are never remounted. Reduced motion switches animations off
+ * (design tokens), so the change is then instant.
+ */
+@keyframes tile-half {
+  from {
+    opacity: 0.55;
+    transform: scale(0.97);
+  }
+}
+@keyframes tile-full {
+  from {
+    opacity: 0.55;
+    transform: scale(1.03);
+  }
+}
+@keyframes tile-pip {
+  from {
+    opacity: 0;
+    transform: translateY(0.75rem) scale(0.6);
+  }
+}
+@keyframes chat-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-testid^='tile-'][data-placement='half'] {
+    animation: tile-half 280ms ease-out;
+  }
+  [data-testid^='tile-'][data-placement='full'] {
+    animation: tile-full 280ms ease-out;
+  }
+  [data-testid^='tile-'][data-placement='pip'] {
+    animation: tile-pip 300ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .call-chat {
+    animation: chat-in 220ms ease-out;
+  }
+}
+
+/* The home page preview cards cross-fade to the next image. */
+@keyframes preview-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+.preview-fade-in {
+  animation: preview-fade-in 600ms ease-in-out;
+}
+
+/* The call grid has its own theme switch inside the video stage; the floating one would sit on the call controls. */
+body:has([data-testid='call-grid']) .floating-theme-toggle {
+  display: none;
+}
