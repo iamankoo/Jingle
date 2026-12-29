@@ -1,12 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router';
 import { Logo } from '../../components/Logo';
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../components/ui/cn';
-import { usernameOf, useAppState } from '../../state/appState';
+import { useAppState } from '../../state/appState';
 import { useProfileSync } from '../../state/useProfileSync';
 import { useSessionActions } from '../../state/useSession';
-import { ThemeToggle } from '../../theme/ThemeToggle';
+import { FloatingThemeToggle } from '../../theme/FloatingThemeToggle';
 import { ToastRegion } from './ToastRegion';
 import { Notices } from '../safety/Notices';
 
@@ -17,6 +17,7 @@ const TITLES: Record<string, string> = {
   '/call': 'Call',
   '/register': 'Register',
   '/login': 'Log in',
+  '/account': 'Account',
   '/saved': 'Saved users',
   '/blocked': 'Blocked users',
   '/requests': 'Connection requests',
@@ -24,21 +25,29 @@ const TITLES: Record<string, string> = {
   '/settings': 'Settings',
 };
 
-const linkClass = ({ isActive }: { isActive: boolean }) =>
+const MENU = [
+  { to: '/', label: 'Home', end: true },
+  { to: '/settings', label: 'Settings', end: false },
+  { to: '/account', label: 'Account', end: false },
+  { to: '/about', label: 'About', end: false },
+] as const;
+
+const menuLink = ({ isActive }: { isActive: boolean }) =>
   cn(
-    'inline-flex min-h-11 items-center whitespace-nowrap rounded-full px-3 text-base font-semibold transition-colors',
+    'flex min-h-11 items-center rounded-xl px-4 text-base font-semibold transition-colors',
     isActive ? 'bg-brand-100 text-brand-900' : 'text-ink-soft hover:bg-brand-50 hover:text-ink',
   );
 
 /** App shell: skip link, header, responsive navigation, main landmark, focus management on navigation. */
 export function AppShell() {
   const identity = useAppState((s) => s.identity);
-  const username = usernameOf(identity);
   const { logout } = useSessionActions();
   useProfileSync();
   const [menuOpen, setMenuOpen] = useState(false);
   const location = useLocation();
   const main = useRef<HTMLElement>(null);
+  const menuBox = useRef<HTMLDivElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
   const first = useRef(true);
 
   useEffect(() => {
@@ -48,6 +57,51 @@ export function AppShell() {
     if (first.current) first.current = false;
     else main.current?.focus();
   }, [location.pathname]);
+
+  // Closing: Escape (focus returns to the button), a click or tap outside, or Tab moving focus out of the menu. Arrow keys, Home and End move between items.
+  useEffect(() => {
+    if (!menuOpen) return;
+    const outside = (e: PointerEvent) => {
+      if (menuBox.current && !menuBox.current.contains(e.target as Node)) setMenuOpen(false);
+    };
+    // Escape works wherever focus is: Safari does not focus a button that was clicked, so a menu opened with the mouse has no focus inside it.
+    const escape = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setMenuOpen(false);
+      menuButton.current?.focus();
+    };
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [menuOpen]);
+  const onMenuKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    const keys = ['ArrowDown', 'ArrowUp', 'Home', 'End'];
+    if (!keys.includes(e.key)) return;
+    if (!menuOpen) {
+      if (e.key === 'ArrowDown' && e.target === menuButton.current) {
+        e.preventDefault();
+        setMenuOpen(true);
+        requestAnimationFrame(() => menuBox.current?.querySelector<HTMLElement>('#site-menu a')?.focus());
+      }
+      return;
+    }
+    const items = Array.from(menuBox.current?.querySelectorAll<HTMLElement>('#site-menu a') ?? []);
+    if (items.length === 0) return;
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    const next =
+      e.key === 'Home'
+        ? 0
+        : e.key === 'End'
+          ? items.length - 1
+          : e.key === 'ArrowDown'
+            ? (at + 1) % items.length
+            : (at <= 0 ? items.length : at) - 1;
+    e.preventDefault();
+    items[next]?.focus();
+  };
 
   // The call screen gives the video all the height it can: a slim header, no footer, and no header at all on a phone held sideways.
   const inCall = location.pathname === '/call';
@@ -65,90 +119,75 @@ export function AppShell() {
           inCall && 'short:hidden',
         )}
       >
-        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-2 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:gap-3 lg:px-6">
-          <Link to="/" aria-label="Jingle Mingle home" className="rounded-xl">
+        <div className="flex min-h-14 w-full flex-wrap items-center justify-between gap-x-2 gap-y-1 py-1 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:gap-3 lg:px-6">
+          <Link to="/" aria-label="Jingle Mingle home" className="shrink-0 rounded-xl">
             <Logo size="sm" />
           </Link>
 
-          <nav
-            id="primary-nav"
-            aria-label="Main"
-            className={cn(
-              'absolute left-0 top-full max-h-[calc(100dvh-3.5rem)] w-full flex-col gap-1 overflow-y-auto overscroll-contain border-b border-line bg-page p-3 shadow-pop lg:static lg:flex lg:max-h-none lg:w-auto lg:flex-row lg:items-center lg:gap-0.5 lg:overflow-visible lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none xl:gap-1',
-              menuOpen ? 'flex' : 'hidden',
-            )}
-          >
-            <NavLink to="/" end className={linkClass}>
-              Home
-            </NavLink>
-            <NavLink to="/about" className={linkClass}>
-              About
-            </NavLink>
-            <NavLink to="/find" className={linkClass}>
-              Find People
-            </NavLink>
+          <span className="ml-auto flex items-center gap-2">
             {identity.kind === 'registered' ? (
               <>
-                <NavLink to="/saved" className={linkClass}>
-                  Saved
-                </NavLink>
-                <NavLink to="/blocked" className={linkClass}>
-                  Blocked
-                </NavLink>
-                <NavLink to="/requests" className={linkClass}>
-                  Requests
-                </NavLink>
-              </>
-            ) : null}
-            {username ? (
-              <NavLink to="/recent" className={linkClass}>
-                Recent
-              </NavLink>
-            ) : null}
-            <NavLink to="/settings" className={linkClass}>
-              Settings
-            </NavLink>
-            <span className="mx-1 hidden h-6 w-px bg-line lg:block" aria-hidden="true" />
-            {identity.kind === 'registered' ? (
-              <span className="flex items-center gap-2">
-                <span className="text-sm text-ink-soft lg:max-xl:hidden">
+                <span className="hidden text-sm text-ink-soft md:inline">
                   Signed in as <bdi className="font-semibold text-ink">{identity.username}</bdi>
                 </span>
                 <Button size="sm" variant="secondary" onClick={() => void logout()}>
                   Log out
                 </Button>
-              </span>
+              </>
             ) : (
-              <span className="flex items-center gap-2">
-                {identity.kind === 'guest' ? (
-                  <span className="text-sm text-ink-soft lg:max-xl:hidden">
-                    Guest: <bdi className="font-semibold text-ink">{identity.username}</bdi>
-                  </span>
-                ) : null}
-                <NavLink to="/login" className={linkClass}>
-                  Log in
-                </NavLink>
-                <Link
-                  to="/register"
-                  className="inline-flex min-h-11 items-center rounded-full bg-brand-gradient px-4 text-sm font-semibold text-on-brand shadow-card hover:brightness-110"
-                >
-                  Register
-                </Link>
-              </span>
+              <Link
+                to="/login"
+                className="inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-full bg-brand-gradient px-5 text-base font-bold max-[359px]:px-3.5 text-on-brand shadow-card transition hover:brightness-110"
+              >
+                Log in
+              </Link>
             )}
-          </nav>
-          <span className="ml-auto flex items-center gap-2 lg:order-last lg:ml-0">
-            <ThemeToggle />
-            <button
-              type="button"
-              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full border border-line bg-surface-alt text-xl text-ink lg:hidden"
-              aria-expanded={menuOpen}
-              aria-controls="primary-nav"
-              aria-label={menuOpen ? 'Close menu' : 'Open menu'}
-              onClick={() => setMenuOpen((o) => !o)}
+            <div
+              ref={menuBox}
+              className="relative"
+              onKeyDown={onMenuKey}
+              onBlur={(e) => {
+                const to = e.relatedTarget as Node | null;
+                if (menuOpen && to && !e.currentTarget.contains(to)) setMenuOpen(false);
+              }}
             >
-              <span aria-hidden="true">{menuOpen ? '✕' : '☰'}</span>
-            </button>
+              <button
+                ref={menuButton}
+                type="button"
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full border border-line bg-surface-alt text-ink"
+                aria-expanded={menuOpen}
+                aria-controls="site-menu"
+                aria-haspopup="true"
+                aria-label={menuOpen ? 'Close menu' : 'Open menu'}
+                onClick={() => setMenuOpen((o) => !o)}
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  className="h-6 w-6"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  aria-hidden="true"
+                  focusable="false"
+                >
+                  <path d="M4 6.5h16M4 12h16M4 17.5h16" />
+                </svg>
+              </button>
+              <nav
+                id="site-menu"
+                aria-label="Main"
+                hidden={!menuOpen}
+                className="absolute right-0 top-[calc(100%+0.5rem)] z-50 w-56 max-w-[calc(100vw-1.5rem)] flex-col gap-1 rounded-card border border-line bg-surface-raised p-2 shadow-pop"
+                style={menuOpen ? { display: 'flex' } : undefined}
+              >
+                {MENU.map((item) => (
+                  <NavLink key={item.to} to={item.to} end={item.end} className={menuLink}>
+                    {item.label}
+                  </NavLink>
+                ))}
+              </nav>
+            </div>
           </span>
         </div>
       </header>
@@ -162,6 +201,7 @@ export function AppShell() {
           Jingle Mingle · For adults aged 18 and over
         </footer>
       )}
+      <FloatingThemeToggle />
     </div>
   );
 }

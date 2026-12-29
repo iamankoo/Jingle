@@ -8,6 +8,7 @@ import { AboutPage } from './features/home/AboutPage';
 import { HomePage } from './features/home/HomePage';
 import { CallPage } from './features/call/CallPage';
 import { FindPage } from './features/find/FindPage';
+import { AccountPage } from './features/account/AccountPage';
 import { LoginPage, RegisterPage } from './features/account/AuthPages';
 import { BlockedPage, RecentPage, RequestsPage, SavedPage } from './features/social/ListPages';
 import { SettingsPage } from './features/settings/SettingsPage';
@@ -116,6 +117,7 @@ export function App() {
             />
             <Route path="recent" element={<RecentPage />} />
             <Route path="settings" element={<SettingsPage />} />
+            <Route path="account" element={<AccountPage />} />
             <Route path="home" element={<Navigate to="/" replace />} />
             {showMockPanel() ? <Route path="__test/render-error" element={<RenderErrorProbe />} /> : null}
             <Route path="*" element={<NotFound />} />

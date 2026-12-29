@@ -59,8 +59,13 @@ export function Logo({
   size?: 'sm' | 'md' | 'lg';
   withTagline?: boolean;
 }) {
-  const text = size === 'lg' ? 'text-4xl sm:text-5xl' : size === 'sm' ? 'text-lg' : 'text-2xl';
-  const mark = size === 'lg' ? 'h-16 w-16 sm:h-20 sm:w-20' : size === 'sm' ? 'h-8 w-8' : 'h-10 w-10';
+  const text = size === 'lg' ? 'text-4xl sm:text-5xl' : size === 'sm' ? 'text-lg max-[359px]:text-base' : 'text-2xl';
+  const mark =
+    size === 'lg'
+      ? 'h-16 w-16 sm:h-20 sm:w-20'
+      : size === 'sm'
+        ? 'h-8 w-8 max-[359px]:h-7 max-[359px]:w-7'
+        : 'h-10 w-10';
   return (
     <span className={cn('inline-flex items-center gap-2', className)}>
       <LogoMark className={mark} />

@@ -38,7 +38,7 @@ function Sun() {
 }
 
 /** Switches between the dark (default) and bright theme at once, with no reload. */
-export function ThemeToggle({ className }: { className?: string }) {
+export function ThemeToggle({ className, testId = 'theme-toggle' }: { className?: string; testId?: string }) {
   const [theme, setTheme] = useTheme();
   const toLight = theme === 'dark';
   return (
@@ -47,7 +47,7 @@ export function ThemeToggle({ className }: { className?: string }) {
       onClick={() => setTheme(toLight ? 'light' : 'dark')}
       aria-label={toLight ? 'Switch to bright theme' : 'Switch to dark theme'}
       title={toLight ? 'Switch to bright theme' : 'Switch to dark theme'}
-      data-testid="theme-toggle"
+      data-testid={testId}
       className={cn(
         'inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-line bg-surface-alt text-ink transition hover:border-brand-300 hover:bg-brand-100',
         className,
