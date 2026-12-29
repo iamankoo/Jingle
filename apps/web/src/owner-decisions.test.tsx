@@ -1,5 +1,5 @@
 /** The owner's decisions of 2026-12-20 as the person sees them (closure audit section 11). */
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { VideoTile } from './features/call/VideoTile';
@@ -51,12 +51,15 @@ describe('Save on Recent Users', () => {
     await u.type(screen.getByLabelText('Password'), 'correct horse battery');
     await u.type(screen.getByLabelText('Confirm password'), 'correct horse battery');
     await u.click(screen.getByRole('button', { name: 'Register' }));
-    await screen.findByRole('link', { name: 'Saved' });
+    await screen.findByRole('button', { name: 'Log out' });
+    await screen.findByRole('heading', { name: 'Connect with World...' });
     act(() => {
       services.recent.add({ ref: 'r-guest', username: 'Visitor' });
       services.recent.add({ ref: 'r-member', username: 'Member', saveable: true });
     });
-    await u.click(screen.getByRole('link', { name: 'Recent' }));
+    await u.click(screen.getByRole('button', { name: 'Open menu' }));
+    await u.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('link', { name: 'Account' }));
+    await u.click(await screen.findByRole('link', { name: 'Recent users' }));
     expect(await screen.findByRole('button', { name: 'Save Member' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Save Visitor' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Block Visitor' })).toBeInTheDocument();

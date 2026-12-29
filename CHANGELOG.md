@@ -4,6 +4,15 @@ All notable changes to Jingle Mingle. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+### UI corrections, round 1 (2026-12-29; from the founder's review, branch `ui-corrections-round-1`)
+
+- **Changed (navigation):** the header has the logo at its top-left corner (a link to the home page), a prominent Log in button (Log out for a registered account) and a three-line menu at the top-right. Home, About, Find People and Settings left the header; the menu holds Home, Settings, Account and About (keyboard: Arrow keys, Home, End, Escape; closes on an outside click). Saved, Blocked, Requests and Recent were header links for registered people: they are now reached from the new **Account** page (a small hub, not a new feature).
+- **Changed (theme switch):** a compact floating button at the bottom-right corner (top-right under the header on the call screen, so it never covers the controls).
+- **Removed (Find People):** the Language and Geography sections. The search always goes out with no language or geography preference, even if an older one was saved with the account; the stored data model is unchanged.
+- **Removed (call):** the 50/50, Picture-in-picture, Expand their video, Expand my video, Swap videos and Switch camera buttons. Camera and microphone on/off, fullscreen, filters, chat, report, Next and End are unchanged, and so is the media stream lifecycle.
+- **Changed (call layout, automatic):** a call starts in 50/50; opening the chat switches to picture-in-picture (their video main, yours a small floating preview) and closing it returns to 50/50, with a short settle animation (none under reduced motion). The chat now starts closed on every screen size.
+- **Added (home page):** two illustrative image cards (one boy, one girl) from five images each, each changing independently every 15 seconds (never the image just shown), with a cross-fade; rotation stops while the page is hidden or scrolled out of view. Labelled as illustrations, not real people or people online. Web-sized copies are in `apps/web/public/previews/`; the originals in `assests/` are untouched.
+
 ### UI redesign: dark default and bright theme, responsive layouts (2026-12-28; separate post-Phase-9 activity, in review, Phase 9 still open)
 
 - **Changed (design):** a new design-token set (`packages/design-tokens/tokens.css`) from the owner's two reference PDFs: dark theme by default, optional bright theme, every colour a CSS variable per theme, mapped onto the existing Tailwind colour names so all screens follow the theme. Header, home (hero with an illustrative connection preview, three feature points), age gate, Find People (cards), call screen, chat, lists, settings, dialogs and the Admin Console were restyled. Existing wording, accessible names, permissions and flows are unchanged.

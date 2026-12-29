@@ -1,5 +1,13 @@
-import { expect, test, type Page } from '@playwright/test';
-import { ageGate, expectNoAxeViolations, expectNoHorizontalOverflow, toMatching, toPreferences } from './helpers';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import {
+  ageGate,
+  expectNoAxeViolations,
+  expectNoHorizontalOverflow,
+  menuTo,
+  settle,
+  toMatching,
+  toPreferences,
+} from './helpers';
 
 /**
  * UI redesign validation: every screen, in both themes, at every representative viewport.
@@ -53,6 +61,28 @@ async function shot(page: Page, theme: string, vp: string, name: string, fullPag
 }
 
 /** Nothing the person must reach may be outside the viewport, and the controls must not overlap each other or the video. */
+const box = async (l: Locator) => (await l.boundingBox())!;
+
+/** Logo at the top-left, Log in then the menu button at the top-right, the theme toggle floating at a bottom corner. */
+async function expectShellPlacement(page: Page, vp: { width: number; height: number }) {
+  const header = await box(page.getByRole('banner'));
+  const logo = await box(page.getByRole('link', { name: 'Jingle Mingle home' }));
+  const login = await box(page.getByRole('banner').getByRole('link', { name: 'Log in' }));
+  const menu = await box(page.getByRole('button', { name: 'Open menu' }));
+  expect(logo.x, 'logo at the left edge').toBeLessThan(40);
+  expect(logo.y + logo.height, 'logo inside the header').toBeLessThanOrEqual(header.y + header.height + 1);
+  expect(logo.width, 'logo is visible and not tiny').toBeGreaterThan(90);
+  expect(menu.x + menu.width, 'menu button at the right edge').toBeGreaterThan(vp.width - 40);
+  expect(login.x + login.width, 'Log in sits left of the menu button').toBeLessThanOrEqual(menu.x);
+  expect(login.height, 'Log in is a full-size target').toBeGreaterThanOrEqual(43);
+  expect(menu.width, 'the menu button is a full-size target').toBeGreaterThanOrEqual(43);
+  expect(logo.x + logo.width, 'logo and Log in do not collide').toBeLessThanOrEqual(login.x);
+  const toggle = await box(page.getByTestId('theme-toggle'));
+  expect(toggle.x + toggle.width, 'theme toggle at the right edge').toBeGreaterThan(vp.width - 30);
+  expect(toggle.y + toggle.height, 'theme toggle at the bottom edge').toBeGreaterThan(vp.height - 30);
+  expect(toggle.width, 'compact').toBeLessThanOrEqual(48);
+}
+
 async function expectCallLayoutSound(page: Page, vp: { width: number; height: number }, chatOpen = false) {
   const boxes = await page
     .getByRole('toolbar', { name: 'Call controls' })
@@ -63,7 +93,7 @@ async function expectCallLayoutSound(page: Page, vp: { width: number; height: nu
         .filter((b) => b.r.width > 0)
         .map((b) => ({ name: b.name.trim(), x: b.r.x, y: b.r.y, w: b.r.width, h: b.r.height })),
     );
-  expect(boxes.length).toBeGreaterThan(8);
+  expect(boxes.length).toBeGreaterThanOrEqual(8);
   for (const b of boxes) {
     expect(b.x, `${b.name} left`).toBeGreaterThanOrEqual(-1);
     expect(b.y, `${b.name} top`).toBeGreaterThanOrEqual(-1);
@@ -115,6 +145,17 @@ for (const theme of THEMES) {
         await expect(page.getByRole('heading', { name: 'Connect with World...' })).toBeVisible();
         await expectNoHorizontalOverflow(page);
         await expectNoAxeViolations(page);
+        await expectShellPlacement(page, vp);
+        // Two illustrative image cards, one boy and one girl, each loaded.
+        await expect(page.getByTestId('preview-card-boy').locator('img')).toHaveCount(1);
+        await expect(page.getByTestId('preview-card-girl').locator('img')).toHaveCount(1);
+        for (const kind of ['boy', 'girl']) {
+          const ok = await page
+            .getByTestId(`preview-card-${kind}`)
+            .locator('img')
+            .evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0);
+          expect(ok, `${kind} card image loaded`).toBe(true);
+        }
         await shot(page, theme, vp.name, '02-home');
         await shot(page, theme, vp.name, '02-home-full', true);
 
@@ -138,15 +179,60 @@ for (const theme of THEMES) {
         await shot(page, theme, vp.name, '06-matching');
 
         await page.getByTestId('searching-panel').getByRole('button', { name: 'Simulate a match' }).click();
-        await expect(page.getByTestId('tile-remote')).toHaveAttribute('data-placement', 'full');
+        // A call starts in 50/50: two equal halves, no chat, no manual layout buttons.
+        await expect(page.getByTestId('tile-remote')).toHaveAttribute('data-placement', 'half');
+        await expect(page.getByTestId('tile-local')).toHaveAttribute('data-placement', 'half');
+        await settle(page);
+        const [halfA, halfB] = [await box(page.getByTestId('tile-local')), await box(page.getByTestId('tile-remote'))];
+        expect(Math.abs(halfA.width * halfA.height - halfB.width * halfB.height)).toBeLessThan(
+          halfA.width * halfA.height * 0.05,
+        );
+        for (const gone of [
+          '50/50',
+          'Switch camera',
+          /Picture-in-picture/,
+          /Expand their video/,
+          /Expand my video/,
+          /Swap videos/,
+        ])
+          await expect(page.getByRole('button', { name: gone })).toHaveCount(0);
         await expectNoHorizontalOverflow(page);
         await expectCallLayoutSound(page, vp);
         await expectNoAxeViolations(page);
-        await shot(page, theme, vp.name, '07-call-pip');
+        await shot(page, theme, vp.name, '07-call-split');
 
-        // Chat: it opens beside the video on a wide screen, below it on a phone; the controls stay reachable either way.
-        const show = page.getByRole('button', { name: 'Show chat' });
-        if (await show.isVisible()) await show.click();
+        // During a call the theme switch sits in a corner of the video stage: never on a control and never on the header or menu button.
+        // (On a phone held sideways it is left out of the call screen on purpose: every pixel of height goes to the video.)
+        await expect(page.locator('[data-testid=theme-toggle]:visible')).toHaveCount(0); // the floating one is hidden here
+        const toggleBox = await page.getByTestId('theme-toggle-call').boundingBox();
+        if (vp.height >= 450 || vp.width < vp.height) {
+          expect(toggleBox, 'the in-call theme toggle is shown').not.toBeNull();
+        }
+        if (toggleBox) {
+          const headerBox = await box(page.getByRole('banner'));
+          expect(toggleBox.y, 'the toggle is below the header').toBeGreaterThanOrEqual(
+            headerBox.y + headerBox.height - 1,
+          );
+          const stageBox = await box(page.getByTestId('stage'));
+          expect(toggleBox.x + toggleBox.width, 'inside the stage').toBeLessThanOrEqual(
+            stageBox.x + stageBox.width + 1,
+          );
+          for (const control of await page.getByRole('toolbar', { name: 'Call controls' }).getByRole('button').all()) {
+            const c = await control.boundingBox();
+            if (!c || c.width === 0) continue;
+            const overlap =
+              toggleBox.x < c.x + c.width &&
+              c.x < toggleBox.x + toggleBox.width &&
+              toggleBox.y < c.y + c.height &&
+              c.y < toggleBox.y + toggleBox.height;
+            expect(overlap, 'the theme toggle overlaps a call control').toBe(false);
+          }
+        }
+
+        // Opening the chat switches to picture-in-picture: their video main, mine a small floating preview; the controls stay reachable.
+        await page.getByRole('button', { name: 'Show chat' }).click();
+        await expect(page.getByTestId('tile-remote')).toHaveAttribute('data-placement', 'full');
+        await expect(page.getByTestId('tile-local')).toHaveAttribute('data-placement', 'pip');
         await expect(page.getByLabel('Message', { exact: true })).toBeVisible();
         const input = (await page.getByLabel('Message', { exact: true }).boundingBox())!;
         expect(input.y + input.height).toBeLessThanOrEqual(vp.height + 1);
@@ -156,8 +242,10 @@ for (const theme of THEMES) {
         await shot(page, theme, vp.name, '08-call-chat');
         await expectNoAxeViolations(page);
 
+        // Closing the chat returns to 50/50.
         await page.getByRole('button', { name: 'Hide chat' }).click();
-        await page.getByRole('button', { name: '50/50' }).click();
+        await expect(page.getByTestId('tile-remote')).toHaveAttribute('data-placement', 'half');
+        await expect(page.getByTestId('tile-local')).toHaveAttribute('data-placement', 'half');
         await expectCallLayoutSound(page, vp);
         await shot(page, theme, vp.name, '09-call-split');
 
@@ -169,25 +257,35 @@ for (const theme of THEMES) {
 
       test('navigation, settings, login and register fit', async ({ page }) => {
         await ageGate(page);
-        if (vp.width < 1024) {
-          await page.getByRole('button', { name: 'Open menu' }).click();
-          await expectNoHorizontalOverflow(page);
-          await shot(page, theme, vp.name, '11-menu-open');
-        }
-        await page.getByRole('link', { name: 'Settings' }).click();
+        await page.getByRole('button', { name: 'Open menu' }).click();
+        const menu = page.getByRole('navigation', { name: 'Main' });
+        await expect(menu.getByRole('link')).toHaveText(['Home', 'Settings', 'Account', 'About']);
+        const m = await box(menu);
+        expect(m.x, 'menu inside the viewport').toBeGreaterThanOrEqual(0);
+        expect(m.x + m.width, 'menu inside the viewport').toBeLessThanOrEqual(vp.width + 1);
+        await expectNoHorizontalOverflow(page);
+        await expectNoAxeViolations(page);
+        await shot(page, theme, vp.name, '11-menu-open');
+        await page.keyboard.press('Escape');
+        await expect(menu).toHaveCount(0);
+        await expect(page.getByRole('button', { name: 'Open menu' })).toBeFocused();
+        await menuTo(page, 'Settings');
         await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
         await expectNoHorizontalOverflow(page);
         await expectNoAxeViolations(page);
         await shot(page, theme, vp.name, '12-settings', true);
 
-        if (vp.width < 1024) await page.getByRole('button', { name: 'Open menu' }).click();
-        await page.getByRole('link', { name: 'Log in', exact: true }).click();
+        await page.getByRole('banner').getByRole('link', { name: 'Log in' }).click();
         await expectNoHorizontalOverflow(page);
         await expectNoAxeViolations(page);
         await shot(page, theme, vp.name, '13-login');
 
-        if (vp.width < 1024) await page.getByRole('button', { name: 'Open menu' }).click();
-        await page.getByRole('link', { name: 'Register', exact: true }).click();
+        await menuTo(page, 'Account');
+        await expect(page.getByRole('heading', { name: 'Account', level: 1 })).toBeVisible();
+        await expectNoHorizontalOverflow(page);
+        await expectNoAxeViolations(page);
+        await shot(page, theme, vp.name, '15-account');
+        await page.getByRole('main').getByRole('link', { name: 'Register' }).click();
         await expectNoHorizontalOverflow(page);
         await shot(page, theme, vp.name, '14-register', true);
       });
@@ -379,3 +477,49 @@ for (const theme of THEMES) {
     }
   });
 }
+
+test('home page preview: two image cards that change every 15 seconds, never to the image just shown', async ({
+  page,
+}) => {
+  await page.clock.install();
+  await page.goto('/');
+  await page.getByRole('button', { name: 'I am 18 or older' }).click();
+  await expect(page.getByRole('heading', { name: 'Connect with World...' })).toBeVisible();
+  const read = async () => ({
+    boy: Number(await page.getByTestId('preview-card-boy').getAttribute('data-image')),
+    girl: Number(await page.getByTestId('preview-card-girl').getAttribute('data-image')),
+  });
+  await expect(page.getByTestId(/preview-card-/)).toHaveCount(2);
+  const first = await read();
+  expect(first.boy).toBeGreaterThanOrEqual(1);
+  expect(first.girl).toBeLessThanOrEqual(5);
+  await page.clock.runFor(14_000);
+  expect(await read()).toEqual(first); // not before 15 s
+  let last = first;
+  const seen = { boy: new Set([first.boy]), girl: new Set([first.girl]) };
+  for (let i = 0; i < 12; i += 1) {
+    await page.clock.runFor(i === 0 ? 1_000 : 15_000);
+    const now = await read();
+    expect(now.boy, 'the boy card never repeats the image it just showed').not.toBe(last.boy);
+    expect(now.girl, 'the girl card never repeats the image it just showed').not.toBe(last.girl);
+    seen.boy.add(now.boy);
+    seen.girl.add(now.girl);
+    last = now;
+  }
+  expect(seen.boy.size).toBeGreaterThan(2);
+  expect(seen.girl.size).toBeGreaterThan(2);
+  // The new picture is in place after the cross-fade, and it is a real, loaded file.
+  await page.clock.runFor(1_000);
+  for (const kind of ['boy', 'girl']) {
+    const ok = await page
+      .getByTestId(`preview-card-${kind}`)
+      .locator('img')
+      .last()
+      .evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0);
+    expect(ok).toBe(true);
+  }
+  // Leaving the home page ends the rotation: nothing keeps changing in the background.
+  await page.getByRole('button', { name: 'Open menu' }).click();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'About' }).click();
+  await expect(page.getByTestId('connection-preview')).toHaveCount(0);
+});

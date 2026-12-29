@@ -1,61 +1,100 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  pickImage,
+  PREVIEW_COUNT,
+  PREVIEW_FADE_MS,
+  PREVIEW_INTERVAL_MS,
+  previewSrc,
+  type PreviewKind,
+} from './previewRotation';
+
 /**
- * An illustration for the home page: two video tiles ("You" and "Stranger") and the connection between them,
- * after the owner's reference design. It is a picture only (hidden from assistive technology, no controls),
- * so nothing here pretends to be a button. The pulse stops under reduced motion (see the design tokens).
+ * The home page illustration: two image cards (one boy, one girl) in the owner's reference frame. Each card shows a random
+ * one of five illustrative images and changes to another one, independently, every 15 seconds, with a soft cross-fade.
+ * The images are illustrative profile previews, not real people and not people who are online. The rotation stops while the
+ * page is hidden or scrolled out of view, so nothing runs in the background. The card pictures carry no text alternative
+ * because the caption below says what they are; the whole frame has no controls, so nothing pretends to be a button.
  */
-function Person({ tone }: { tone: 'you' | 'them' }) {
-  return (
-    <svg
-      viewBox="0 0 120 160"
-      className="h-full w-full"
-      aria-hidden="true"
-      focusable="false"
-      preserveAspectRatio="xMidYMax slice"
-    >
-      <circle cx="60" cy="62" r="24" className={tone === 'you' ? 'fill-brand-300' : 'fill-brand-500'} opacity="0.9" />
-      <path
-        d="M12 160c4-38 24-58 48-58s44 20 48 58Z"
-        className={tone === 'you' ? 'fill-brand-300' : 'fill-brand-500'}
-        opacity="0.75"
-      />
-    </svg>
-  );
+function useRotatingImage(kind: PreviewKind, running: boolean) {
+  const [state, setState] = useState(() => ({
+    current: pickImage(PREVIEW_COUNT, null),
+    previous: null as number | null,
+  }));
+  useEffect(() => {
+    if (!running) return;
+    const timer = window.setInterval(() => {
+      setState((s) => ({ current: pickImage(PREVIEW_COUNT, s.current), previous: s.current }));
+    }, PREVIEW_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+  }, [running]);
+  useEffect(() => {
+    if (state.previous === null) return;
+    const done = window.setTimeout(() => setState((s) => ({ ...s, previous: null })), PREVIEW_FADE_MS + 100);
+    return () => window.clearTimeout(done);
+  }, [state.previous]);
+  return { ...state, kind };
 }
 
-function Tile({ label, tone }: { label: string; tone: 'you' | 'them' }) {
+function Card({ kind, running }: { kind: PreviewKind; running: boolean }) {
+  const { current, previous } = useRotatingImage(kind, running);
+  const image = 'absolute inset-0 h-full w-full object-cover object-[50%_20%]';
   return (
-    <div className="relative aspect-[3/4] overflow-hidden rounded-2xl bg-video">
-      <div className="absolute inset-x-0 bottom-0 top-6">
-        <Person tone={tone} />
-      </div>
-      <span className="absolute bottom-2 left-2 rounded-full bg-black/60 px-2.5 py-1 text-xs font-semibold text-white">
-        {label}
-      </span>
-      {tone === 'them' ? (
-        <span
-          className="absolute right-2 top-2 flex items-end gap-0.5 rounded-full bg-black/60 px-2 py-1.5"
-          aria-hidden="true"
-        >
-          {[6, 9, 12].map((h) => (
-            <span key={h} className="w-1 rounded-sm bg-success" style={{ height: h }} />
-          ))}
-        </span>
-      ) : null}
+    <div
+      data-testid={`preview-card-${kind}`}
+      data-image={current + 1}
+      className="relative aspect-[3/4] overflow-hidden rounded-2xl bg-video"
+    >
+      {previous !== null ? <img src={previewSrc(kind, previous)} alt="" className={image} draggable={false} /> : null}
+      <img
+        key={current}
+        src={previewSrc(kind, current)}
+        alt=""
+        className={`${image} ${previous !== null ? 'preview-fade-in' : ''}`}
+        draggable={false}
+      />
     </div>
   );
 }
 
 export function ConnectionPreview() {
+  const frame = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(() => document.visibilityState !== 'hidden');
+  const [inView, setInView] = useState(true);
+  useEffect(() => {
+    const onVisibility = () => setVisible(document.visibilityState !== 'hidden');
+    document.addEventListener('visibilitychange', onVisibility);
+    const el = frame.current;
+    const observer =
+      el && typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(([entry]) => setInView(entry?.isIntersecting ?? true))
+        : null;
+    if (el) observer?.observe(el);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      observer?.disconnect();
+    };
+  }, []);
+  // Preload the ten small images once, so a change never shows a blank card.
+  useEffect(() => {
+    for (const kind of ['boy', 'girl'] as const)
+      for (let i = 0; i < PREVIEW_COUNT; i++) new Image().src = previewSrc(kind, i);
+  }, []);
+  const running = visible && inView;
   return (
     <div
-      aria-hidden="true"
+      ref={frame}
+      data-testid="connection-preview"
+      data-rotating={running}
       className="relative mx-auto w-full max-w-xl rounded-[1.75rem] border border-brand-300/60 bg-surface p-3 shadow-card sm:p-4"
     >
       <div className="grid grid-cols-2 gap-3">
-        <Tile label="You" tone="you" />
-        <Tile label="Stranger" tone="them" />
+        <Card kind="boy" running={running} />
+        <Card kind="girl" running={running} />
       </div>
-      <div className="pointer-events-none absolute left-1/2 top-[42%] -translate-x-1/2 -translate-y-1/2">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute left-1/2 top-[42%] -translate-x-1/2 -translate-y-1/2"
+      >
         <span className="relative flex h-12 w-12 items-center justify-center rounded-full bg-brand-gradient text-on-brand shadow-card">
           <span className="absolute inset-0 animate-ping rounded-full bg-brand-600/40" />
           <svg
@@ -71,7 +110,13 @@ export function ConnectionPreview() {
           </svg>
         </span>
       </div>
-      <div className="mt-3 flex items-center justify-between gap-3 rounded-2xl bg-surface-alt px-4 py-3 text-sm font-semibold text-ink-soft">
+      <p className="mt-3 text-center text-xs text-muted">
+        Illustrative profile previews. They are not real people, and not people who are online.
+      </p>
+      <div
+        aria-hidden="true"
+        className="mt-2 flex items-center justify-between gap-3 rounded-2xl bg-surface-alt px-4 py-3 text-sm font-semibold text-ink-soft"
+      >
         <span>Say hello</span>
         <span className="h-1.5 flex-1 rounded-full bg-brand-200">
           <span className="block h-full w-2/3 rounded-full bg-brand-gradient" />

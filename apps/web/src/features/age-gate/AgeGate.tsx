@@ -1,6 +1,6 @@
 import { Logo } from '../../components/Logo';
 import { Button } from '../../components/ui/Button';
-import { ThemeToggle } from '../../theme/ThemeToggle';
+import { FloatingThemeToggle } from '../../theme/FloatingThemeToggle';
 import { useSessionActions } from '../../state/useSession';
 
 /**
@@ -29,7 +29,7 @@ export function AgeGate() {
         <p className="max-w-md text-sm text-muted">
           This is a self-declaration. Jingle Mingle does not verify your age, and your answer is your own statement.
         </p>
-        <ThemeToggle className="absolute right-4 top-[max(1rem,env(safe-area-inset-top))]" />
+        <FloatingThemeToggle />
       </div>
     </main>
   );

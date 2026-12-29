@@ -3,7 +3,6 @@ import { Button } from '../../components/ui/Button';
 import { Modal } from '../../components/ui/Modal';
 import { cn } from '../../components/ui/cn';
 import type { NetworkQuality } from '../../domain/types';
-import type { LayoutAction, LayoutState } from '../../layout/layoutManager';
 import {
   CameraIcon,
   CameraOffIcon,
@@ -15,7 +14,6 @@ import {
   PhoneOffIcon,
   ShuffleIcon,
   SparkleIcon,
-  SwitchCameraIcon,
 } from '../../components/ui/icons';
 import { EnhancementControls } from '../settings/EnhancementControls';
 
@@ -56,8 +54,8 @@ function ToolButton({
 }
 
 export interface ControlBarProps {
-  layout: LayoutState;
-  dispatch: (action: LayoutAction) => void;
+  /** A person is on the other end: the chat and report buttons work only then. */
+  matched: boolean;
   cameraOn: boolean;
   micOn: boolean;
   quality: NetworkQuality;
@@ -65,7 +63,6 @@ export interface ControlBarProps {
   searching: boolean;
   onCamera: () => void;
   onMic: () => void;
-  onSwitchCamera: () => void;
   onFullscreen: () => void;
   onNext: () => void;
   onEnd: () => void;
@@ -73,10 +70,10 @@ export interface ControlBarProps {
   onReport: () => void;
 }
 
-/** Controls: camera, mic, switch camera, fullscreen, Next, End Call, chat toggle, filters, network status (task 2.5). */
+/** Controls: camera, mic, fullscreen, Next, End Call, chat toggle, filters, network status. The video layout is automatic (layoutManager). */
 export function ControlBar(p: ControlBarProps) {
   const [filters, setFilters] = useState(false);
-  const matched = p.layout.phase === 'matched';
+  const matched = p.matched;
   const q = QUALITY[p.quality];
   return (
     <div
@@ -95,9 +92,6 @@ export function ControlBar(p: ControlBarProps) {
           </ToolButton>
           <ToolButton pressed={p.micOn} label={p.micOn ? 'Mute microphone' : 'Unmute microphone'} onClick={p.onMic}>
             {p.micOn ? <MicIcon /> : <MicOffIcon />}
-          </ToolButton>
-          <ToolButton label="Switch camera" onClick={p.onSwitchCamera}>
-            <SwitchCameraIcon />
           </ToolButton>
           <ToolButton label="Toggle fullscreen" onClick={p.onFullscreen}>
             <ExpandIcon />
@@ -136,65 +130,11 @@ export function ControlBar(p: ControlBarProps) {
           </Button>
         </div>
       </div>
-      <div className="call-secondary flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-sm sm:justify-between short:justify-center">
+      <div className="call-secondary flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-sm">
         <p className="inline-flex items-center gap-2 text-ink-soft" role="status">
           <span aria-hidden="true" className={cn('h-2.5 w-2.5 rounded-full', q.tone)} />
           {q.text}
         </p>
-        {matched ? (
-          <div role="group" aria-label="Video layout" className="flex flex-wrap gap-1 short:gap-0.5">
-            <Button
-              size="xs"
-              variant={p.layout.mode === 'split' ? 'primary' : 'secondary'}
-              aria-pressed={p.layout.mode === 'split'}
-              onClick={() => p.dispatch({ type: 'show-split' })}
-            >
-              50/50
-            </Button>
-            <Button
-              size="xs"
-              variant={p.layout.mode === 'pip' ? 'primary' : 'secondary'}
-              aria-pressed={p.layout.mode === 'pip'}
-              onClick={() => p.dispatch({ type: 'show-pip' })}
-            >
-              <span aria-hidden="true" className="sm:hidden">
-                PiP
-              </span>
-              <span className="sr-only sm:not-sr-only">Picture-in-picture</span>
-            </Button>
-            <Button
-              size="xs"
-              variant={p.layout.mode === 'expanded' && p.layout.primary === 'remote' ? 'primary' : 'secondary'}
-              onClick={() => p.dispatch({ type: 'expand', target: 'remote' })}
-            >
-              <span aria-hidden="true" className="sm:hidden">
-                Theirs
-              </span>
-              <span className="sr-only sm:not-sr-only">Expand their video</span>
-            </Button>
-            <Button
-              size="xs"
-              variant={p.layout.mode === 'expanded' && p.layout.primary === 'local' ? 'primary' : 'secondary'}
-              onClick={() => p.dispatch({ type: 'expand', target: 'local' })}
-            >
-              <span aria-hidden="true" className="sm:hidden">
-                Mine
-              </span>
-              <span className="sr-only sm:not-sr-only">Expand my video</span>
-            </Button>
-            <Button
-              size="xs"
-              variant="ghost"
-              disabled={p.layout.mode === 'split'}
-              onClick={() => p.dispatch({ type: 'swap-primary' })}
-            >
-              <span aria-hidden="true" className="sm:hidden">
-                Swap
-              </span>
-              <span className="sr-only sm:not-sr-only">Swap videos</span>
-            </Button>
-          </div>
-        ) : null}
       </div>
       <Modal
         open={filters}

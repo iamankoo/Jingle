@@ -3,6 +3,7 @@ import {
   ageGate,
   expectNoAxeViolations,
   expectNoHorizontalOverflow,
+  settle,
   toMatched,
   toMatching,
   toPreferences,
@@ -29,9 +30,6 @@ for (const vp of VIEWPORTS) {
       await page.screenshot({ path: `${SHOTS}/${vp.name}-2-home.png` });
 
       await toPreferences(page);
-      await page.getByLabel('Choose continents').check();
-      await page.getByLabel('Asia').check();
-      await page.getByLabel('Europe').check();
       await expectNoHorizontalOverflow(page);
       await page.screenshot({ path: `${SHOTS}/${vp.name}-3-find.png`, fullPage: true });
 
@@ -47,35 +45,44 @@ for (const vp of VIEWPORTS) {
       await page.screenshot({ path: `${SHOTS}/${vp.name}-4-matching.png` });
 
       await page.getByTestId('searching-panel').getByRole('button', { name: 'Simulate a match' }).click();
+      // A call starts in 50/50: side by side from 1024px wide, stacked below, equal halves.
+      await expect(page.getByTestId('tile-remote')).toHaveAttribute('data-placement', 'half');
+      await expect(page.getByTestId('tile-local')).toHaveAttribute('data-placement', 'half');
+      await settle(page);
+      const a = (await page.getByTestId('tile-local').boundingBox())!;
+      const b = (await page.getByTestId('tile-remote').boundingBox())!;
+      if (vp.sideBySide) expect(b.x).not.toBe(a.x);
+      else expect(b.y).not.toBe(a.y);
+      expect(Math.abs(a.width * a.height - b.width * b.height)).toBeLessThan(a.width * a.height * 0.05);
+      for (const control of await page.getByRole('toolbar', { name: 'Call controls' }).getByRole('button').all()) {
+        const box = await control.boundingBox();
+        if (box) expect(box.x + box.width).toBeLessThanOrEqual(vp.width + 1);
+      }
+      await expectNoHorizontalOverflow(page);
+      await page.screenshot({ path: `${SHOTS}/${vp.name}-5-call-split.png` });
+      await expectNoAxeViolations(page);
+
+      // Opening the chat: picture-in-picture, their video main, mine a small floating preview.
+      await page.getByRole('button', { name: 'Show chat' }).click();
       await expect(page.getByTestId('tile-remote')).toHaveAttribute('data-placement', 'full');
       await expect(page.getByTestId('tile-local')).toHaveAttribute('data-placement', 'pip');
+      await settle(page);
       const stage = (await page.getByTestId('stage').boundingBox())!;
       const remote = (await page.getByTestId('tile-remote').boundingBox())!;
       const pip = (await page.getByTestId('tile-local').boundingBox())!;
       expect(Math.abs(remote.width - stage.width)).toBeLessThan(2);
       expect(pip.x + pip.width).toBeGreaterThan(stage.x + stage.width / 2);
       expect(pip.y + pip.height).toBeGreaterThan(stage.y + stage.height / 2);
-      // every control stays reachable inside the viewport
-      for (const b of await page.getByRole('toolbar', { name: 'Call controls' }).getByRole('button').all()) {
-        const box = await b.boundingBox();
-        if (box) expect(box.x + box.width).toBeLessThanOrEqual(vp.width + 1);
-      }
+      expect(pip.width * pip.height).toBeLessThan(remote.width * remote.height * 0.25);
       await expectNoHorizontalOverflow(page);
-      await page.screenshot({ path: `${SHOTS}/${vp.name}-5-call-pip.png` });
-
-      await page.getByRole('button', { name: '50/50' }).click();
-      const a = (await page.getByTestId('tile-local').boundingBox())!;
-      const b = (await page.getByTestId('tile-remote').boundingBox())!;
-      if (vp.sideBySide) expect(b.x).not.toBe(a.x);
-      else expect(b.y).not.toBe(a.y);
-      await page.screenshot({ path: `${SHOTS}/${vp.name}-6-call-split.png` });
+      await page.screenshot({ path: `${SHOTS}/${vp.name}-6-call-pip-chat.png` });
       await expectNoAxeViolations(page);
     });
 
     test('navigation, lists and settings fit', async ({ page }) => {
       await ageGate(page);
-      if (vp.width < 1024) await page.getByRole('button', { name: 'Open menu' }).click();
-      await page.getByRole('link', { name: 'Settings' }).click();
+      await page.getByRole('button', { name: 'Open menu' }).click();
+      await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Settings' }).click();
       await expectNoHorizontalOverflow(page);
       await page.screenshot({ path: `${SHOTS}/${vp.name}-7-settings.png`, fullPage: true });
       void toMatching;

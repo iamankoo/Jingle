@@ -89,8 +89,8 @@ export async function matchedPair(browser: Browser) {
   const keyword = `kw${unique()}`;
   await startFinding(a, keyword);
   await startFinding(b, keyword);
-  await expect(a.getByTestId('tile-remote')).toHaveAttribute('data-placement', 'full', { timeout: 30_000 });
-  await expect(b.getByTestId('tile-remote')).toHaveAttribute('data-placement', 'full', { timeout: 30_000 });
+  await expect(a.getByTestId('tile-remote')).toHaveAttribute('data-placement', 'half', { timeout: 30_000 });
+  await expect(b.getByTestId('tile-remote')).toHaveAttribute('data-placement', 'half', { timeout: 30_000 });
   return { ca, cb, a, b, nameA, nameB, frames };
 }
 

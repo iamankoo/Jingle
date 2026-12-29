@@ -41,12 +41,6 @@ export const CameraOffIcon = () => (
     <path d="M3 3l18 18M7 6h5.5A3 3 0 0 1 15.5 9v5M15.5 17.5V18a3 3 0 0 1-3 0H5.5a3 3 0 0 1-3-3V9a3 3 0 0 1 1.3-2.5M15.5 10.5 21 7.5v9" />
   </Svg>
 );
-export const SwitchCameraIcon = () => (
-  <Svg>
-    <path d="M4 8V6a2 2 0 0 1 2-2h2M20 16v2a2 2 0 0 1-2 2h-2M4 4l3 3M20 20l-3-3" />
-    <path d="M8 12a4 4 0 0 1 7-2.6M16 12a4 4 0 0 1-7 2.6" />
-  </Svg>
-);
 export const ExpandIcon = () => (
   <Svg>
     <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />

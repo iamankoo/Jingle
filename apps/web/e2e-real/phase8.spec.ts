@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { expectPlaying, matchedPair, startFinding, unique } from './phase7-support';
+import { openChat } from './ui-nav';
 
 /**
  * Phase 8 against the real backend: journeys J9 (report and block) and J12 (staff moderation). The staff account is
@@ -72,6 +73,7 @@ test('J9: report and block from a call; the pair never meets again and the other
   await a.keyboard.press('Escape');
   await reportFromCall(a, 'Harassment or bullying');
 
+  await openChat(a); // Block is in the chat header
   await a.getByRole('button', { name: 'Block', exact: true }).click();
   await a.getByRole('button', { name: 'Block user' }).click();
   await expect(b.getByRole('heading', { name: /left the call|Call ended/ })).toBeVisible({ timeout: 15_000 });
@@ -85,7 +87,7 @@ test('J9: report and block from a call; the pair never meets again and the other
   await startFinding(b, keyword);
   await a.waitForTimeout(8_000);
   for (const page of [a, b]) {
-    await expect(page.getByTestId('tile-remote')).not.toHaveAttribute('data-placement', 'full');
+    await expect(page.getByTestId('tile-remote')).not.toHaveAttribute('data-placement', 'half');
   }
   // Leave no search behind: a lingering searcher would be matched with the next test's users.
   for (const page of [a, b]) {

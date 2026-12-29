@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { execFileSync } from 'node:child_process';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { menuTo } from './ui-nav';
 
 /**
  * Phase 6 against the real backend: matchmaking, atomic reservation and connection requests, with real PostgreSQL and
@@ -43,7 +44,7 @@ async function registered(page: Page, label: string) {
 }
 
 async function appearOnline(page: Page) {
-  await page.getByRole('link', { name: 'Settings' }).click();
+  await menuTo(page, 'Settings');
   const control = page.getByRole('switch', { name: /Appear online/ });
   await expect(control).toBeVisible();
   const saved = page.waitForResponse(
@@ -100,8 +101,8 @@ test('two registered users are matched through the real queue and see each other
   await startFinding(b, keyword);
 
   // The worker pass reserves the pair; each side learns who the other is, and nothing else.
-  await expect(a.getByTestId('tile-remote')).toHaveAttribute('data-placement', 'full', { timeout: 30_000 });
-  await expect(b.getByTestId('tile-remote')).toHaveAttribute('data-placement', 'full', { timeout: 30_000 });
+  await expect(a.getByTestId('tile-remote')).toHaveAttribute('data-placement', 'half', { timeout: 30_000 });
+  await expect(b.getByTestId('tile-remote')).toHaveAttribute('data-placement', 'half', { timeout: 30_000 });
   await expect(a.getByText(nameB, { exact: true }).first()).toBeVisible();
   await expect(b.getByText(nameA, { exact: true }).first()).toBeVisible();
   const wire = [...seenA, ...seenB].join('\n');

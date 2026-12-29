@@ -150,12 +150,13 @@ for (const vp of MATRIX_VIEWPORTS) {
       await ageGate(page);
       expectClean(await inspect(page, project, vp.name, 'home'));
       const open = async (name: string) => {
-        if (vp.width < 1024) await page.getByRole('button', { name: 'Open menu' }).click();
-        await page.getByRole('link', { name, exact: true }).first().click();
+        await page.getByRole('button', { name: 'Open menu' }).click();
+        await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name, exact: true }).click();
       };
       for (const [name, heading] of [
         ['About', 'About Jingle Mingle'],
         ['Settings', 'Settings'],
+        ['Account', 'Account'],
       ] as const) {
         await open(name);
         await expect(page.getByRole('heading', { name: heading })).toBeVisible();
@@ -187,7 +188,6 @@ for (const vp of MATRIX_VIEWPORTS) {
       await page.getByLabel('Username', { exact: true }).fill('Sam');
       await page.getByRole('button', { name: 'Continue' }).click();
       await expect(page.getByRole('heading', { name: 'Find People' })).toBeVisible();
-      await page.getByLabel('Choose continents').check();
       expectClean(await inspect(page, project, vp.name, 'find / preferences'));
       await page.getByRole('button', { name: 'Start finding people' }).click();
       expectClean(await inspect(page, project, vp.name, 'camera permission explainer'));
@@ -195,16 +195,17 @@ for (const vp of MATRIX_VIEWPORTS) {
       await expect(page.getByTestId('searching-panel')).toBeVisible();
       expectClean(await inspect(page, project, vp.name, 'matching'));
       await page.getByTestId('searching-panel').getByRole('button', { name: 'Simulate a match' }).click();
-      await expect(page.getByTestId('tile-remote')).toHaveAttribute('data-placement', 'full');
-      expectClean(await inspect(page, project, vp.name, 'call (picture-in-picture)'));
+      await expect(page.getByTestId('tile-remote')).toHaveAttribute('data-placement', 'half');
+      expectClean(await inspect(page, project, vp.name, 'call (50/50)'));
       // every call control is reachable inside the viewport
       for (const b of await page.getByRole('toolbar', { name: 'Call controls' }).getByRole('button').all()) {
         const r = (await b.boundingBox())!;
         expect(r.x, 'control starts inside').toBeGreaterThanOrEqual(-1);
         expect(r.x + r.width, 'control ends inside').toBeLessThanOrEqual(vp.width + 1);
       }
-      await page.getByRole('button', { name: '50/50' }).click();
-      expectClean(await inspect(page, project, vp.name, 'call (50/50)'));
+      await page.getByRole('button', { name: 'Show chat' }).click();
+      await expect(page.getByTestId('tile-remote')).toHaveAttribute('data-placement', 'full');
+      expectClean(await inspect(page, project, vp.name, 'call (picture-in-picture, chat open)'));
       // the report dialog on a call
       const report = page.getByRole('button', { name: /report/i }).first();
       if (await report.isVisible().catch(() => false)) {
@@ -348,7 +349,6 @@ test.describe('keyboard and focus', () => {
 test('permission denied keeps the layout usable and says so', async ({ page }) => {
   await ageGate(page);
   await toPreferences(page);
-  await page.getByLabel('Choose continents').check();
   await page.getByRole('button', { name: 'Start finding people' }).click();
   await expect(page.getByRole('button', { name: 'Allow camera and microphone' })).toBeVisible();
   const overflow = await page.evaluate(

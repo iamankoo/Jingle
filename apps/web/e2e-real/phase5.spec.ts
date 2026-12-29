@@ -2,6 +2,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { execFileSync } from 'node:child_process';
 import { expect, test, type Page, type WebSocket } from '@playwright/test';
+import { menuTo } from './ui-nav';
 
 /**
  * Phase 5 against the real backend: the Realtime Gateway, presence and saved-user notifications, with real PostgreSQL and
@@ -44,7 +45,7 @@ async function registered(page: Page, label: string) {
 }
 
 async function setSwitch(page: Page, name: RegExp, path: string) {
-  await page.getByRole('link', { name: 'Settings' }).click();
+  await menuTo(page, 'Settings');
   const control = page.getByRole('switch', { name });
   await expect(control).toBeVisible();
   const saved = page.waitForResponse((r) => r.url().includes(path) && r.request().method() === 'PUT' && r.ok());
