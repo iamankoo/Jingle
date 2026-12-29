@@ -2,12 +2,9 @@ import * as RadioGroup from '@radix-ui/react-radio-group';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
 import { Button } from '../../components/ui/Button';
-import { LANGUAGES } from '../../domain/geography';
 import type { GenderPreference, Preferences } from '../../domain/types';
-import { validatePreferences } from '../../domain/validation';
 import { useServices } from '../../services/context';
 import { useAppState } from '../../state/appState';
-import { GeographyPicker } from './GeographyPicker';
 import { KeywordInput } from './KeywordInput';
 
 const GENDERS: readonly { value: GenderPreference; label: string }[] = [
@@ -29,24 +26,22 @@ export function FindPage() {
   const setPreferences = useAppState((s) => s.setPreferences);
   const navigate = useNavigate();
   const [draft, setDraft] = useState<Preferences>(saved);
-  const [errors, setErrors] = useState<{ geography?: string }>({});
 
   // The stored preferences arrive after the page may already be showing (a reload goes straight to this page).
   useEffect(() => setDraft(saved), [saved]);
 
   const update = (patch: Partial<Preferences>) => {
     setDraft((d) => ({ ...d, ...patch }));
-    setErrors({});
   };
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    const found = validatePreferences(draft);
-    setErrors(found);
-    if (Object.keys(found).length > 0) return;
-    setPreferences(draft);
+    // This page offers keywords and a gender preference only. Language and geography are no longer asked for, so an old choice
+    // saved with the account is never applied unseen: the search always goes out with no language or geography preference.
+    const chosen: Preferences = { ...draft, languages: [], geography: { mode: 'all' } };
+    setPreferences(chosen);
     // A registered user's last-used preferences pre-fill the next search. A failed save never blocks the search.
-    if (registered) api.saveProfile({ preferences: draft }).catch(() => undefined);
+    if (registered) api.saveProfile({ preferences: chosen }).catch(() => undefined);
     navigate('/call');
   }
 
@@ -57,7 +52,7 @@ export function FindPage() {
         Tell us what you are looking for. These are preferences, not guarantees: if nobody fits for a while, we widen
         the search. Blocks and safety rules always apply.
       </p>
-      <form onSubmit={submit} noValidate className="mt-6 grid gap-5 lg:grid-cols-2">
+      <form onSubmit={submit} noValidate className="mt-6 grid gap-5 lg:grid-cols-2 lg:items-start">
         <fieldset className="flex min-w-0 flex-col gap-3 rounded-card border border-line bg-surface p-5 shadow-card">
           <legend className={legend}>Keywords</legend>
           <KeywordInput keywords={draft.keywords} onChange={(keywords) => update({ keywords })} />
@@ -86,39 +81,6 @@ export function FindPage() {
               </label>
             ))}
           </RadioGroup.Root>
-        </fieldset>
-
-        <fieldset className="flex min-w-0 flex-col gap-3 rounded-card border border-line bg-surface p-5 shadow-card lg:col-span-2">
-          <legend className={legend}>Languages</legend>
-          <p className="text-sm text-muted">Choose any number. Sample language list.</p>
-          <div className="grid grid-cols-2 gap-1 sm:grid-cols-3 lg:grid-cols-4">
-            {LANGUAGES.map((language) => (
-              <label key={language.code} className="inline-flex min-h-11 items-center gap-2">
-                <input
-                  type="checkbox"
-                  className="h-5 w-5 accent-brand-600"
-                  checked={draft.languages.includes(language.code)}
-                  onChange={() =>
-                    update({
-                      languages: draft.languages.includes(language.code)
-                        ? draft.languages.filter((x) => x !== language.code)
-                        : [...draft.languages, language.code],
-                    })
-                  }
-                />
-                {language.name}
-              </label>
-            ))}
-          </div>
-        </fieldset>
-
-        <fieldset className="flex min-w-0 flex-col gap-3 rounded-card border border-line bg-surface p-5 shadow-card lg:col-span-2">
-          <legend className={legend}>Geography</legend>
-          <GeographyPicker
-            value={draft.geography}
-            onChange={(geography) => update({ geography })}
-            error={errors.geography}
-          />
         </fieldset>
 
         <div className="flex flex-col gap-2 lg:col-span-2">
