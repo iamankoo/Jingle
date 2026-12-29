@@ -15,7 +15,10 @@ async function findWithLanguage(page: Page, language: string) {
   await page.getByRole('button', { name: 'Allow camera and microphone' }).click();
 }
 
-test('J6: users with different languages wait, then are matched after the 45-second relaxation', async ({
+// Language selection was removed from Find People (UI corrections round 1), so the browser can no longer send a language
+// preference and this journey cannot be driven through the UI. The server's relaxation by language and keyword is covered by the
+// integration tests (apps/server, real PostgreSQL and Valkey). Restore this test if language selection returns.
+test.fixme('J6: users with different languages wait, then are matched after the 45-second relaxation', async ({
   browser,
 }) => {
   test.setTimeout(150_000);
@@ -39,8 +42,8 @@ test('J6: users with different languages wait, then are matched after the 45-sec
   expect(frames.some((f) => f.includes('"match.relaxed"'))).toBe(false);
   // After 45 seconds the preference relaxes and the pair forms.
   await expect.poll(() => frames.some((f) => f.includes('"match.relaxed"')), { timeout: 60_000 }).toBe(true);
-  await expect(a.getByTestId('tile-remote')).toHaveAttribute('data-placement', 'full', { timeout: 30_000 });
-  await expect(b.getByTestId('tile-remote')).toHaveAttribute('data-placement', 'full', { timeout: 30_000 });
+  await expect(a.getByTestId('tile-remote')).toHaveAttribute('data-placement', 'half', { timeout: 30_000 });
+  await expect(b.getByTestId('tile-remote')).toHaveAttribute('data-placement', 'half', { timeout: 30_000 });
   const seconds = Math.round((Date.now() - started) / 1000);
   test.info().annotations.push({ type: 'matched after (s)', description: String(seconds) });
   console.log(`relaxation: matched after ${seconds} s`);

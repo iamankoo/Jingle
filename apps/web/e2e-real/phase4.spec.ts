@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { menuTo, viaAccount } from './ui-nav';
 
 /**
  * Phase 4 against the real backend (PostgreSQL + Valkey): settings that persist, the saved and blocked
@@ -43,7 +44,7 @@ async function registered(page: Page) {
 test('settings default to Invisible and persist across a reload, from the server', async ({ page }) => {
   const bodies = watch(page);
   await registered(page);
-  await page.getByRole('link', { name: 'Settings' }).click();
+  await menuTo(page, 'Settings');
   const visibility = page.getByRole('switch', { name: /Appear online/ });
   const notify = page.getByRole('switch', { name: /Saved user comes online/ });
   await expect(visibility).not.toBeChecked();
@@ -87,9 +88,9 @@ test('find preferences and keywords are remembered with the account', async ({ p
 
 test('saved and blocked lists load from the server and show their empty states', async ({ page }) => {
   await registered(page);
-  await page.getByRole('link', { name: 'Saved' }).click();
+  await viaAccount(page, 'Saved users');
   await expect(page.getByText('No saved users yet')).toBeVisible();
-  await page.getByRole('link', { name: 'Blocked' }).click();
+  await viaAccount(page, 'Blocked users');
   await expect(page.getByText('You have not blocked anyone')).toBeVisible();
 });
 
@@ -98,7 +99,7 @@ test('deleting the account signs out everywhere; login offers restoration; resto
 }) => {
   const bodies = watch(page);
   const { email } = await registered(page);
-  await page.getByRole('link', { name: 'Settings' }).click();
+  await menuTo(page, 'Settings');
   await page.getByLabel('Current password').fill('not the right password');
   await page.getByRole('button', { name: 'Delete account' }).click();
   await expect(page.getByText('That password is not correct.')).toBeVisible();

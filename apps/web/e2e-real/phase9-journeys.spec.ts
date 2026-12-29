@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { expect, test, type Page } from '@playwright/test';
 import { INSPECT, expectPlaying, matchedPair, startFinding, unique } from './phase7-support';
+import { menuTo, viaAccount } from './ui-nav';
 
 /**
  * Phase 9, task 9.3: the journeys that earlier phases covered only in part, against the real backend (PostgreSQL, Valkey,
@@ -71,7 +72,7 @@ async function registerFresh(page: Page, email: string, label: string, needsAgeG
 }
 
 async function setSwitch(page: Page, name: RegExp, path: string, checked: boolean) {
-  await page.getByRole('link', { name: 'Settings' }).click();
+  await menuTo(page, 'Settings');
   const control = page.getByRole('switch', { name });
   await expect(control).toBeVisible();
   if ((await control.isChecked()) === checked) return;
@@ -102,8 +103,8 @@ test('J2: two guests are matched through the real queue and the call carries liv
   await startFinding(a, keyword);
   await expect(a.getByTestId('searching-panel')).toBeVisible();
   await startFinding(b, keyword);
-  await expect(a.getByTestId('tile-remote')).toHaveAttribute('data-placement', 'full', { timeout: 30_000 });
-  await expect(b.getByTestId('tile-remote')).toHaveAttribute('data-placement', 'full', { timeout: 30_000 });
+  await expect(a.getByTestId('tile-remote')).toHaveAttribute('data-placement', 'half', { timeout: 30_000 });
+  await expect(b.getByTestId('tile-remote')).toHaveAttribute('data-placement', 'half', { timeout: 30_000 });
   await expect(a.getByText(nameB, { exact: true }).first()).toBeVisible();
   await expect(b.getByText(nameA, { exact: true }).first()).toBeVisible();
   await expectPlaying(a);
@@ -129,11 +130,11 @@ test('J7 and J10: a recent user saved from the UI is announced once when they co
   await b.getByRole('toolbar').getByRole('button', { name: 'Cancel' }).click();
 
   await a.getByRole('button', { name: 'Home' }).click();
-  await a.getByRole('link', { name: 'Recent', exact: true }).click();
+  await viaAccount(a, 'Recent users');
   await a.getByRole('button', { name: `Save ${nameB}` }).click();
   await expect(a.getByText(`${nameB} was saved.`)).toBeVisible({ timeout: 10_000 });
   await setSwitch(a, /Saved user comes online/, '/v1/profile/notifications', true); // the account-wide opt-in
-  await a.getByRole('link', { name: 'Saved', exact: true }).click(); // and the per-person opt-in (client navigation: the socket stays up)
+  await viaAccount(a, 'Saved users'); // and the per-person opt-in (client navigation: the socket stays up)
   const notify = a.getByRole('button', { name: `Notify me when ${nameB} is online` });
   await expect(notify).toBeVisible();
   const toggled = a.waitForResponse((r) => r.url().includes('/v1/saved') && r.request().method() !== 'GET' && r.ok());
@@ -168,7 +169,7 @@ test('J11: a deleted account is restorable inside 30 days and purged after them;
   expect(userId).toMatch(/^\d+$/);
   const aril = sql(`SELECT aril_id FROM identity.users WHERE user_id = ${userId}`);
 
-  await page.getByRole('link', { name: 'Settings' }).click();
+  await menuTo(page, 'Settings');
   await page.getByLabel('Current password').fill(PASSWORD);
   await page.getByRole('button', { name: 'Delete account' }).click();
   await expect(page.getByText('Account deletion requested')).toBeVisible();
@@ -218,7 +219,7 @@ test('J13: closing a tab ends the call for the partner; logout empties Recent Us
   await a.close(); // exit: no goodbye is sent, the gateway notices the connection is gone
   await expect(b.getByText(`${nameA} left the call`)).toBeVisible({ timeout: 40_000 });
   await b.getByRole('button', { name: 'Home' }).click();
-  await b.getByRole('link', { name: 'Recent', exact: true }).click();
+  await viaAccount(b, 'Recent users');
   // The 'left the call' screen can appear before the server's `call.ended` carries the Recent Users entry: wait for the entry.
   await expect(b.getByText(nameA, { exact: true })).toBeVisible({ timeout: 30_000 });
   await b.getByRole('button', { name: `Save ${nameA}` }).click();

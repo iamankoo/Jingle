@@ -21,7 +21,7 @@ test('the searching tab gets the call; a second tab of the same person only says
   await expect(second.getByRole('button', { name: 'Allow camera and microphone' })).toHaveCount(0);
   await expect(second.getByText('You are in a call in another tab.')).toBeVisible();
   await startFinding(partner, keyword);
-  await expect(first.getByTestId('tile-remote')).toHaveAttribute('data-placement', 'full', { timeout: 30_000 });
+  await expect(first.getByTestId('tile-remote')).toHaveAttribute('data-placement', 'half', { timeout: 30_000 });
   await expectPlaying(first);
   await expectPlaying(partner);
   await expect(second.getByText('You are in a call in another tab.')).toBeVisible();

@@ -13,6 +13,7 @@ import {
   startFinding,
   unique,
 } from './phase7-support';
+import { openChat, viaAccount } from './ui-nav';
 
 /**
  * Phase 7 against the real backend: two real browser contexts, synthetic camera and microphone, real signaling over the
@@ -62,15 +63,15 @@ test('two users connect with live video and audio; the path is direct, or relaye
   await cb.close();
 });
 
-test('layout switching, camera off and mute never touch the connection or capture', async ({ browser }) => {
+test('the automatic layout change, camera off and mute never touch the connection or capture', async ({ browser }) => {
   const { ca, cb, a, b } = await matchedPair(browser);
   await expectPlaying(a);
   await expectPlaying(b);
   const pcs = await pcCount(a);
   const gum = await gumCount(a);
-  for (const name of ['Picture-in-picture', '50/50', 'Expand my video', 'Expand their video', 'Swap videos']) {
-    const button = a.getByRole('button', { name, exact: true });
-    if (await button.isEnabled()) await button.click();
+  // Opening and closing the chat switches between picture-in-picture and 50/50 (there are no manual layout buttons).
+  for (const name of ['Show chat', 'Hide chat', 'Show chat', 'Hide chat']) {
+    await a.getByRole('button', { name, exact: true }).click();
     await expectPlaying(a);
   }
   await a.getByRole('button', { name: 'Turn camera off' }).click();
@@ -166,6 +167,8 @@ test('camera off and the ended screen release the devices; a hidden page shows a
 test('live chat is relayed between the two participants and cleared at the end of the call', async ({ browser }) => {
   const { ca, cb, a, b } = await matchedPair(browser);
   await expectPlaying(a);
+  await openChat(a);
+  await openChat(b);
   await a.getByRole('textbox', { name: 'Message', exact: true }).fill('hello from alpha <b>not markup</b>');
   await a.getByRole('button', { name: 'Send' }).click();
   await expect(b.getByText('hello from alpha <b>not markup</b>')).toBeVisible({ timeout: 10_000 });
@@ -193,7 +196,7 @@ test('Recent Users: a finished call is listed for the page session and cleared b
   await b.getByRole('toolbar').getByRole('button', { name: 'Cancel' }).click(); // leave no queued search behind for the next test
   // The call was ACTIVE, so each side has the other in Recent Users (client-side navigation keeps the page session).
   await a.getByRole('button', { name: 'Home' }).click();
-  await a.getByRole('link', { name: 'Recent', exact: true }).click();
+  await viaAccount(a, 'Recent users');
   await expect(a.getByText(nameB, { exact: true })).toBeVisible();
   // Saving from a recent entry works through the real, viewer-bound reference.
   await a.getByRole('button', { name: `Save ${nameB}` }).click();
@@ -211,13 +214,14 @@ test('Recent Users: a finished call is listed for the page session and cleared b
 test('blocking from inside the call ends it for both people', async ({ browser }) => {
   const { ca, cb, a, b, nameB } = await matchedPair(browser);
   await expectPlaying(a);
+  await openChat(a); // Block is in the chat header
   await a.getByRole('button', { name: 'Block', exact: true }).click();
   await a.getByRole('button', { name: 'Block user' }).click();
   // The server ends the call at once, for both sides, with the neutral reason.
   await expect(a.getByRole('heading', { name: /left the call|Call ended/ })).toBeVisible({ timeout: 15_000 });
   await expect(b.getByRole('heading', { name: /left the call|Call ended/ })).toBeVisible({ timeout: 15_000 });
   await a.getByRole('button', { name: 'Home' }).click();
-  await a.getByRole('link', { name: 'Blocked', exact: true }).click();
+  await viaAccount(a, 'Blocked users');
   await expect(a.getByText(nameB, { exact: true })).toBeVisible({ timeout: 10_000 });
   await ca.close();
   await cb.close();
@@ -234,6 +238,7 @@ test('the media stays up while the signaling socket drops and returns', async ({
   await expectPlaying(a);
   await expectPlaying(b);
   // After the socket reconnects, chat works again inside the same call.
+  await openChat(b);
   await expect(async () => {
     await b.getByRole('textbox', { name: 'Message', exact: true }).fill('back online');
     await b.getByRole('button', { name: 'Send' }).click();
