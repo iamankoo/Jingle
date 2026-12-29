@@ -33,11 +33,26 @@ export async function toMatching(page: Page) {
 export async function toMatched(page: Page) {
   await toMatching(page);
   await page.getByTestId('searching-panel').getByRole('button', { name: 'Simulate a match' }).click();
-  await expect(page.getByTestId('tile-remote')).toHaveAttribute('data-placement', 'full');
+  // A call starts in 50/50.
+  await expect(page.getByTestId('tile-remote')).toHaveAttribute('data-placement', 'half');
+  await expect(page.getByTestId('tile-local')).toHaveAttribute('data-placement', 'half');
 }
 
-export async function expectNoAxeViolations(page: Page) {
-  // Let CSS transitions finish so contrast is measured on the final colours, not mid-animation.
+/** Opening the chat switches to picture-in-picture: their video main, mine a small preview. */
+export async function openChat(page: Page) {
+  await page.getByRole('button', { name: 'Show chat' }).click();
+  await expect(page.getByTestId('tile-remote')).toHaveAttribute('data-placement', 'full');
+  await expect(page.getByTestId('tile-local')).toHaveAttribute('data-placement', 'pip');
+}
+
+/** Goes to a page through the header menu (Home, Settings, Account or About). */
+export async function menuTo(page: Page, name: 'Home' | 'Settings' | 'Account' | 'About') {
+  await page.getByRole('button', { name: 'Open menu' }).click();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name }).click();
+}
+
+/** Waits for the finite CSS animations and transitions to end, so boxes and colours are measured in their final state. */
+export async function settle(page: Page) {
   await page.evaluate(() =>
     Promise.all(
       document
@@ -46,6 +61,11 @@ export async function expectNoAxeViolations(page: Page) {
         .map((a) => a.finished.catch(() => undefined)),
     ),
   );
+}
+
+export async function expectNoAxeViolations(page: Page) {
+  // Let CSS transitions finish so contrast is measured on the final colours, not mid-animation.
+  await settle(page);
   const results = await new AxeBuilder({ page }).disableRules(['region']).analyze();
   expect(results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`)).toEqual([]);
 }

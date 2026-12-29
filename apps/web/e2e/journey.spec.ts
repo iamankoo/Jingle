@@ -1,5 +1,14 @@
 import { expect, test, type Page } from '@playwright/test';
-import { ageGate, expectNoAxeViolations, toMatched, toMatching, toPreferences } from './helpers';
+import {
+  ageGate,
+  expectNoAxeViolations,
+  menuTo,
+  openChat,
+  settle,
+  toMatched,
+  toMatching,
+  toPreferences,
+} from './helpers';
 
 test('age gate → home → Find People → username → preferences → matching → call', async ({ page }) => {
   await page.goto('/');
@@ -12,9 +21,9 @@ test('age gate → home → Find People → username → preferences → matchin
   await page.getByLabel('Add a keyword').fill('music');
   await page.keyboard.press('Enter');
   await page.getByText('Female', { exact: true }).click();
-  await page.getByLabel('English').check();
-  await page.getByLabel('Choose continents').check();
-  await page.getByLabel('Asia').check();
+  // Language and geography are no longer asked for.
+  await expect(page.getByText('Languages')).toHaveCount(0);
+  await expect(page.getByText('Geography')).toHaveCount(0);
   await page.getByRole('button', { name: 'Start finding people' }).click();
 
   // no camera or microphone before an explicit click
@@ -24,8 +33,13 @@ test('age gate → home → Find People → username → preferences → matchin
 
   await expect(page.getByTestId('stage')).toHaveAttribute('data-layout', 'matching');
   await page.getByTestId('searching-panel').getByRole('button', { name: 'Simulate a match' }).click();
-  await expect(page.getByTestId('tile-remote')).toHaveAttribute('data-placement', 'full');
-  await expect(page.getByTestId('tile-local')).toHaveAttribute('data-placement', 'pip');
+  // A call starts in 50/50; opening the chat switches to picture-in-picture, closing it goes back.
+  await expect(page.getByTestId('tile-remote')).toHaveAttribute('data-placement', 'half');
+  await expect(page.getByTestId('tile-local')).toHaveAttribute('data-placement', 'half');
+  await openChat(page);
+  await page.getByRole('button', { name: 'Hide chat' }).click();
+  await expect(page.getByTestId('tile-remote')).toHaveAttribute('data-placement', 'half');
+  await openChat(page);
 
   await page.getByLabel('Message', { exact: true }).fill('hello 😀');
   await page.getByRole('button', { name: 'Send' }).click();
@@ -74,10 +88,12 @@ test('no sensitive state reaches browser storage; no CSP violation anywhere in t
   page.on('pageerror', (e) => problems.push(e.message));
   await ageGate(page);
   await toMatched(page);
+  await openChat(page);
   await page.getByLabel('Message', { exact: true }).fill('private words');
   await page.getByRole('button', { name: 'Send' }).click();
   await page.getByRole('button', { name: 'End Call' }).click();
-  await page.getByRole('link', { name: 'Recent' }).click();
+  await menuTo(page, 'Account');
+  await page.getByRole('link', { name: 'Recent users' }).click();
   await expect(page.getByRole('heading', { name: 'Recent users' })).toBeVisible();
   const stored = await page.evaluate(async () => ({
     local: Object.keys(localStorage),
@@ -98,7 +114,7 @@ test('the CSP is present and strict', async ({ page }) => {
   expect(csp).not.toContain('unsafe-eval');
 });
 
-test('permission denied and layout switching keep the same video elements', async ({ page }) => {
+test('automatic layout changes keep the same video elements', async ({ page }) => {
   await ageGate(page);
   await toMatched(page);
   const before = await page.evaluate(() => {
@@ -110,7 +126,7 @@ test('permission denied and layout switching keep the same video elements', asyn
     return true;
   });
   expect(before).toBe(true);
-  for (const name of ['50/50', 'Expand my video', 'Expand their video', 'Picture-in-picture']) {
+  for (const name of ['Show chat', 'Hide chat', 'Show chat']) {
     await page.getByRole('button', { name }).click();
   }
   const same = await page.evaluate(() => {
@@ -163,14 +179,16 @@ async function toMatchingFromKeyboard(page: Page) {
 }
 
 test('axe: every main screen', async ({ page }) => {
+  test.setTimeout(90_000); // many screens, each with a full axe scan, in slower engines
   await ageGate(page);
   await expectNoAxeViolations(page);
-  await page.getByRole('link', { name: 'About', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Open menu' }).click();
+  await expectNoAxeViolations(page);
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'About' }).click();
   await expect(page.getByRole('heading', { name: 'About Jingle Mingle' })).toBeVisible();
   await expectNoAxeViolations(page);
-  await page.getByRole('link', { name: 'Home', exact: true }).click();
+  await menuTo(page, 'Home');
   await toPreferences(page);
-  await page.getByLabel('Choose continents').check();
   await expectNoAxeViolations(page);
   await page.getByRole('button', { name: 'Start finding people' }).click();
   await expectNoAxeViolations(page);
@@ -179,7 +197,11 @@ test('axe: every main screen', async ({ page }) => {
   await expectNoAxeViolations(page);
   await page.getByTestId('searching-panel').getByRole('button', { name: 'Simulate a match' }).click();
   await expectNoAxeViolations(page);
-  await page.getByRole('link', { name: 'Settings' }).click();
+  await openChat(page);
+  await expectNoAxeViolations(page);
+  await menuTo(page, 'Settings');
+  await expectNoAxeViolations(page);
+  await menuTo(page, 'Account');
   await expectNoAxeViolations(page);
   void toMatching;
 });
@@ -196,7 +218,7 @@ test('a phone held sideways keeps the call controls on screen without scrolling,
   for (const name of ['End Call', 'Next', 'Turn camera off', 'Mute microphone']) {
     await expect(page.getByRole('button', { name })).toBeInViewport({ ratio: 1 });
   }
-  await page.getByRole('button', { name: '50/50' }).click();
+  await settle(page); // the layout change settles with a short animation: measure the final boxes
   const [local, remote] = await Promise.all(
     ['tile-local', 'tile-remote'].map((id) => page.getByTestId(id).boundingBox()),
   );
