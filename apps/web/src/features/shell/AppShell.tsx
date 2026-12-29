@@ -121,7 +121,11 @@ export function AppShell() {
       >
         <div className="flex min-h-14 w-full flex-wrap items-center justify-between gap-x-2 gap-y-1 py-1 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:gap-3 lg:px-6">
           <Link to="/" aria-label="Jingle Mingle home" className="shrink-0 rounded-xl">
-            <Logo size="sm" />
+            <Logo
+              size="sm"
+              // On the call screen at the narrowest widths only the mark is shown: the header stays one row whatever the font, so the video keeps its height.
+              className={inCall ? 'max-[359px]:[&>span:last-child]:hidden' : ''}
+            />
           </Link>
 
           <span className="ml-auto flex items-center gap-2">
